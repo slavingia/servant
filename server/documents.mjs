@@ -33,7 +33,8 @@ export function documentMime(name) {
 // volumes ignore it) would be overwritten by its own metadata. The name people see is meta.name, never this.
 const storedName = name => { const safe = name.replace(/^\.+/, "_"); return safe.toLowerCase() === "meta.json" ? `_${safe}` : safe; };
 
-export function createDocumentStore(directory, { keep = () => false } = {}) {
+// `maxBytes` and `tooBig`: file drop (file-drop.mjs) takes far bigger files than a chat does.
+export function createDocumentStore(directory, { keep = () => false, maxBytes = MAX_DOCUMENT, tooBig = "Choose documents under 100 MB each" } = {}) {
   const chatDir = chatId => path.join(directory, chatId.replace(/[^A-Za-z0-9_-]/g, "_"));
   const uploadDir = (chatId, id) => path.join(chatDir(chatId), id);
   const readMeta = (chatId, id) => {
@@ -57,7 +58,7 @@ export function createDocumentStore(directory, { keep = () => false } = {}) {
       const clean = safeName(typeof name === "string" ? name.trim() : "");
       if (!clean || clean === "image") throw fault(400, "attachments", "Name the file before sending it");
       if (!Number.isSafeInteger(size) || size <= 0) throw fault(400, "attachments", "Couldn't read this file");
-      if (size > MAX_DOCUMENT) throw fault(413, "attachments", "Choose documents under 100 MB each");
+      if (size > maxBytes) throw fault(413, "attachments", tooBig);
       sweep(chatId, now);
       const id = `upl_${crypto.randomBytes(12).toString("base64url")}`;
       fs.mkdirSync(uploadDir(chatId, id), { recursive: true, mode: 0o700 });

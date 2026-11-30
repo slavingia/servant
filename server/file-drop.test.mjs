@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { testFetch } from "./encrypted-test-client.mjs";
 import { TERMS_VERSION, TERMS_ITEMS } from "./terms.mjs";
-import { createFileDrop, dropName, numberedName } from "./file-drop.mjs";
+import { createFileDrop, dropName, MAX_FILE_DROP, numberedName } from "./file-drop.mjs";
 import { DOCUMENT_CHUNK } from "./documents.mjs";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "servant-file-drop-"));
@@ -61,7 +61,7 @@ test("file drop is off until the server names a folder, and is never offered to 
   config.fileDrop = { dir: folder }; saveConfig();
   assert.equal((await api("GET", "/v1/me", owner)).body.fileDrop, true);
   assert.equal((await api("GET", "/v1/me", member)).body.fileDrop, undefined);
-  assert.equal((await api("GET", "/v1/file-drop", owner)).body.enabled, true);
+  assert.deepEqual((await api("GET", "/v1/file-drop", owner)).body, { enabled: true, maxBytes: MAX_FILE_DROP });
   for (const [method, route, body] of [["GET", "/v1/file-drop"], ["POST", "/v1/file-drop", { name: "plan.pdf", size: 4 }], ["POST", "/v1/file-drop/upl_AAAAAAAAAAAAAAAA", { offset: 0, data: "AAAA" }]]) {
     assert.equal((await api(method, route, member, body)).status, 403, `${method} ${route}`);
   }
@@ -106,12 +106,29 @@ test("names: cleaned for one folder, numbered like a second copy", () => {
   assert.equal(numberedName("README", 2), "README 2");
 });
 
-test("one person's upload can't be finished by another", () => {
+test("one person's upload can't be finished by another", async () => {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "servant-file-drop-unit-"));
   const out = path.join(scratch, "out"); fs.mkdirSync(out);
   const store = createFileDrop({ directory: path.join(scratch, "wait"), folder: () => out });
   const { id } = store.create({ id: "u1" }, { name: "a.txt", size: 2 });
-  assert.throws(() => store.append({ id: "u2" }, id, { offset: 0, data: b64(Buffer.from("hi")) }), e => e.status === 404);
-  assert.equal(store.append({ id: "u1" }, id, { offset: 0, data: b64(Buffer.from("hi")) }).saved, "a.txt");
+  await assert.rejects(store.append({ id: "u2" }, id, { offset: 0, data: b64(Buffer.from("hi")) }), e => e.status === 404);
+  // The last chunk sent twice at once (a retry racing the copy) is one file, not two.
+  const twice = await Promise.all([0, 1].map(() => store.append({ id: "u1" }, id, { offset: 0, data: b64(Buffer.from("hi")) })));
+  assert.deepEqual(twice.map(answer => answer.saved), ["a.txt", "a.txt"]);
+  assert.deepEqual(fs.readdirSync(out), ["a.txt"]);
+  fs.rmSync(scratch, { recursive: true, force: true });
+});
+
+test("a file can be up to 4 GB, and one the server's computer has no room for is refused before any bytes", () => {
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "servant-file-drop-unit-"));
+  const out = path.join(scratch, "out"); fs.mkdirSync(out);
+  let room = Infinity;
+  const store = createFileDrop({ directory: path.join(scratch, "wait"), folder: () => out, free: () => room });
+  assert.equal(MAX_FILE_DROP, 4 * 1024 ** 3);
+  assert.ok(store.create({ id: "u1" }, { name: "film.mov", size: MAX_FILE_DROP }).id);
+  assert.throws(() => store.create({ id: "u1" }, { name: "film.mov", size: MAX_FILE_DROP + 1 }), e => e.status === 413 && /under 4 GB/.test(e.message));
+  room = 1024;
+  assert.throws(() => store.create({ id: "u1" }, { name: "film.mov", size: 2048 }), e => e.status === 507 && e.code === "file_drop_space");
+  assert.ok(store.create({ id: "u1" }, { name: "note.txt", size: 1024 }).id);
   fs.rmSync(scratch, { recursive: true, force: true });
 });

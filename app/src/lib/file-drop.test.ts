@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
-import { dropFile, dropStatus, FILE_DROP_ROUTE } from "./file-drop.ts";
+import { dropFile, dropStatus, FILE_DROP_ROUTE, MAX_FILE_DROP_BYTES } from "./file-drop.ts";
+import { formatFileSize } from "./media.ts";
 import { DESTINATIONS, destinationGroups, reachable } from "./destinations.ts";
 import { omnibarShortcuts } from "./omnibar.ts";
 import { reconcileAccountProfile } from "./session-profile.ts";
@@ -28,6 +29,21 @@ test("a dropped file goes up in chunks to the file drop route and reports the na
 
 test("a server that never says the file was saved is a failure, not a quiet success", async () => {
   await assert.rejects(dropFile({ name: "a.txt", size: 2, read, post: async path => path === FILE_DROP_ROUTE ? { id: "u", chunkBytes: 4, received: 0 } : { received: 2 } }), /didn't confirm it saved/);
+});
+
+test("a file can be up to 4 GB, far past a chat document's 100 MB, and a dropped network is waited out", async () => {
+  await assert.rejects(dropFile({ name: "film.mov", size: MAX_FILE_DROP_BYTES + 1, read, post: async () => ({}) }), /under 4 GB/);
+  assert.equal(formatFileSize(MAX_FILE_DROP_BYTES), "4.0 GB");
+  // 3 GB announced; the fake server calls it saved after the first chunk, which is all this needs to show it was let through.
+  const waits: number[] = [];
+  let failures = 4;
+  const saved = await dropFile({ name: "film.mov", size: 3 * 1024 ** 3, read: async () => new Uint8Array(4), wait: async ms => { waits.push(ms); }, post: async path => {
+    if (path === FILE_DROP_ROUTE) return { id: "u", chunkBytes: 4, received: 0 };
+    if (failures-- > 0) throw { status: 0 };
+    return { received: 3 * 1024 ** 3, saved: "film.mov" };
+  } });
+  assert.equal(saved, "film.mov");
+  assert.deepEqual(waits, [500, 2000, 5000, 10000]);
 });
 
 test("status lines: waiting, sending, saved, saved under another name, failed", () => {

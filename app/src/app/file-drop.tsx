@@ -5,8 +5,8 @@ import { File } from "expo-file-system";
 import { AppIcon } from "../components/AppIcon";
 import { documentReader } from "../components/Attachments";
 import { Button } from "../components/Button";
-import { dropFile, dropStatus, type DropItem } from "../lib/file-drop";
-import { formatFileSize, MAX_DOCUMENT_BYTES } from "../lib/media";
+import { dropFile, dropStatus, MAX_FILE_DROP_BYTES, type DropItem } from "../lib/file-drop";
+import { formatFileSize } from "../lib/media";
 import { uploadPost, type LocalDocument } from "../lib/server";
 import { useSession } from "../lib/session";
 import { createThemedStyles, radius, space, typography, useTheme } from "../lib/theme";
@@ -53,7 +53,7 @@ export default function FileDropScreen() {
     for (const [i, file] of files.entries()) {
       const item: Queued = { key: `${Date.now()}-${i}-${file.name}`, name: file.name, size: file.document.size, document: file.document, state: "waiting", progress: 0 };
       if (!item.size) Object.assign(item, { state: "failed", error: "Couldn't read this file. Folders can't be dropped; zip the folder first" });
-      else if (item.size > MAX_DOCUMENT_BYTES) Object.assign(item, { state: "failed", error: "This file is over 100 MB. Choose files under 100 MB each" });
+      else if (item.size > MAX_FILE_DROP_BYTES) Object.assign(item, { state: "failed", error: "This file is over 4 GB. Choose files under 4 GB each" });
       else queue.current.push(item);
       fresh.push(item);
     }
@@ -106,7 +106,7 @@ export default function FileDropScreen() {
       <View testID="file-drop-zone" style={[styles.zone, over && styles.zoneOver]}>
         <AppIcon name="folder" size={28} color={over ? colors.blueDark : colors.muted} />
         <Text accessibilityRole="header" style={styles.title}>{over ? "Drop to send" : web ? "Drop files here" : "Send files to the server's computer"}</Text>
-        <Text style={styles.hint}>Each file is saved to the file drop folder on the server&apos;s computer. Up to 100 MB each. Nothing there is replaced.</Text>
+        <Text style={styles.hint}>Each file is saved to the file drop folder on the server&apos;s computer. Up to 4 GB each. Nothing there is replaced.</Text>
         <Button label="Choose files" kind={web ? "secondary" : "primary"} busy={choosing} onPress={() => void choose()} />
       </View>
       {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
@@ -119,7 +119,7 @@ export default function FileDropScreen() {
             </Text>
           </View>
           {item.state === "saved" ? <AppIcon name="check" size={18} color={colors.green} />
-            : item.state === "failed" && item.size > 0 && item.size <= MAX_DOCUMENT_BYTES ? <Button label="Try again" kind="secondary" compact onPress={() => retry(item)} /> : null}
+            : item.state === "failed" && item.size > 0 && item.size <= MAX_FILE_DROP_BYTES ? <Button label="Try again" kind="secondary" compact onPress={() => retry(item)} /> : null}
         </View>)}
       </View> : null}
     </ScrollView>
