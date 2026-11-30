@@ -9,6 +9,10 @@ export type UploadPost = (path: string, body: unknown) => Promise<any>;
 
 export class UploadError extends Error {}
 
+const DOCUMENT_LIMIT = { bytes: MAX_DOCUMENT_BYTES, message: "Choose documents under 100 MB each" };
+const RETRY_WAITS = [500, 2000, 5000, 10000, 20000];
+const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+
 async function call(post: UploadPost, path: string, body: unknown) {
   try { return await post(path, body); }
   catch (error) {
@@ -20,12 +24,17 @@ async function call(post: UploadPost, path: string, body: unknown) {
 }
 
 /** Returns the server's upload ID once every byte has arrived. */
-export async function uploadDocument({ chatId, base: route, name, size, read, post, onProgress, onChunk, signal }: {
+export async function uploadDocument({ chatId, base: route, name, size, read, post, onProgress, onChunk, signal, limit = DOCUMENT_LIMIT, wait = pause }: {
   /** The chat the document is for, or `base`: another route that takes the same chunks (file drop). */
-  chatId?: string; base?: string; onChunk?: (result: any) => void; name: string; size: number; read: ChunkReader; post: UploadPost; onProgress?: (fraction: number) => void; signal?: AbortSignal;
+  chatId?: string; base?: string; onChunk?: (result: any) => void;
+  /** The biggest file the route takes and what to say past it; a chat document's unless given. */
+  limit?: { bytes: number; message: string };
+  /** Waits between tries after a network failure; tests pass their own. */
+  wait?: (ms: number) => Promise<void>;
+  name: string; size: number; read: ChunkReader; post: UploadPost; onProgress?: (fraction: number) => void; signal?: AbortSignal;
 }): Promise<string> {
   if (!Number.isSafeInteger(size) || size <= 0) throw new UploadError("Couldn't read this file");
-  if (size > MAX_DOCUMENT_BYTES) throw new UploadError("Choose documents under 100 MB each");
+  if (size > limit.bytes) throw new UploadError(limit.message);
   const base = route ?? `/v1/chats/${encodeURIComponent(chatId ?? "")}/uploads`;
   const created = await call(post, base, { name, size });
   const id = String(created.id);
@@ -46,7 +55,8 @@ export async function uploadDocument({ chatId, base: route, name, size, read, po
       // A dropped connection may have delivered the chunk; resume where the server is.
       const expected = (error as { expected?: number }).expected;
       if (Number.isSafeInteger(expected) && retries++ < 3) { offset = expected!; continue; }
-      if (!(error as { status?: number }).status && retries++ < 3) continue;
+      // No connection: wait a little longer each time, so a long upload outlives a dropped network.
+      if (!(error as { status?: number }).status && retries < RETRY_WAITS.length) { await wait(RETRY_WAITS[retries++]!); continue; }
       throw error;
     }
     onProgress?.(Math.min(1, offset / size));

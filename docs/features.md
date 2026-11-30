@@ -259,12 +259,12 @@ SERVANT_FILE_DROP_DIR=~/Desktop        # in the server's environment
 
 or `"fileDrop": { "dir": "~/Desktop" }` in the server's `config.json`. The folder must already exist; the server never creates it. Keep the path in your own environment or `config.json`, never in the repository.
 
-When it is set, the owner sees **File drop** in the sidebar, on **You** and in search. In the browser or the Mac app, drag files anywhere onto that screen, or use **Choose files**; on a phone, use **Choose files**. Files go up one at a time, in chunks of 3 MB over the encrypted transport, up to 100 MB each, the same way documents attached to an agent chat do. Each row shows **Sending**, then **Saved**.
+When it is set, the owner sees **File drop** in the sidebar, on **You** and in search. In the browser or the Mac app, drag files anywhere onto that screen, or use **Choose files**; on a phone, use **Choose files**. Files go up one at a time, in chunks of 3 MB over the encrypted transport, up to 4 GB each (documents attached to an agent chat go up the same way, up to 100 MB). A big file takes a while: keep the screen open until its row says **Saved**. If the connection drops, the app waits and carries on from where the server is. Each row shows **Sending**, then **Saved**.
 
 - Only the owner can use it. Members are not shown the place and the server refuses them (`403`).
 - Nothing in the folder is ever replaced: a second `plan.pdf` is saved as `plan 2.pdf`, and the row says **Saved as plan 2.pdf**.
 - A file name can't leave the folder or start with a dot: `/`, `\` and `:` become `_`.
-- Unfinished uploads wait in `file-drop/` inside the server's data directory and are removed after a day.
+- Unfinished uploads wait in `file-drop/` inside the server's data directory and are removed after a day. The server refuses a file (`507`) when that directory or the folder has less free space than the file needs.
 - Dropped files are not messages: they are not shown in any chat, not given to the agent and not part of records preservation.
 
 On the server it is `GET /v1/file-drop` (whether it is on), `POST /v1/file-drop {"name","size"}` and `POST /v1/file-drop/<id> {"offset","data"}`; the last chunk's answer carries `saved`, the name the file got. `GET /v1/me` says `fileDrop: true` to an owner when the folder is set; older apps ignore it.
