@@ -1,4 +1,4 @@
-import { Platform } from "react-native";
+import { ActivityIndicator, Platform, View } from "react-native";
 import Svg, { Circle, Path, Rect } from "react-native-svg";
 import { useTheme } from "../lib/theme";
 
@@ -9,10 +9,14 @@ const hidden = Platform.OS === "web" ? { "aria-hidden": true } as const : { acce
 const ARROW = "M12 18V6.5 m-5.5 5.5L12 6.5l5.5 5.5";
 
 export function SendBall({ mark, off, pressed, offFill, offInk, size = 34 }: {
-  mark: "send" | "stop"; off: boolean; pressed: boolean; offFill: string; offInk: string; size?: number;
+  mark: "send" | "stop" | "busy"; off: boolean; pressed: boolean; offFill: string; offInk: string; size?: number;
 }) {
   const { colors } = useTheme();
   const ink = off ? offInk : colors.onPrimary;
+  // Sending: the same filled ball with a white spinner on it, never a grey spinner on its own.
+  if (mark === "busy") return <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center" }} {...hidden}>
+    <ActivityIndicator testID="composer-send-spinner" size="small" color={colors.onPrimary} />
+  </View>;
   return <Svg width={size} height={size} viewBox="0 0 24 24" {...hidden}>
     <Circle cx={12} cy={12} r={12} fill={off ? offFill : pressed ? colors.primaryPressed : colors.primary} />
     {mark === "stop"

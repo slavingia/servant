@@ -944,9 +944,9 @@ export function Composer({
             accessibilityActions={holdHint ? [{ name: "longpress", label: "Send after the current reply" }] : undefined} onAccessibilityAction={event => { if (event.nativeEvent.actionName === "longpress" && ready()) void send("queue"); }}
             disabled={busy || picking} style={({ pressed }) => sendLabel === "Send" || canStop || busy ? styles.sendTarget : [styles.send, off && !canStop && styles.sendDisabled, pressed && (!off || canStop) && { backgroundColor: colors.primaryPressed }]}>
             {({ pressed }) => sendLabel === "Send" || canStop || busy
-              // While a message is on its way the button stays as it was, filled, with no spinner in its place: the
-              // arrow, or the stop square when a reply is already running (what it is again once this is sent).
-              ? <SendBall mark={canStop || (busy && !!onStop) ? "stop" : "send"} off={off && !canStop && !busy} pressed={pressed && !busy} offFill={colors.subtle} offInk={colors.muted} />
+              // While a message is on its way the button stays filled with a white spinner on it; the stop square
+              // stays when a reply is already running (what it is again once this is sent).
+              ? <SendBall mark={canStop || (busy && !!onStop) ? "stop" : busy ? "busy" : "send"} off={off && !canStop && !busy} pressed={pressed && !busy} offFill={colors.subtle} offInk={colors.muted} />
               : <Text style={[styles.sendText, off && { color: colors.muted }]}>{sendLabel}</Text>}
           </Pressable>
         </View>
