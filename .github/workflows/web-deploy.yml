@@ -38,7 +38,7 @@ jobs:
         with:
           node-version: '24'
       - run: npm ci --prefix app --ignore-scripts
-      - run: node --test deploy/cloudflare/
+      - run: node --test deploy/cloudflare/*.test.mjs
       - name: Export the web app
         working-directory: app
         env:

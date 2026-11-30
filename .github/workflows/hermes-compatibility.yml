@@ -37,7 +37,7 @@ jobs:
           node-version: '24'
       - run: npm ci --prefix app --ignore-scripts
       - run: npm test --prefix app
-      - run: node --test deploy/cloudflare/
+      - run: node --test deploy/cloudflare/*.test.mjs
       - run: python3 scripts/test-ios-share-release.py
       - run: python3 scripts/test-agent-capabilities.py
       - run: python3 scripts/test-agent-connections.py

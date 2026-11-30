@@ -53,7 +53,7 @@ To deploy when the homepage changes, have its repository send this one a `reposi
 ```sh
 npm ci --prefix app
 (cd app && npx expo export -p web --output-dir dist)
-node --test deploy/cloudflare/
+node --test deploy/cloudflare/*.test.mjs
 npx wrangler@4 dev --config deploy/cloudflare/wrangler.jsonc --port 8937      # look at it locally
 npx wrangler@4 deploy --config deploy/cloudflare/wrangler.jsonc --name <worker> --domain <domain>
 ```
