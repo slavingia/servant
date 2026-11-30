@@ -6,6 +6,14 @@ It is off until a profile asks for it. Stock Hermes needs no changes: the bridge
 
 ## Turn it on
 
+The quick way, once Claude is enabled in your project and you've signed in with `gcloud auth application-default login`:
+
+```sh
+scripts/use-vertex-claude.sh example-project        # region us, model claude-opus-4-7
+```
+
+Then restart the bridge. Step by step instead:
+
 1. In your Google Cloud project, enable Claude in Vertex AI Model Garden.
 2. Sign in on the computer that runs the agent: `gcloud auth application-default login`.
 3. Install Hermes with its Anthropic and Vertex extras, for example `pip install -e '/path/to/hermes[anthropic,vertex]'`.
