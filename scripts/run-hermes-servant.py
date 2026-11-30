@@ -30,6 +30,14 @@ def main():
 
     verify_contract()
     config = load_config()
+    # Claude on Google Vertex, when the profile names vertex-anthropic (docs/vertex-claude.md). Optional beside the
+    # bridge, like hermes_guard: a bundle made before it existed still starts.
+    try:
+        import hermes_vertex
+    except ImportError:
+        hermes_vertex = None
+    if hermes_vertex and hermes_vertex.install(config):
+        print("Claude on Vertex is on for this profile")
     if args.member and args.researcher:
         parser.error("Choose --member or --researcher, not both")
     if args.member:

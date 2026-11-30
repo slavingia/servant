@@ -126,3 +126,8 @@ jobs:
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - name: Exercise the real API, memory controls, media, stop and approvals
         run: python scripts/test-hermes-compat.py vendor/hermes
+      - name: Install the Anthropic and Google libraries for Claude on Vertex
+        run: |
+          if [ "${{ matrix.python }}" = "3.14" ]; then (cd vendor/hermes && uv pip install --python .venv/bin/python -e '.[anthropic,vertex]'); else python -m pip install -e './vendor/hermes[anthropic,vertex]'; fi
+      - name: Claude on Vertex reaches Vertex with Google credentials on a stock Hermes
+        run: python scripts/test-hermes-vertex.py vendor/hermes
