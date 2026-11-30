@@ -1,0 +1,18 @@
+{
+  // The browser app on Cloudflare: the web export as static files, and worker.mjs for the homepage alone.
+  // The name, the domain and the homepage setting come from the deploy command (see README.md), not from here.
+  "name": "servant-web",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-07-30",
+  "assets": {
+    "directory": "../../app/dist",
+    "binding": "ASSETS",
+    // Any address that is not a file opens the app, which routes it. Files and folders are served as they are:
+    // /join is join/index.html, /privacy is privacy/index.html, with no redirect on the way (an invite link opens at once).
+    "html_handling": "drop-trailing-slash",
+    "not_found_handling": "single-page-application",
+    // Only the bare address runs the worker; everything else is served without one.
+    "run_worker_first": ["/"]
+  },
+  "observability": { "enabled": false }
+}
