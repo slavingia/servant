@@ -1,0 +1,76 @@
+name: Web deploy
+
+# Every push to main that touches the app puts the browser app on Cloudflare (deploy/cloudflare/README.md).
+# It does nothing until the repository names a domain in the SERVANT_WEB_DOMAIN variable, so forks stay quiet.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - 'deploy/cloudflare/**'
+      - '.github/workflows/web-deploy.yml'
+  workflow_dispatch:
+  # Sent by the homepage's own repository when it changes.
+  repository_dispatch:
+    types: [homepage-changed]
+
+permissions:
+  contents: read
+
+# One deploy at a time, in order; a newer push waits for the one in flight.
+concurrency:
+  group: web-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: vars.SERVANT_WEB_DOMAIN != ''
+    runs-on: ubuntu-latest
+    env:
+      WEB_DOMAIN: ${{ vars.SERVANT_WEB_DOMAIN }}
+      WORKER_NAME: ${{ vars.SERVANT_WEB_WORKER || 'servant-web' }}
+      HOME_GATE: ${{ vars.SERVANT_WEB_HOME_GATE }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --prefix app --ignore-scripts
+      - run: node --test deploy/cloudflare/*.test.mjs
+      - name: Export the web app
+        working-directory: app
+        env:
+          WORKSPACE: ${{ vars.SERVANT_WEB_WORKSPACE }}
+        run: |
+          if [ -n "$WORKSPACE" ]; then export EXPO_PUBLIC_SERVANT_WORKSPACE="$WORKSPACE"; fi
+          CI=1 npx expo export -p web --output-dir dist
+          rm -f dist/vercel.json dist/metadata.json
+      - name: Fetch the operator's homepage
+        if: vars.SERVANT_WEB_HOME_REPO != ''
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.SERVANT_WEB_HOME_REPO }}
+          ssh-key: ${{ secrets.SERVANT_WEB_HOME_KEY }}
+          path: _home
+          persist-credentials: false
+      - name: Put the homepage in place
+        if: vars.SERVANT_WEB_HOME_REPO != ''
+        run: node deploy/cloudflare/overlay-site.mjs _home app/dist ${{ vars.SERVANT_WEB_HOME_GATE == 'key' && '--noindex' || '' }}
+      - name: Deploy to Cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || { echo "::error::Add the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets (deploy/cloudflare/README.md)"; exit 1; }
+          npx --yes wrangler@4 deploy --config deploy/cloudflare/wrangler.jsonc --name "$WORKER_NAME" --domain "$WEB_DOMAIN" ${HOME_GATE:+--var "HOME_GATE:$HOME_GATE"}
+      - name: Check the live site serves this build
+        run: |
+          entry=$(grep -oE 'entry-[a-f0-9]+\.js' app/dist/index.html | head -1)
+          [ -n "$entry" ] || { echo "::error::No entry bundle named in the export"; exit 1; }
+          for attempt in $(seq 1 12); do
+            if curl -fsS "https://$WEB_DOMAIN/sign-in" | grep -q "$entry"; then echo "https://$WEB_DOMAIN serves $entry"; exit 0; fi
+            sleep 10
+          done
+          echo "::error::https://$WEB_DOMAIN does not serve $entry two minutes after the deploy"; exit 1

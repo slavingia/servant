@@ -388,6 +388,8 @@ point. Store links come from `downloads` in `config.json`: `downloads.mac`
 
 The same page is checked in at `app/public/join/index.html` for the web deployment.
 
+To host the browser app yourself, [deploy/cloudflare](../deploy/cloudflare/README.md) puts it on Cloudflare from GitHub Actions on every push to `main`.
+
 An instance that should orient around the agent turns the rest off in `config.json`
 (docs/features.md "Features an instance doesn't use"); every flag is on unless it is exactly `false`:
 
