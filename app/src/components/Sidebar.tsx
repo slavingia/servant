@@ -26,6 +26,7 @@ import { Omnibar } from "./Omnibar";
 import { EmailNudge } from "./EmailNudge";
 import { useContextMenu, type ContextMenuItem } from "./ContextMenu";
 import { SidebarRowsSkeleton } from "./HomeSkeleton";
+import { shortChatName } from "../lib/chat-name";
 
 export const SIDEBAR_WIDTH = 264;
 
@@ -225,7 +226,7 @@ function ConversationItem({ c, selected, onPress }: { c: Conversation; selected:
           <PresenceDot status={dot} size={8} ring={colors.navy} disc={colors.navy} glyph={colors.muted} />
         </View> : <AppIcon name={c.private ? "lock" : "hash"} size={15} color={selected || bold ? colors.ink : colors.muted} />}
       </View>
-      <Text style={[styles.itemLabel, bold && styles.unreadLabel, selected && styles.selectedLabel, c.muted && !selected && { opacity: 0.55 }]}>{c.title}</Text>
+      <Text style={[styles.itemLabel, bold && styles.unreadLabel, selected && styles.selectedLabel, c.muted && !selected && { opacity: 0.55 }]}>{shortChatName(c, account?.user.id)}</Text>
       {c.muted ? <AppIcon name="bellOff" size={14} color={colors.muted} /> : null}
       {bold ? <Text style={styles.badge}>{c.unread > 99 ? "99+" : c.unread}</Text> : null}
     </Pressable>
