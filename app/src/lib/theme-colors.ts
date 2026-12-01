@@ -78,6 +78,8 @@ export const onBrandTint = {
   selected: "rgba(255,255,255,0.2)",
   pressed: "rgba(255,255,255,0.26)",
   track: "rgba(255,255,255,0.3)",
+  // An unread count: a darker navy pill under white numbers, quieter than a white pill on the sidebar.
+  badge: "rgba(0,0,0,0.32)",
 } as const;
 
 // A list's scrollbar on the brand color (the wide layout's sidebar), as CSS `scrollbar-color`: thumb, then track.

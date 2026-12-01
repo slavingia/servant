@@ -26,7 +26,7 @@ test("one scrim dims the page behind every dialog, sheet, menu and search", () =
 });
 
 test("white on the brand color comes from one scale", () => {
-  assert.deepEqual(onBrandTint, { muted: "rgba(255,255,255,0.72)", border: "rgba(255,255,255,0.45)", hover: "rgba(255,255,255,0.12)", field: "rgba(255,255,255,0.18)", selected: "rgba(255,255,255,0.2)", pressed: "rgba(255,255,255,0.26)", track: "rgba(255,255,255,0.3)" });
+  assert.deepEqual(onBrandTint, { muted: "rgba(255,255,255,0.72)", border: "rgba(255,255,255,0.45)", hover: "rgba(255,255,255,0.12)", field: "rgba(255,255,255,0.18)", selected: "rgba(255,255,255,0.2)", pressed: "rgba(255,255,255,0.26)", track: "rgba(255,255,255,0.3)", badge: "rgba(0,0,0,0.32)" });
   for (const file of ["components/Sidebar.tsx", "components/Omnibar.tsx", "components/ServerSwitcher.tsx", "components/DeepWorkSwitch.tsx"]) {
     assert.doesNotMatch(read(file), /rgba\(255,\s*255,\s*255/, `${file} writes out a white of its own`);
     assert.match(read(file), /onBrandTint\./, file);
