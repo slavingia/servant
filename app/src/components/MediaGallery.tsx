@@ -272,6 +272,12 @@ function GalleryContent({ account, scope, seeds, opened, onClose }: { account: A
         renderItem={({ item, index: itemIndex }) => <GalleryPage item={item} width={viewport.width} height={viewport.height} active={itemIndex === index} nearby={Math.abs(itemIndex - index) <= 1} playingAllowed={itemIndex === index && !dragging} autoPlay={item.id === opened.id} zoomMode={itemIndex === index && zoomed} onZoomChange={setZoomed} onOpenFile={() => void share()} busy={sharing} />}
       /> : <View style={styles.center}><Text style={styles.emptyTitle}>Attachment unavailable</Text></View>}
       </Animated.View>
+      {/* Arrows sit over the picture itself, vertically centered on the image row,
+          not under the caption. They fade with the rest of the chrome on a pull-to-dismiss. */}
+      {items.length > 1 ? <Animated.View pointerEvents="box-none" style={[styles.navOverlay, { opacity: chromeOpacity }]}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Previous attachment" accessibilityState={{ disabled: index === 0 }} disabled={index === 0} onPress={() => move(-1)} style={({ pressed }) => [styles.navButton, styles.prevButton, index === 0 && styles.disabled, pressed && styles.pressed]}><AppIcon name="chevronRight" color="#FFFFFF" size={20} /></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Next attachment" accessibilityState={{ disabled: index >= items.length - 1 }} disabled={index >= items.length - 1} onPress={() => move(1)} style={({ pressed }) => [styles.navButton, styles.nextButton, index >= items.length - 1 && styles.disabled, pressed && styles.pressed]}><AppIcon name="chevronRight" color="#FFFFFF" size={20} /></Pressable>
+      </Animated.View> : null}
     </View>
     {shareError ? <Text accessibilityRole="alert" style={styles.shareError}>{shareError}</Text> : null}
     <Animated.View style={[styles.footer, { opacity: chromeOpacity }]}>
@@ -279,10 +285,6 @@ function GalleryContent({ account, scope, seeds, opened, onClose }: { account: A
         {selected ? <><Text numberOfLines={1} style={styles.filename}>{selected.name}</Text>
           <Text numberOfLines={1} style={styles.note}>{[selected.sender.name, date, formatFileSize(selected.size)].filter(Boolean).join(" · ")}</Text>
           {selected.text ? <Text numberOfLines={2} style={styles.messageCaption}>{selected.text.replace(/\s+/g, " ")}</Text> : null}</> : null}
-      </View>
-      <View style={styles.navigation}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Previous attachment" accessibilityState={{ disabled: index === 0 || !items.length }} disabled={index === 0 || !items.length} onPress={() => move(-1)} style={[styles.navButton, index === 0 && styles.disabled]}><AppIcon name="chevronRight" color="#FFFFFF" size={20} /></Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel="Next attachment" accessibilityState={{ disabled: index >= items.length - 1 }} disabled={index >= items.length - 1} onPress={() => move(1)} style={[styles.navButton, styles.nextButton, index >= items.length - 1 && styles.disabled]}><AppIcon name="chevronRight" color="#FFFFFF" size={20} /></Pressable>
       </View>
     </Animated.View>
   </SafeAreaView>;
@@ -339,8 +341,9 @@ const styles = StyleSheet.create({
   caption: { gap: space.xxs, alignItems: "center" },
   filename: { ...typography.bodyStrong, color: "#FFFFFF", textAlign: "center" },
   messageCaption: { ...typography.caption, color: "#E0E5EC", textAlign: "center", marginTop: space.xxs },
-  navigation: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: space.xs, gap: space.xs },
-  navButton: { minHeight: 48, minWidth: 48, borderRadius: radius.pill, backgroundColor: "#202630", alignItems: "center", justifyContent: "center", transform: [{ rotate: "180deg" }] },
+  navOverlay: { position: "absolute", left: 0, right: 0, top: 0, bottom: 0, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: space.sm, zIndex: 3 },
+  navButton: { minHeight: 48, minWidth: 48, borderRadius: radius.pill, backgroundColor: "#202630CC", alignItems: "center", justifyContent: "center" },
+  prevButton: { transform: [{ rotate: "180deg" }] },
   nextButton: { transform: [{ rotate: "0deg" }] },
   disabled: { opacity: 0.3 },
   shareError: { ...typography.caption, color: "#FFC2C8", padding: space.sm, textAlign: "center" },
