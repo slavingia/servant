@@ -12,8 +12,9 @@
 #   --name NAME         Server name shown in the app (first install only)
 #   --tunnel            Also run a Cloudflare quick tunnel so phones and other
 #                       computers can reach this Mac (needs cloudflared)
-#   --owner-url URL --owner-key KEY
-#                       Hermes API server for the agent (first install only)
+#   --mote PATH         The mote command the agent runs with (first install only;
+#                       default: the mote on your PATH). Without mote the
+#                       server still runs; the agent says it isn't set up.
 #   --port N            Local port (8787)
 #   --runtime DIR       Runtime directory (~/.local/share/servant)
 #   --data DIR          Data directory (kept from an existing install, else
@@ -33,14 +34,13 @@ say() { echo "==> $*"; }
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 [[ -f "$REPO/server/server.mjs" ]] || die "run from a Servant checkout"
 
-NAME="Servant" TUNNEL=0 OWNER_URL="" OWNER_KEY="" PORT=8787 NODE_BIN="" OPEN=1
+NAME="Servant" TUNNEL=0 MOTE_BIN="" PORT=8787 NODE_BIN="" OPEN=1
 RUNTIME="$HOME/.local/share/servant" DATA="" LABEL=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --name) NAME="$2"; shift 2 ;;
     --tunnel) TUNNEL=1; shift ;;
-    --owner-url) OWNER_URL="$2"; shift 2 ;;
-    --owner-key) OWNER_KEY="$2"; shift 2 ;;
+    --mote) MOTE_BIN="$2"; shift 2 ;;
     --port) PORT="$2"; shift 2 ;;
     --runtime) RUNTIME="$2"; shift 2 ;;
     --data) DATA="$2"; shift 2 ;;
@@ -118,11 +118,12 @@ if [[ ! -f "$DATA/config.json" ]]; then
   say "Writing $DATA/config.json"
   # No public address until a tunnel publishes one; invites then point at this Mac.
   "$NODE_BIN" -e '
-    const [file, name, ownerUrl, ownerKey, tunnel] = process.argv.slice(1);
+    const [file, name, mote, tunnel] = process.argv.slice(1);
     const cfg = { name, agentName: "Agent", publicUrl: "", discovery: tunnel === "1" ? "on" : "off", discoveryUrl: "" };
-    if (ownerUrl) cfg.upstreams = { owner: { url: ownerUrl, key: ownerKey }, member: { url: ownerUrl, key: ownerKey } };
+    // The full path: a service does not start with your PATH.
+    if (mote) cfg.agent = { command: mote };
     require("fs").writeFileSync(file, JSON.stringify(cfg, null, 2) + "\n", { mode: 0o600 });
-  ' "$DATA/config.json" "$NAME" "$OWNER_URL" "$OWNER_KEY" "$TUNNEL"
+  ' "$DATA/config.json" "$NAME" "${MOTE_BIN:-$(command -v mote || true)}" "$TUNNEL"
 fi
 
 # ---------- launch agents ----------

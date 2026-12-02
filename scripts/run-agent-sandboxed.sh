@@ -2,7 +2,12 @@
 # Run the agent (or any command) with no way out to the network except Servant's gate on localhost
 # (server/egress.mjs, docs/agent-egress.md). Everything else the command could do before, it still can.
 #
-#   scripts/run-agent-sandboxed.sh /path/to/hermes/venv/bin/python scripts/run-hermes-servant.py --hermes-root /path/to/hermes
+#   scripts/run-agent-sandboxed.sh mote --json
+#
+# Servant starts the agent itself, one process for each reply, so this goes where Servant looks for the command:
+# a two-line script named in "agent": { "command": ... } that ends in
+#   exec /path/to/servant/scripts/run-agent-sandboxed.sh mote "$@"
+# (docs/agent.md).
 #
 # SERVANT_EGRESS_PORT        the gate's port (default 8790; match "agentEgress.port" in config.json)
 # SERVANT_SANDBOX_LOCAL_PORTS  other localhost ports the command may connect to, separated by spaces
@@ -22,11 +27,13 @@ fi
 port="${SERVANT_EGRESS_PORT:-8790}"
 case "$port" in ''|*[!0-9]*) echo "SERVANT_EGRESS_PORT must be a port number, got: $port" >&2; exit 2;; esac
 proxy="http://127.0.0.1:${port}"
-# The bridge reads this to give each person's commands their own token for the gate (server/hermes_egress.py).
-export SERVANT_EGRESS_PORT="$port"
 
-# Well-behaved tools read these; the sandbox below is what stops the ones that don't.
-export HTTPS_PROXY="$proxy" HTTP_PROXY="$proxy" ALL_PROXY="$proxy" https_proxy="$proxy" http_proxy="$proxy" all_proxy="$proxy"
+# Well-behaved tools read these; the sandbox below is what stops the ones that don't. Servant starts each reply with
+# the gate's address and that person's token already in them; those are kept, so the gate knows whose traffic it is.
+case "${HTTPS_PROXY:-}" in
+  http://*@127.0.0.1:"${port}") ;;
+  *) export HTTPS_PROXY="$proxy" HTTP_PROXY="$proxy" ALL_PROXY="$proxy" https_proxy="$proxy" http_proxy="$proxy" all_proxy="$proxy" ;;
+esac
 export NO_PROXY="" no_proxy=""
 
 case "$(uname -s)" in
