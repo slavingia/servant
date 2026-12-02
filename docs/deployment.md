@@ -181,7 +181,21 @@ performed side effects. Queued jobs can resume. Notification IDs deduplicate
 outbox handoff across worker restarts, but a crash or lost provider response can
 still make external push delivery uncertain; this is not exactly-once delivery.
 
-For a worker code upgrade, stage a compatible release, then signal the running
+Agent replies run in the worker, so a release that changes how replies run is
+not live until the worker is moved to it. On a Mac, one command does the steps
+below, in order, and puts the earlier release back if the new one does not stay
+up:
+
+```sh
+node server/deploy.mjs worker --runtime "$SERVANT_RUNTIME_DIR" --release <id> \
+  --plist ~/Library/LaunchAgents/com.example.servant.worker.plist
+```
+
+Run it after `deploy.mjs deploy` in whatever ships your releases. It never kills
+the worker: one that is still finishing replies after about five minutes is left
+as it is, and the command fails so you can try again.
+
+By hand, the same upgrade: stage a compatible release, then signal the running
 worker without unloading its launch agent:
 
 ```sh
