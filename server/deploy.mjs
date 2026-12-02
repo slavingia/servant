@@ -81,9 +81,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     let result;
     if (command === 'stage') result = stageRelease({ sourceDir: option('source'), runtimeDir, id: option('id') });
     else if (command === 'deploy') result = await controlRequest(runtimeDir, '/deploy', { release: option('release') });
+    else if (command === 'worker') result = await (await import('./worker-move.mjs')).moveWorker({ runtimeDir, release: option('release'), plist: option('plist'), log: line => console.error(`[servant] ${line}`) });
     else if (command === 'rollback') result = await controlRequest(runtimeDir, '/rollback', {});
     else if (command === 'status') result = await controlRequest(runtimeDir, '/status');
-    else throw new Error('Usage: deploy.mjs stage --source <server-dir> --runtime <dir> [--id <id>] | deploy --release <id> | rollback | status');
+    else throw new Error('Usage: deploy.mjs stage --source <server-dir> --runtime <dir> [--id <id>] | deploy --release <id> | worker --release <id> --plist <worker.plist> | rollback | status');
     console.log(JSON.stringify(result, null, 2));
   } catch (error) { console.error(`[servant] deploy: ${error.message}`); process.exitCode = 1; }
 }
