@@ -8,11 +8,13 @@
 //                                                          (SERVANT_CODE_LENGTH=6: the phone sends it by itself once complete)
 //   node src/index.ts jira-export [file.csv] [project]    write your to-dos as a file Jira's CSV importer reads
 //   node src/index.ts jira-keys <jira export.csv>         record which Jira issue each to-do became
+//   node src/index.ts log-sync <repo dir> [project]       write the log as files in a repository (servant-log/), to commit
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { call, link, loadAccount, parseWorkspace, streamAgent, accountFile, requestCode, type Account } from "./client.ts";
 import { jiraExport, jiraKeys } from "./jira.ts";
+import { logSync } from "./log.ts";
 
 const [cmd, arg, name] = process.argv.slice(2);
 if (cmd === "link") {
@@ -42,6 +44,14 @@ if (cmd === "jira-export" || cmd === "jira-keys") {
     else await jiraKeys(account(), arg);
     process.exit(0);
   } catch (e: any) { console.error(e?.message || String(e)); process.exit(1); }
+}
+// The log as files in a repository (docs/log.md): write them, and the process ends. The person commits them.
+if (cmd === "log-sync") {
+  const rest = process.argv.slice(3);
+  const [dir, project] = rest.filter(value => !value.startsWith("--"));
+  if (!dir) { console.error("Usage: servant-mcp log-sync <repository folder> [project id] [--prune]"); process.exit(2); }
+  try { await logSync(account(), dir, project, { prune: rest.includes("--prune") }); process.exit(0); }
+  catch (e: any) { console.error(e?.message || String(e)); process.exit(1); }
 }
 const api = <T = any>(method: string, path: string, body?: unknown) => call<T>(account(), method, path, body);
 const ok = (data: unknown) => ({ content: [{ type: "text" as const, text: typeof data === "string" ? data : JSON.stringify(data, null, 2) }] });
