@@ -3735,6 +3735,7 @@ function createServices(fixedCfg, { externalWorker = false, autoDrain = true } =
       return { projectName: project.name, releaseName: release?.name || "", releaseDate: release?.date || "", canWrite: access.canWrite };
     },
     channel: (userId, channelId) => serviceMessaging.channelFor(userId, channelId),
+    transcript: (userId, channelId) => serviceMessaging.channelTranscript(userId, channelId),
     canReadChat: (user, chatId) => canReadChat(readState().chats[chatId], user),
     announce: (channelId, userId, text) => serviceMessaging.postActivity(channelId, userId, text),
     startWork: options => workChatStarter({ ...options, shared: false }),

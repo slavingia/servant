@@ -6,6 +6,8 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 
 import { setup, pat, jo, ana } from './log-fixture.mjs';
+import { planBrief } from './todos.mjs';
+import { createMessaging } from './messaging.mjs';
 
 const kinds = (todos, user, id) => todos.history(user, id).map(e => e.kind);
 
@@ -122,4 +124,35 @@ test('/v1/log answers like /v1/todos, with an entry\'s history and logged work',
   assert.equal((await call('GET', '/v1/todos')).data.todos[0].id, entry.id);
   assert.equal((await call('POST', `/v1/log/${entry.id}/work`, { minutes: 30 })).data.work.minutes, 30);
   assert.deepEqual((await call('GET', `/v1/log/${entry.id}/history`)).data.history.map(e => e.kind), ['created', 'work']);
+});
+
+test('planning from a channel starts a private agent chat with its latest messages, for someone in the channel only', async () => {
+  const started = [];
+  const { todos } = setup({
+    transcript: (userId, cid) => cid === 'c1' && ['pat', 'jo'].includes(userId) ? { name: 'example-team', lines: ['Jo Park: Can someone confirm the venue by Friday?', 'Pat Tester: I will send the agenda'] } : cid === 'c2' && userId === 'pat' ? { name: 'quiet', lines: [] } : null,
+    startWork: async o => { started.push(o); return { id: 'cht_plan' }; },
+  });
+  assert.deepEqual(await todos.plan(pat, { id: 'dev_1' }, { channelId: 'c1' }), { chatId: 'cht_plan' });
+  assert.deepEqual([started[0].userId, started[0].deviceId, started[0].title, started[0].where], ['pat', 'dev_1', 'Plan from #example-team', 'the log']);
+  assert.equal(started[0].transcript, planBrief({ channelId: 'c1', name: 'example-team', lines: ['Jo Park: Can someone confirm the venue by Friday?', 'Pat Tester: I will send the agenda'] }));
+  assert.match(started[0].transcript, /"propose":true and "source":\{"kind":"channel","id":"c1"\}/);
+  assert.match(started[0].transcript, /Jo Park: Can someone confirm the venue by Friday\?\nPat Tester: I will send the agenda$/);
+  await assert.rejects(todos.plan(ana, null, { channelId: 'c1' }), /Join that channel to plan from its messages/);
+  await assert.rejects(todos.plan(pat, null, { channelId: 'c2' }), /#quiet has no messages to plan from yet/);
+  await assert.rejects(setup({ features: () => ({ channels: false }), transcript: () => ({ name: 'x', lines: ['a'] }) }).todos.plan(pat, null, { channelId: 'c1' }), /Join that channel/);
+  assert.equal(started.length, 1);
+});
+
+test('a channel\'s messages are read for planning only by someone in it, without deleted messages or activity lines', () => {
+  const m = createMessaging({ file: ':memory:', users: () => ({ pat, jo, ana }), agentName: () => 'Agent' });
+  try {
+    const room = m.createChannel(pat, { name: 'launch', private: true, memberIds: ['jo'] });
+    m.post(room, 'jo', 'Can someone confirm\nthe venue by Friday?');
+    m.post(room, 'pat', 'I will send the agenda');
+    m.postActivity(room.id, 'pat', 'Pat Tester added a to-do: Send the agenda');
+    assert.deepEqual(m.channelTranscript('pat', room.id), { name: 'launch', lines: ['Jo Park: Can someone confirm the venue by Friday?', 'Pat Tester: I will send the agenda'] });
+    assert.deepEqual(m.channelTranscript('jo', room.id, 1).lines, ['Pat Tester: I will send the agenda'], 'the latest ones when there are many');
+    assert.equal(m.channelTranscript('ana', room.id), null, 'not for someone outside a private channel');
+    assert.equal(m.channelTranscript('pat', 'nowhere'), null);
+  } finally { m.close(); }
 });

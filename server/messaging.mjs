@@ -1273,6 +1273,19 @@ export function createMessaging({ file, users, agentName, managerOf = () => null
     return { name: conv.name };
   }
 
+  /**
+   * The latest messages of a channel this person is in, oldest first, as "Name: words" lines: what their agent reads
+   * to plan work from the channel's chatter. Null for a channel they are not in. Deleted messages, ones still being
+   * sent and activity lines are left out.
+   */
+  function channelTranscript(userId, channelId, limit = 80) {
+    const found = channelFor(userId, channelId);
+    if (!found) return null;
+    const rows = db.prepare(`SELECT user_id, text FROM messages WHERE conversation_id = ? AND deleted_at IS NULL AND pending = 0 AND activity IS NULL AND text != ''
+      ORDER BY seq DESC LIMIT ?`).all(String(channelId), Math.max(1, Math.min(200, limit))).reverse();
+    return { name: found.name, lines: rows.map(m => `${m.user_id === AGENT_ID ? "Agent" : person(m.user_id).name}: ${String(m.text).replace(/\s+/g, " ").slice(0, 600)}`) };
+  }
+
   // A quiet activity line: no push or unread count. The todo transaction commits first.
   function postActivity(channelId, userId, text) {
     if (!channelFor(userId, channelId)) return;
@@ -2065,7 +2078,7 @@ export function createMessaging({ file, users, agentName, managerOf = () => null
   function codeRequested(userId, requestId) { if (users()[userId]) publish('', 'code.requested', { requestId }, [userId]); }
   // Their deep work switch moved: everyone's "Deep work" label and the person's other devices update at once.
   const presenceChanged = userId => publishPresence(userId);
-  return { workLog, channelFor, postActivity, personChanged, codeRequested, presenceChanged, handle, forwardSource, forwardInto, notificationFor, joinDefaults, joinEveryone, welcomeFromAgent, notifyFromAgent, ensureAgentDms, congratulateLimit, noteMemberLeft, ensureGeneral, postRelease, latestRelease, createChannel, openDm, post, agentReply, processAgentJob, recoverInterruptedJobs, drainOutbox, subscribe, whenIdle, closeEvents, keep, keepAll, close: () => { closeEvents(); db.close(); }, db };
+  return { workLog, channelFor, channelTranscript, postActivity, personChanged, codeRequested, presenceChanged, handle, forwardSource, forwardInto, notificationFor, joinDefaults, joinEveryone, welcomeFromAgent, notifyFromAgent, ensureAgentDms, congratulateLimit, noteMemberLeft, ensureGeneral, postRelease, latestRelease, createChannel, openDm, post, agentReply, processAgentJob, recoverInterruptedJobs, drainOutbox, subscribe, whenIdle, closeEvents, keep, keepAll, close: () => { closeEvents(); db.close(); }, db };
 }
 
 function httpError(status, code, message) {
