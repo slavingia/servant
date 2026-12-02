@@ -18,6 +18,11 @@ export const STAGES = ["todo", "doing", "done"];
 // The log keeps what happened to an entry, in order: who made it, when work began, when it was blocked, time spent on
 // it and when it was finished. Each line says whose change it was and whether it was made by chatting with the agent.
 export const EVENT_KINDS = ["created", "proposed", "accepted", "started", "stopped", "blocked", "unblocked", "done", "reopened", "edited", "work"];
+// The log's timeline shows what happened, newest day first: every line of history that is work (not an edit of an
+// entry's fields), and each comment. A page is a few days that have something in them.
+export const TIMELINE_DAYS = 7;
+export const MAX_TIMELINE_DAYS = 31;
+export const MAX_TIMELINE_EVENTS = 400;
 export const MAX_REASON = 300;
 /** The most time one line of work can claim: a full day. */
 export const MAX_WORK_MINUTES = 24 * 60;
@@ -155,7 +160,8 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
     db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS todos_number ON todos(number);
       CREATE INDEX IF NOT EXISTS todos_parent ON todos(parent_id);
       CREATE TABLE IF NOT EXISTS todo_comments (id TEXT PRIMARY KEY, todo_id TEXT NOT NULL, author_id TEXT NOT NULL, text TEXT NOT NULL, created_at INTEGER NOT NULL);
-      CREATE INDEX IF NOT EXISTS todo_comments_todo ON todo_comments(todo_id, created_at);`);
+      CREATE INDEX IF NOT EXISTS todo_comments_todo ON todo_comments(todo_id, created_at);
+      CREATE INDEX IF NOT EXISTS todo_comments_at ON todo_comments(created_at);`);
     // The work log keeps what the board knew when a to-do was finished: when work on it began and when it was due.
     // Like the rest of a completion, neither can be rewritten afterwards.
     if (!db.prepare("PRAGMA table_info(todo_completions)").all().some(c => c.name === "started_at")) db.exec("ALTER TABLE todo_completions ADD COLUMN started_at INTEGER");
@@ -266,6 +272,10 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
     addEvent: q("INSERT INTO todo_events (id, todo_id, at, kind, actor_id, via, credit, minutes, note) VALUES (?,?,?,?,?,?,?,?,?)"),
     events: q("SELECT * FROM todo_events WHERE todo_id = ? ORDER BY at, rowid"),
     delEvents: q("DELETE FROM todo_events WHERE todo_id = ?"),
+    // History and comments together, newest first. An edit of an entry's fields is in its own history, not here.
+    timeline: q(`SELECT id, todo_id, at, kind, actor_id, via, credit, minutes, note, rowid AS seq FROM todo_events WHERE at < ? AND kind != 'edited'
+      UNION ALL SELECT id, todo_id, created_at, 'commented', author_id, 'person', NULL, NULL, text, rowid FROM todo_comments WHERE created_at < ?
+      ORDER BY 3 DESC, 10 DESC`),
     children: q("SELECT COUNT(*) AS n FROM todos WHERE parent_id = ?"),
     childRows: q("SELECT * FROM todos WHERE parent_id = ?"),
     maxPos: q("SELECT COALESCE(MAX(position), 0) AS p FROM todos"),
@@ -308,6 +318,52 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
     by: row.actor_id ? { id: row.actor_id, name: person(row.actor_id)?.name || "Someone" } : null });
   /** What happened to an entry, oldest first, for anyone who can see it. */
   function history(user, id) { return st.events.all(mine(id, user).id).map(eventView); }
+  /** The reader's calendar day for a moment, as YYYY-MM-DD. Their time zone comes with the request; without one, UTC. */
+  function dayIn(timeZone) {
+    let format;
+    try { format = new Intl.DateTimeFormat("en-CA", { timeZone: timeZone || "UTC", year: "numeric", month: "2-digit", day: "2-digit" }); }
+    catch { throw fault(400, "bad_request", "Give the time zone by its name, like America/New_York"); }
+    return at => format.format(new Date(at));
+  }
+  /**
+   * The log as a timeline: what happened to the entries this person can see, newest day first, a few days at a time.
+   * Each line is one thing that happened (finished, started, blocked, time spent, logged, proposed, accepted,
+   * commented, reopened) with who did it and which entry it was. `before` asks for the days before a moment, which is
+   * how scrolling back loads older days; `next` is the moment to ask with for the page after this one.
+   */
+  function timeline(user, { before, days = TIMELINE_DAYS, project: pid, release: rid, mine: onlyMine, timeZone } = {}) {
+    const dayOf = dayIn(timeZone);
+    const from = Number.isFinite(before) && before > 0 ? before : Number.MAX_SAFE_INTEGER;
+    const wanted = Math.min(MAX_TIMELINE_DAYS, Math.max(1, Math.round(Number(days)) || TIMELINE_DAYS));
+    const entries = new Map();
+    const entry = id => {
+      if (entries.has(id)) return entries.get(id);
+      const todo = st.get.get(id);
+      const seen = todo && canSee(todo, user) && (!pid || todo.project_id === pid) && (!rid || todo.release_id === rid);
+      const p = seen && todo.project_id ? project(user, todo.project_id, todo.release_id) : null;
+      const value = seen ? { row: todo, brief: { id: todo.id, key: `${keyPrefix(p?.projectName)}-${todo.number}`, text: todo.text, status: todo.status,
+        projectId: p ? todo.project_id : null, projectName: p?.projectName || null,
+        assignee: todo.assignee_name || todo.assignee_id ? { id: todo.assignee_id || undefined, name: todo.assignee_name || person(todo.assignee_id)?.name || "Someone" } : null } } : null;
+      entries.set(id, value);
+      return value;
+    };
+    const out = [];
+    let count = 0, last = null, next = null;
+    for (const row of st.timeline.iterate(from, from)) {
+      const found = entry(row.todo_id);
+      if (!found) continue;
+      if (onlyMine && found.row.created_by !== user.id && found.row.assignee_id !== user.id && row.actor_id !== user.id) continue;
+      const day = dayOf(row.at);
+      const current = out.at(-1);
+      // A page ends at the end of a day; a very busy one ends where it must, never between two things of one moment.
+      if (current?.day !== day && out.length === wanted) { next = last; break; }
+      if (count >= MAX_TIMELINE_EVENTS && row.at !== last) { next = last; break; }
+      if (current?.day === day) current.events.push({ ...eventView(row), note: (row.note || "").slice(0, MAX_REASON), todo: found.brief });
+      else out.push({ day, events: [{ ...eventView(row), note: (row.note || "").slice(0, MAX_REASON), todo: found.brief }] });
+      count++; last = row.at;
+    }
+    return { days: out, next };
+  }
   /** Why an open entry is stuck, in a few words. */
   function cleanBlocked(value) {
     if (value === undefined || value === null || value === false || value === "") return null;
@@ -909,6 +965,11 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
     }
     if (id === "export" && method === "GET") { res.setHeader("Cache-Control", "no-store"); return send(res, 200, jiraExport(user, { project: url.searchParams.get("project") || undefined })), true; }
     if (id === "files" && method === "GET") { res.setHeader("Cache-Control", "no-store"); return send(res, 200, files(user, { project: url.searchParams.get("project") || undefined })), true; }
+    if (id === "timeline" && method === "GET") {
+      const p = url.searchParams;
+      return send(res, 200, timeline(user, { before: p.get("before") ? Number(p.get("before")) : undefined, days: p.get("days") || undefined, project: p.get("project") || undefined,
+        release: p.get("release") || undefined, mine: p.get("mine") === "1", timeZone: p.get("tz") || undefined })), true;
+    }
     if (id === "plan" && method === "POST") return send(res, 200, await plan(user, device, (await readBody(req)) || {})), true;
     if (id === "reorder" && method === "POST") return send(res, 200, { todos: reorder(user, ((await readBody(req)) || {}).ids) }), true;
     if (id === "bulk" && method === "POST") { const b = (await readBody(req)) || {}; return send(res, 200, { todos: bulk(user, b.ids, b.patch) }), true; }
@@ -926,5 +987,5 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
   }
 
   const close = () => { if (!suppliedDb) db.close(); };
-  return { handle, create, list, update, bulk, reorder, remove, comments, comment, jiraExport, sendToAgent, agentDone, history, logWork, find, once, plan, files, fromRecording, forSource, removeSource, workLog, close, db };
+  return { handle, create, list, update, bulk, reorder, remove, comments, comment, jiraExport, sendToAgent, agentDone, history, timeline, logWork, find, once, plan, files, fromRecording, forSource, removeSource, workLog, close, db };
 }
