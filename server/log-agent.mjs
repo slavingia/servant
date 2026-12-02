@@ -31,6 +31,7 @@ export const LOG_RULES = [
 ].join("\n");
 
 /** Does this message call for the list of entries? Talk about the log, a key such as EA-42, or the words of a check-in. */
+const plainReason = reason => String(reason).replace(/\s+/g, " ").trim().slice(0, 200);
 export const mentionsLog = text => /\b(log|logged|to-?dos?|backlog|blocked|blockers?|stand-?up|check-?in|epics?|stor(y|ies)|release plan|[A-Z][A-Z0-9]{1,4}-\d{1,9})\b/i.test(String(text ?? ""));
 
 /**
@@ -188,7 +189,7 @@ export function createLogAgent({ todos, projectsFor = () => [], channel = () => 
         return `${named(done)} is done (${credit === "agent" ? "done by Agent" : `done by ${user.name}`})`;
       }
       case "reopen": return `${named(store.update(user, entry.id, { stage: "todo" }, via))} is open again`;
-      case "block": return `${named(store.update(user, entry.id, { blocked: op.reason || true }, via))} is blocked`;
+      case "block": return `${named(store.update(user, entry.id, { blocked: op.reason || true }, via))} is blocked${op.reason ? `: ${plainReason(op.reason)}` : ""}`;
       case "unblock": return `${named(store.update(user, entry.id, { blocked: false }, via))} is no longer blocked`;
       case "comment": store.comment(user, entry.id, { text: op.text }); return `Commented on ${entry.key}`;
       case "work": { const work = store.logWork(user, entry.id, { minutes: op.minutes, note: op.note }, via); return `Logged ${work.minutes} minutes on ${entry.key}`; }

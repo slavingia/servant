@@ -62,7 +62,7 @@ test('changes are made as the person, through the agent, with credit to whoever 
   assert.deepEqual(results.map(r => r.ok), Array(7).fill(true), JSON.stringify(results));
   assert.deepEqual(results.map(r => r.line), [
     'Added EA-1: Launch the form', 'Added EA-2: Draft the notice', 'Added TODO-3: Reviewed the budget table (done)',
-    'EA-2: Draft the notice is in progress', 'EA-2: Draft the notice is blocked', 'Commented on EA-2', 'Logged 30 minutes on EA-2',
+    'EA-2: Draft the notice is in progress', 'EA-2: Draft the notice is blocked: Waiting on legal review', 'Commented on EA-2', 'Logged 30 minutes on EA-2',
   ]);
   const story = todos.find(pat, 'EA-2');
   assert.deepEqual([story.type, story.priority, story.estimate, story.assignee.name, story.releaseName, story.parentText, story.due, story.stage, story.blocked.reason, story.via, story.createdBy],

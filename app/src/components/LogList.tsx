@@ -144,7 +144,8 @@ export function LogList({ account, todos, onReload, empty = "Nothing logged yet"
                 return (
                   <Pressable key={stage} testID={`log-segment-${stage}`} accessibilityRole="radio" accessibilityState={{ checked: on }} aria-checked={on} accessibilityLabel={`${STAGE_LABEL[stage]}, ${columns[stage].length}`}
                     onPress={() => setShown(stage)} style={[styles.segment, on && styles.segmentOn]}>
-                    <Text style={[styles.segmentText, on && styles.segmentTextOn]}>{STAGE_LABEL[stage]} {columns[stage].length}</Text>
+                    <Text style={[styles.segmentText, on && styles.segmentTextOn]}>{STAGE_LABEL[stage]}</Text>
+                    <Text style={[styles.segmentCount, on && styles.segmentTextOn]}>{columns[stage].length}</Text>
                   </Pressable>
                 );
               })}
@@ -332,6 +333,8 @@ const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   segment: { flex: 1, minWidth: 0, minHeight: 44, alignItems: "center", justifyContent: "center", paddingHorizontal: space.xs, borderRadius: radius.sm },
   segmentOn: { backgroundColor: colors.background },
   segmentText: { ...typography.label, color: colors.muted, textAlign: "center" },
+  // Four columns side by side on a phone: the count sits under its name, so "In progress" keeps one line.
+  segmentCount: { ...typography.caption, color: colors.muted, textAlign: "center" },
   segmentTextOn: { color: colors.ink },
   menuActions: { gap: space.xs, marginTop: space.md },
   reportList: { gap: space.xs, marginTop: space.md },
