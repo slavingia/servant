@@ -6,6 +6,7 @@ import { secureFetch, type SecureResponse } from "./secure-fetch";
 import { validServerKey } from "./tunnel-crypto";
 import { getItem, removeItem, setItem } from "./storage";
 import type { Invite } from "./invite";
+import type { TimelinePage } from "./log-timeline";
 import { createLiveEventDecoder } from "./live-events";
 import { createAgentEventDecoder, type StreamEvent } from "./agent-events";
 import { parseAgentTurn, type AgentTurn } from './agent-turns';
@@ -468,6 +469,18 @@ export const api = {
   },
   todo: (a: Account, id: string) => request(a, `/v1/todos/${encodeURIComponent(id)}`).then(json<{ todo: TodoItem }>),
   todoComments: (a: Account, id: string) => request(a, `/v1/todos/${encodeURIComponent(id)}/comments`).then(json<{ comments: TodoComment[] }>),
+  /** The log as a timeline: what happened, newest day first, in this device's days. `before` loads the days before a moment. */
+  logTimeline: (a: Account, query: { before?: number; days?: number; project?: string; release?: string; mine?: boolean } = {}) => {
+    const q = new URLSearchParams();
+    if (query.before) q.set("before", String(query.before));
+    if (query.days) q.set("days", String(query.days));
+    if (query.project) q.set("project", query.project);
+    if (query.release) q.set("release", query.release);
+    if (query.mine) q.set("mine", "1");
+    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (timeZone) q.set("tz", timeZone);
+    return request(a, `/v1/log/timeline?${q}`).then(json<TimelinePage>);
+  },
   todoHistory: (a: Account, id: string) => request(a, `/v1/log/${encodeURIComponent(id)}/history`).then(json<{ history: LogEvent[] }>),
   /** Plan from a channel's latest messages: starts a private agent chat that proposes entries. Returns that chat. */
   planLog: (a: Account, channelId: string) => request(a, "/v1/log/plan", { method: "POST", body: JSON.stringify({ channelId }) }).then(json<{ chatId: string }>),

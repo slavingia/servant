@@ -34,7 +34,7 @@ function SavedTasks({ account }: { account: Account }) {
   const features = useFeatures();
   const { subscribe } = useLiveActions();
   const [data, setData] = useState<Snapshot | null>(null);
-  // ?view=history opens on the work log (the To-dos board links here).
+  // ?view=history opens on the work log.
   const params = useLocalSearchParams<{ view?: string }>();
   const [view, setView] = useState<"open" | "completed" | "history">(params.view === "history" ? "history" : "open");
   const [error, setError] = useState<string | null>(null);

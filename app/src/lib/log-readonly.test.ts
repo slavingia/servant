@@ -1,6 +1,8 @@
 // The owner: "Turn todos into logs. This means it's not editable in the ui except by chatting with an agent."
-// The Log screen and the follow-ups under a recording show entries and offer one thing to do about them: Change with
-// Agent. These read the screens' source, so an editing control cannot come back unnoticed.
+// And: "Log isn't todos just shows log of stuff done by day like timeline more then anything."
+// The Log screen is a timeline of what happened, by day; it and the follow-ups under a recording offer one thing to
+// do about an entry: Change with Agent. These read the screens' source, so an editing control, or the board, cannot
+// come back unnoticed.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -9,13 +11,14 @@ import path from "node:path";
 const read = (file: string) => fs.readFileSync(path.join(import.meta.dirname, "..", file), "utf8");
 const screen = read("app/todos.tsx");
 const list = read("components/LogList.tsx");
+const timeline = read("components/LogTimeline.tsx");
 const recording = read("app/recordings/[id].tsx");
 const server = read("lib/server.ts");
 const style = (source: string, name: string) => source.match(new RegExp(`\\n  ${name}: \\{([^\\n]*)\\},`))?.[1] ?? "";
 const minHeight = (source: string, name: string) => Number(style(source, name).match(/minHeight: (\d+)/)?.[1] ?? 0);
 
 test("nothing on the Log adds, edits, moves, ticks off or deletes an entry", () => {
-  for (const [name, source] of [["the list", list], ["the screen", screen]] as const) {
+  for (const [name, source] of [["the list", list], ["the timeline", timeline], ["the screen", screen]] as const) {
     assert.doesNotMatch(source, /<TextInput|TextInput\b/, `${name} has no field to type in`);
     assert.doesNotMatch(source, /CheckBox|accessibilityRole="checkbox"/, `${name} has no box to tick`);
     assert.doesNotMatch(source, /ReorderableList|draggable|onDragStart|onDrop\b|onLongPress/, `${name} has nothing to drag`);
@@ -26,15 +29,35 @@ test("nothing on the Log adds, edits, moves, ticks off or deletes an entry", () 
   assert.doesNotMatch(server, /addTodo|updateTodo|deleteTodo|reorderTodos|bulkTodos|addTodoComment|sendTodoToAgent|TodoPatch/);
   const writes = [...server.matchAll(/request\(a, [`"]\/v1\/(?:todos|log)[^,]*, \{ method: "(\w+)"/g)].map(match => match[0]);
   assert.deepEqual(writes, ['request(a, "/v1/log/plan", { method: "POST"'], "the only write is asking Agent to plan from a channel");
-  // What the list is given: entries to show and a way to re-read them. No way to change them is passed in.
-  assert.doesNotMatch(list.slice(list.indexOf("type Props = {"), list.indexOf("};", list.indexOf("type Props = {"))), /onChange|onBusyChange|allowAdd/);
-  assert.match(screen, /<LogList account=\{account\} todos=\{todos\} board=\{!selectedId\} filters=\{filters\} filterSummary=\{summary\} canPlan=\{features\.channels\} onReload=/);
-  assert.match(recording, /<LogList account=\{account\} todos=\{recording\.todos\} about=\{\{ recording: recording\.title \|\| "this voice memo" \}\} onReload=/);
-  assert.doesNotMatch(recording, /<LogList[^>]*\bboard\b/, "a recording's follow-ups stay a plain list");
+  // What the timeline and the list are given: things to show and a way to re-read them. No way to change them is passed in.
+  for (const source of [list, timeline]) assert.doesNotMatch(source.slice(source.indexOf("type Props = {"), source.indexOf("};", source.indexOf("type Props = {"))), /onChange|onBusyChange|allowAdd/);
+  assert.match(screen, /<LogTimeline account=\{account\} days=\{shown\.days\} todos=\{shown\.todos\} more=\{next !== null\} loadingMore=\{loadingMore\} onMore=\{\(\) => void more\(\)\} filters=\{filters\} filterSummary=\{summary\} showProject=\{!project\} canPlan=\{features\.channels\} openEntry=\{params\.id\} onReload=/);
+  assert.match(recording, /<LogList account=\{account\} todos=\{recording\.todos\} about=\{\{ recording: recording\.title \|\| "this voice memo" \}\} empty=/);
+});
+
+test("the Log is a timeline by day, not a board: no columns, no column picker, no Proposed tab, no sorting", () => {
+  assert.match(timeline, /<Text accessibilityRole="header" style=\{styles\.day\}>\{dayHeading\(day\.day\)\}<\/Text>\n\s*\{foldDay\(day\.events\)\.map\(row\)\}/, "a heading for each day, then what happened in it");
+  assert.match(timeline, /const line = timelineLine\(event\);\n\s*const meta = timelineMeta\(event, \{ project: showProject \}\);/, "a row is the sentence, then the time, the credit and the project");
+  assert.match(timeline, /<Text style=\{finished \? styles\.lineDone : styles\.line\}>\{line\}<\/Text>/);
+  assert.match(style(timeline, "lineDone"), /typography\.bodyStrong/, "finished work reads as the main thing");
+  assert.match(timeline, /finished \? <AppIcon name="check"/);
+  for (const source of [timeline, screen, list]) {
+    assert.doesNotMatch(source, /log-board|log-column|log-segment|boardColumns|shownStages|sortColumn|columnPoints|SORT_LABEL|accessibilityLabel="Column"|sideBySide/);
+    assert.doesNotMatch(source.replace(/\/\/[^\n]*/g, ""), /\bboard\b/i);
+  }
+  assert.doesNotMatch(read("lib/todo-list.ts"), /boardColumns|shownStages|sortColumn|columnPoints/);
+  // It asks the server for the timeline in this device's days, and for older days by the moment the last page ended.
+  assert.match(server, /logTimeline: \(a: Account, query: \{ before\?: number; days\?: number; project\?: string; release\?: string; mine\?: boolean \} = \{\}\) => \{/);
+  assert.match(server, /const timeZone = Intl\.DateTimeFormat\(\)\.resolvedOptions\(\)\.timeZone;\n\s*if \(timeZone\) q\.set\("tz", timeZone\);/);
+  assert.match(screen, /const page = await api\.logTimeline\(account, \{ project, release, mine: scope === "mine", before: next \}\);/);
+  assert.match(screen, /if \(contentSize\.height - contentOffset\.y - layoutMeasurement\.height < NEAR_END\) void more\(\);/, "scrolling back loads older days");
+  assert.match(timeline, /\{more \? <View style=\{styles\.more\}><Button testID="log-more" label="Show earlier days" kind="link" compact busy=\{loadingMore\}/, "and so does a button, where scrolling does not");
 });
 
 test("the one thing to do is Change with Agent: a new chat with the first words written, and nothing sent", () => {
-  assert.match(list, /<Button testID="log-change" label="Change with Agent" compact busy=\{busy\} onPress=\{\(\) => void change\(\)\} \/>/);
+  for (const source of [list, timeline]) assert.match(source, /<Button testID="log-change" label="Change with Agent" compact busy=\{busy\} onPress=\{\(\) => void change\(\)\} \/>/);
+  assert.match(timeline, /await changeWithAgent\(account, logDraft\(entry\), entry\?\.projectId\);/);
+  assert.match(timeline, /<LogEntry key=\{opened\.id\} account=\{account\} entry=\{opened\} busy=\{busy\} onClose=\{\(\) => setOpenId\(null\)\} onChange=\{\(\) => void change\(opened\)\} \/>/);
   assert.match(list, /<Button testID="log-entry-change" label="Change with Agent" compact busy=\{busy\} onPress=\{onChange\} \/>/, "and from an entry's details, about that entry");
   assert.match(list, /await changeWithAgent\(account, logDraft\(entry \?\? about\), entry\?\.projectId\);/);
   const chat = read("lib/log-chat.ts");
@@ -48,51 +71,56 @@ test("the one thing to do is Change with Agent: a new chat with the first words 
 });
 
 test("a row opens the entry to read: its facts, description, comments and history, with who gets the credit", () => {
+  assert.match(timeline, /<Pressable key=\{event\.id\} testID=\{`log-event-\$\{event\.kind\}`\} accessibilityRole="button" accessibilityLabel=\{`\$\{line\}\. \$\{meta\}\. Details`\} onPress=\{\(\) => setOpenId\(event\.todo\.id\)\}/);
+  assert.match(timeline, /api\.todo\(account, openId\)\.then\(result => \{ if \(live\) setFetched\(result\.todo\); \}\)/, "an entry the screen does not hold is read on its own");
   assert.match(list, /<Pressable key=\{t\.id\} testID=\{`log-entry-\$\{t\.id\}`\} accessibilityRole="button" accessibilityLabel=\{`\$\{t\.text\}\. \$\{STAGE_LABEL\[todoStage\(t\)\]\}\$\{stuck \? `, \$\{stuck\}` : ""\}\. Details`\} onPress=\{\(\) => setOpenId\(t\.id\)\}/);
-  const details = list.slice(list.indexOf("function LogEntry("), list.indexOf("function Option("));
+  const details = list.slice(list.indexOf("export function LogEntry("), list.indexOf("const useStyles"));
   for (const label of ["Status", "Type", "Priority", "Estimate", "For", "Due", "Project", "Release", "Epic", "From", "Logged by", "Done by", "Jira issue"]) assert.match(details, new RegExp(`\\["${label}", `), label);
   assert.match(details, /api\.todoComments\(account, entry\.id\)/);
   assert.match(details, /api\.todoHistory\(account, entry\.id\)/);
   assert.match(details, /<Text selectable style=\{styles\.commentText\}>\{historyLine\(event\)\}<\/Text>/);
   assert.match(details, /\["Done by", entry\.status === "done" && entry\.doneBy \? \(entry\.doneBy === "agent" \? "Agent" : entry\.doneBy\) : ""\]/);
   assert.doesNotMatch(details, /numberOfLines/, "everything in it wraps");
-  // Blocked, and a day that has passed, are the only loud things on a row.
+  assert.doesNotMatch(timeline, /numberOfLines/, "and so does every row of the timeline");
+  // Blocked is the loud thing on the timeline; in a list, blocked and a day that has passed.
+  assert.match(timeline, /stuck \? <AppIcon name="warning" size=\{18\} color=\{colors\.red\} \/>/);
   assert.match(list, /const stuck = !finished && t\.blocked \? `Blocked: \$\{t\.blocked\.reason\}` : "";/);
   assert.match(list, /\{stuck \? <Text testID="log-blocked" style=\{styles\.alarm\}>\{stuck\}<\/Text> : null\}/);
   assert.match(style(list, "alarm"), /color: colors\.red/);
 });
 
-test("proposals have their own column and say where they came from; planning from a channel is asked of Agent", () => {
-  assert.match(list, /const stages = shownStages\(columns\);/);
-  assert.match(list, /\{stage === "proposed" && items\.length \? <Text style=\{styles\.hint\}>Planned by Agent from a meeting or a channel\. Tell Agent which to accept or dismiss\.<\/Text> : null\}/);
-  assert.match(list, /const from = t\.proposed && t\.source\?\.title \? `From \$\{t\.source\.title\}` : "";/);
-  assert.match(list, /\{canPlan \? <View style=\{styles\.menuActions\}><Button testID="log-plan" label="Plan from a channel" kind="secondary"/);
-  assert.match(list, /const started = await api\.planLog\(account, channel\.id\);/);
-  assert.match(list, /Nothing is added as work until you accept it\./);
+test("what Agent proposed sits above the timeline until it is accepted; planning from a channel is asked of Agent", () => {
+  assert.match(timeline, /const proposed = todos\.filter\(t => t\.proposed && t\.status !== "done"\);/);
+  assert.match(timeline, /<Text accessibilityRole="header" style=\{styles\.proposedTitle\}>Proposed by Agent<\/Text>/);
+  assert.match(timeline, /Planned from a meeting or a channel, and not work yet\. Tell Agent which to accept or dismiss\./);
+  assert.match(timeline, /t\.source\?\.title \? `From \$\{t\.source\.title\}` : ""/);
+  assert.match(timeline, /\{canPlan \? <View style=\{styles\.menuActions\}><Button testID="log-plan" label="Plan from a channel" kind="secondary"/);
+  assert.match(timeline, /const started = await api\.planLog\(account, channel\.id\);/);
+  assert.match(timeline, /Nothing is added as work until you accept it\./);
 });
 
 test("every control is at least 44 points by its own size, and the options are in the screen's header", () => {
   assert.ok(minHeight(screen, "chip") >= 44, "filter choices");
-  assert.ok(minHeight(list, "option") >= 44, "sort choices");
   assert.ok(minHeight(list, "row") >= 44, "an entry's row");
-  assert.ok(minHeight(list, "segment") >= 44, "the column picker on a phone");
-  assert.doesNotMatch(list, /hitSlop/, "hit slop does nothing in a browser or the Mac app");
-  const controls = list.split("<Pressable").slice(1).map(rest => rest.match(/style=\{\[?([\w.]+)/)?.[1] ?? "no style");
-  assert.deepEqual(controls.filter(name => !["styles.row", "styles.option", "styles.segment", "StyleSheet.absoluteFill"].includes(name)), []);
-  assert.match(list, /icon: \{ type: "sfSymbol" as const, name: "line\.3\.horizontal\.decrease" \}, tintColor: colors\.blue, hidesSharedBackground: true, onPress: openMenu/, "the system's own button on iOS");
-  assert.match(list, /: \{ headerRight: \(\) => <View style=\{styles\.headerMenu\}>\{menuButton\}<\/View> \}\}/);
-  assert.match(list, /<View testID="log-board" onLayout=\{event => setBoardWidth\(event\.nativeEvent\.layout\.width\)\}>/, "measured from the room the board has, not the window");
-  assert.match(list, /\{board \? <Button label="Work log" kind="link" compact onPress=\{\(\) => \{ setMenu\(false\); router\.push\(\{ pathname: "\/saved", params: \{ view: "history" \} \}\); \}\} \/> : null\}/);
+  assert.ok(minHeight(timeline, "row") >= 44, "a row of the timeline");
+  assert.ok(minHeight(timeline, "proposal") >= 44, "a proposal");
+  for (const source of [list, timeline]) {
+    assert.doesNotMatch(source, /hitSlop/, "hit slop does nothing in a browser or the Mac app");
+    const controls = source.split("<Pressable").slice(1).map(rest => rest.match(/style=\{\[?([\w.]+)/)?.[1] ?? "no style");
+    assert.deepEqual(controls.filter(name => !["styles.row", "styles.proposal", "StyleSheet.absoluteFill"].includes(name)), []);
+  }
+  assert.match(timeline, /icon: \{ type: "sfSymbol" as const, name: "line\.3\.horizontal\.decrease" \}, tintColor: colors\.blue, hidesSharedBackground: true, onPress: openMenu/, "the system's own button on iOS");
+  assert.match(timeline, /: \{ headerRight: \(\) => <View style=\{styles\.headerMenu\}><IconButton testID="log-menu" icon="sort" label=\{menuLabel\} onPress=\{openMenu\} \/><\/View> \}\}/);
 });
 
 test("the screen is called Log everywhere a person reads its name; the address stays /todos", () => {
   assert.match(read("app/_layout.tsx"), /<Stack\.Screen name="todos" options=\{\{ title: "Log", \.\.\.sidebarScreen \}\} \/>/);
   assert.match(read("lib/destinations.ts"), /\{ id: "todos", label: "Log", icon: "check", path: "\/todos"/);
-  assert.match(screen, /<Stack\.Screen options=\{\{ title: current \? `\$\{current\.name\} log` : "Log" \}\} \/>/);
+  assert.match(screen, /<Stack\.Screen options=\{\{ title: chosen \? `\$\{chosen\.name\} log` : "Log" \}\} \/>/);
   assert.match(screen, /const EMPTY = "Nothing logged yet\. Tell Agent what you are working on or what you finished/);
   assert.match(recording, /<Text accessibilityRole="header" style=\{styles\.section\}>Follow-ups in the log<\/Text>/);
-  for (const source of [screen, list]) assert.doesNotMatch(source.replace(/\/\/[^\n]*/g, ""), /To-dos?\b|to-dos?\b/, "no screen text still says to-do");
-  assert.match(screen, /status: "all", mine: scope === "mine"/, "the board asks for finished entries too");
+  for (const source of [screen, list, timeline]) assert.doesNotMatch(source.replace(/\/\/[^\n]*/g, ""), /To-dos?\b|to-dos?\b/, "no screen text still says to-do");
+  assert.match(screen, /api\.todos\(account, \{ \.\.\.query, status: "all" \}\)/, "the updates are written from finished entries too");
 });
 
 // "These should basically feed into work log too": a finished entry's line says when it was started and whether it

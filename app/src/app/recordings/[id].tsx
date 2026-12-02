@@ -133,7 +133,7 @@ function RecordingDetailContent() {
       </> : null}
       {recording.todos ? <>
         <Text accessibilityRole="header" style={styles.section}>Follow-ups in the log</Text>
-        <LogList account={account} todos={recording.todos} about={{ recording: recording.title || "this voice memo" }} onReload={() => void load()} empty="No follow-ups came out of this one." />
+        <LogList account={account} todos={recording.todos} about={{ recording: recording.title || "this voice memo" }} empty="No follow-ups came out of this one." />
       </> : recording.steps.length ? <>
       <Text accessibilityRole="header" style={styles.section}>Next steps</Text>
       {recording.steps.map(step => <View key={step.n} style={styles.step}>

@@ -121,7 +121,7 @@ Blocked
 test("there is one button for each update, and the screen copies its words", () => {
   assert.deepEqual(LOG_REPORTS.map(r => r.label), ["Daily check-in", "Weekly update", "Blockers", "Release plan", "Teams update"]);
   for (const report of LOG_REPORTS) assert.ok(logReport(report.kind, log, pat, now).length > 20, report.label);
-  const list = fs.readFileSync(path.join(import.meta.dirname, "../components/LogList.tsx"), "utf8");
+  const list = fs.readFileSync(path.join(import.meta.dirname, "../components/LogTimeline.tsx"), "utf8");
   assert.match(list, /LOG_REPORTS\.map\(report => <Button key=\{report\.kind\} testID=\{`log-copy-\$\{report\.kind\}`\}/);
   assert.match(list, /Clipboard\.setStringAsync\(logReport\(kind, todos, account\.user\)\)/);
 });
