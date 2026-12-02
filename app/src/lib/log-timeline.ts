@@ -90,6 +90,10 @@ export function mergeDays(have: readonly TimelineDay[], page: readonly TimelineD
 // Telling Agent "I finished the venue confirmation, it took half an hour" logs the entry, finishes it and records the
 // time within a moment. On the timeline that is one thing that happened, not three.
 const SAME_BREATH_MS = 5000;
+/** The rows to show: an open proposal sits in the "Proposed by Agent" box, so its "proposed" line is left out until it is accepted. */
+export const withoutOpenProposals = (events: readonly TimelineEvent[], openProposalIds: ReadonlySet<string>): TimelineEvent[] =>
+  events.filter(event => !(event.kind === "proposed" && openProposalIds.has(event.todo.id)));
+
 /** A day's rows: a finished line takes in the entry's logged, accepted, started and time-spent lines of the same moment. */
 export function foldDay(events: readonly TimelineEvent[]): TimelineEvent[] {
   const out: TimelineEvent[] = [];

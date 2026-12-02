@@ -36,7 +36,7 @@ test("nothing on the Log adds, edits, moves, ticks off or deletes an entry", () 
 });
 
 test("the Log is a timeline by day, not a board: no columns, no column picker, no Proposed tab, no sorting", () => {
-  assert.match(timeline, /<Text accessibilityRole="header" style=\{styles\.day\}>\{dayHeading\(day\.day\)\}<\/Text>\n\s*\{foldDay\(day\.events\)\.map\(row\)\}/, "a heading for each day, then what happened in it");
+  assert.match(timeline, /<Text accessibilityRole="header" style=\{styles\.day\}>\{dayHeading\(day\.day\)\}<\/Text>\n\s*\{foldDay\(withoutOpenProposals\(day\.events, openProposals\)\)\.map\(row\)\}/, "a heading for each day, then what happened in it");
   assert.match(timeline, /const line = timelineLine\(event\);\n\s*const meta = timelineMeta\(event, \{ project: showProject \}\);/, "a row is the sentence, then the time, the credit and the project");
   assert.match(timeline, /<Text style=\{finished \? styles\.lineDone : styles\.line\}>\{line\}<\/Text>/);
   assert.match(style(timeline, "lineDone"), /typography\.bodyStrong/, "finished work reads as the main thing");
@@ -92,7 +92,7 @@ test("a row opens the entry to read: its facts, description, comments and histor
 test("what Agent proposed sits above the timeline until it is accepted; planning from a channel is asked of Agent", () => {
   assert.match(timeline, /const proposed = todos\.filter\(t => t\.proposed && t\.status !== "done"\);/);
   assert.match(timeline, /<Text accessibilityRole="header" style=\{styles\.proposedTitle\}>Proposed by Agent<\/Text>/);
-  assert.match(timeline, /Planned from a meeting or a channel, and not work yet\. Tell Agent which to accept or dismiss\./);
+  assert.match(timeline, /Planned from a meeting or a channel, not started yet\. Tell Agent which to accept or dismiss\./);
   assert.match(timeline, /t\.source\?\.title \? `From \$\{t\.source\.title\}` : ""/);
   assert.match(timeline, /\{canPlan \? <View style=\{styles\.menuActions\}><Button testID="log-plan" label="Plan from a channel" kind="secondary"/);
   assert.match(timeline, /const started = await api\.planLog\(account, channel\.id\);/);

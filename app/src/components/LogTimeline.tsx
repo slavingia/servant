@@ -7,7 +7,7 @@ import { Button, ButtonGroup, IconButton } from "./Button";
 import { LogEntry } from "./LogList";
 import { changeWithAgent } from "../lib/log-chat";
 import { LOG_REPORTS, logReport, type LogReportKind } from "../lib/log-reports";
-import { dayHeading, foldDay, timelineLine, timelineMeta, type TimelineDay, type TimelineEvent } from "../lib/log-timeline";
+import { dayHeading, foldDay, withoutOpenProposals, timelineLine, timelineMeta, type TimelineDay, type TimelineEvent } from "../lib/log-timeline";
 import { api, ServerError, type Account, type Conversation, type TodoItem } from "../lib/server";
 import { logDraft } from "../lib/todo-list";
 import { radius, space, typography, useTheme, createThemedStyles } from "../lib/theme";
@@ -112,6 +112,7 @@ export function LogTimeline({ account, days, todos, more = false, loadingMore = 
     );
   };
   const proposed = todos.filter(t => t.proposed && t.status !== "done");
+  const openProposals = new Set(proposed.map(t => t.id));
   const proposal = (t: TodoItem) => {
     const meta = [t.source?.title ? `From ${t.source.title}` : "", t.assignee?.name ? `For ${t.assignee.name}` : "", t.projectName ?? ""].filter(Boolean).join(" · ");
     return (
@@ -145,7 +146,7 @@ export function LogTimeline({ account, days, todos, more = false, loadingMore = 
       {proposed.length ? (
         <View testID="log-proposed" style={styles.proposed}>
           <Text accessibilityRole="header" style={styles.proposedTitle}>Proposed by Agent</Text>
-          <Text style={styles.proposedHint}>Planned from a meeting or a channel, and not work yet. Tell Agent which to accept or dismiss.</Text>
+          <Text style={styles.proposedHint}>Planned from a meeting or a channel, not started yet. Tell Agent which to accept or dismiss.</Text>
           {(allProposed ? proposed : proposed.slice(0, PROPOSED_SHOWN)).map(proposal)}
           {proposed.length > PROPOSED_SHOWN && !allProposed ? <Button label={`Show all ${proposed.length} proposed`} kind="link" compact onPress={() => setAllProposed(true)} /> : null}
         </View>
@@ -154,7 +155,7 @@ export function LogTimeline({ account, days, todos, more = false, loadingMore = 
         {days.map(day => (
           <View key={day.day} testID={`log-day-${day.day}`}>
             <Text accessibilityRole="header" style={styles.day}>{dayHeading(day.day)}</Text>
-            {foldDay(day.events).map(row)}
+            {foldDay(withoutOpenProposals(day.events, openProposals)).map(row)}
           </View>
         ))}
         {!days.length ? <Text style={styles.empty}>{empty}</Text> : null}

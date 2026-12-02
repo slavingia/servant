@@ -3,7 +3,7 @@
 // under it, and how older days loaded by scrolling back are kept beside the newest ones.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { dayHeading, foldDay, mergeDays, spentText, timeOfDay, timelineLine, timelineMeta, type TimelineDay, type TimelineEvent } from "./log-timeline.ts";
+import { dayHeading, foldDay, withoutOpenProposals, mergeDays, spentText, timeOfDay, timelineLine, timelineMeta, type TimelineDay, type TimelineEvent } from "./log-timeline.ts";
 
 const ana = { id: "ana", name: "Ana Ruiz" };
 const ben = { id: "ben", name: "Ben Okafor" };
@@ -89,4 +89,10 @@ test("logging, finishing and the time spent, said in one breath, are one line; a
   assert.equal(timelineLine(folded[0]!), "Ana Ruiz finished EA-6 Confirm the venue, 30 min");
   assert.deepEqual(foldDay([event("created", { id: "c" }), event("blocked", { id: "b" })]).map(e => e.id), ["c", "b"], "nothing finished, nothing folded");
   assert.equal(day.length, 6, "the day it was given is left as it was");
+});
+
+test("an open proposal is in the box above the timeline, not on it as well; once accepted its line comes back", () => {
+  const rows = [event("proposed", { id: "p", via: "agent" }), event("blocked", { id: "b" })];
+  assert.deepEqual(withoutOpenProposals(rows, new Set([rows[0]!.todo.id])).map(e => e.id), ["b"]);
+  assert.deepEqual(withoutOpenProposals(rows, new Set()).map(e => e.id), ["p", "b"]);
 });
