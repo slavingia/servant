@@ -11,6 +11,7 @@ import { radius, space, typography } from "../lib/theme";
 import { downloadDocument } from "../lib/document-upload";
 import { canStartGalleryDismiss, galleryChromeOpacity, galleryDismissScale, isZoomedIn, shouldDismissGallery } from "../lib/gallery-gestures";
 import { AppIcon } from "./AppIcon";
+import { GestureRoot } from "./GestureRoot";
 import { ZoomableImage } from "./ZoomableImage";
 import { GalleryVideo } from "./VideoMedia";
 import { GalleryContext, useMediaGallery } from "./MediaGalleryContext";
@@ -47,9 +48,10 @@ function ScopedGallery({ account, scope, items, children }: { account: Account; 
   return <GalleryContext.Provider value={context}>
     {children}
     {opened ? <Modal visible animationType="fade" presentationStyle="fullScreen" onRequestClose={close}>
-      <SafeAreaProvider>
+      {/* A modal is its own window on Android: gestures inside it (the picture's pinch) need their own root. */}
+      <GestureRoot><SafeAreaProvider>
         <GalleryContent account={account} scope={scope} seeds={items} opened={opened} onClose={close} />
-      </SafeAreaProvider>
+      </SafeAreaProvider></GestureRoot>
     </Modal> : null}
   </GalleryContext.Provider>;
 }

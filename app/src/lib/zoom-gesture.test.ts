@@ -27,3 +27,22 @@ test("double tap zooms in where tapped, then back to fit", () => {
   assert.equal(zoomed.x, -75);
   assert.deepEqual(doubleTapZoom(zoomed, { x: 0, y: 0 }, 400, 600), FIT);
 });
+
+// Android (servant#88): a two-finger spread was taken by the gallery's native pager before a PanResponder in the
+// app's script could claim it, so pinch did nothing. The phone's picture uses Gesture Handler, its pinch takes the
+// touch as soon as it begins, nothing makes it wait, and the gallery's modal (its own Android window) has a root.
+test("the phone's zoomable picture recognises pinch natively and claims it before the pager can", async () => {
+  const { readFileSync } = await import("node:fs");
+  const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+  const phone = read("../components/ZoomableImage.tsx"), browser = read("../components/ZoomableImage.web.tsx"), gallery = read("../components/MediaGallery.tsx");
+  assert.match(phone, /usePinchGesture\(/);
+  assert.doesNotMatch(phone, /PanResponder\.create/);
+  assert.match(phone, /onBegin: e => \{ "worklet"; GestureStateManager\.activate\(e\.handlerTag\); \}/);
+  assert.match(phone, /useSimultaneousGestures\(pinch, pan, doubleTap\)/);
+  assert.doesNotMatch(phone, /useExclusiveGestures/);
+  assert.match(browser, /PanResponder\.create/);
+  assert.match(gallery, /<Modal[^>]*>\s*\{[^}]*\}\s*<GestureRoot>/);
+  // Each zoom step also runs on the interface thread.
+  for (const name of ["clampScale", "isZoomed", "clampZoom", "pinchZoom", "panZoom", "doubleTapZoom"])
+    assert.match(read("./zoom-gesture.ts"), new RegExp(`(function ${name}\\(.*\\): Zoom \\{|const ${name} = .*=> \\{)\\s*"worklet";`), name);
+});
