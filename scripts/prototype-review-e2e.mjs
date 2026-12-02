@@ -12,7 +12,6 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
@@ -20,6 +19,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
+import { FAKE_MOTE, fakeMote } from '../server/fake-mote-control.mjs';
 
 const repository = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const require = createRequire(path.join(repository, 'desktop/package.json'));
@@ -54,7 +54,7 @@ const PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewp
 <body><header><strong>Refund tracker</strong></header><main><h1>Your refund</h1><div class="card"><p>Estimated refund</p><p class="amount">$1,284</p><p>Expected by March 14</p></div>
 <div class="card"><h2>Balance due on another year</h2><p>You owe $210 for 2024.</p><button id="pay">Pay now</button></div></main></body></html>`;
 
-let browser, server, webServer, agent, webOutput = '';
+let browser, server, webServer, webOutput = '';
 const mail = [], pageErrors = [];
 globalThis.__servantEmailSend = async message => { mail.push(message); };
 try {
@@ -65,34 +65,12 @@ try {
   const { ACCOUNTS_KEY, accountId, accountStorageKey } = await import('../app/src/lib/accounts-store.ts');
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
-  // A stand-in for the agent: it keeps each chat's messages and answers every one with the same line, so a
-  // comment handed to the agent can be seen arriving in the chat and being answered. It changes no files.
-  const said = new Map();
-  agent = http.createServer((req, res) => {
-    let text = '';
-    req.on('data', chunk => { text += chunk; });
-    req.on('end', () => {
-      const json = (status, value) => res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(value));
-      if (req.headers.authorization !== 'Bearer fixture-key') return json(401, {});
-      const body = text ? JSON.parse(text) : {};
-      const session = req.url.match(/^\/api\/sessions\/([^/]+)\/(messages|chat\/stream)$/);
-      // Like a current bridge, it says it asks Servant before a tool call. A reviewer's comment may start the agent
-      // by itself only on a server where that check is on (agentCapabilities below).
-      if (req.url === '/v1/capabilities' && req.method === 'GET') return json(200, { features: { servant_entitlement_checks: true } });
-      if (req.url === '/api/sessions' && req.method === 'POST') { said.set(body.id, said.get(body.id) || []); return json(201, { id: body.id }); }
-      if (!session) return json(404, {});
-      const history = said.get(session[1]) || said.set(session[1], []).get(session[1]);
-      if (session[2] === 'messages') return json(200, { data: history });
-      const reply = 'Done. I updated the prototype to address the comment.';
-      history.push({ id: `user_${history.length}`, role: 'user', content: body.message }, { id: `agent_${history.length}`, role: 'assistant', content: reply });
-      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-      res.end(`event: assistant.completed\ndata: ${JSON.stringify({ content: reply })}\n\n`);
-    });
-  });
-  await new Promise(resolve => agent.listen(0, '127.0.0.1', resolve));
+  // A stand-in for the agent: it answers every message with the same line, so a comment handed to the agent can be
+  // seen arriving in the chat and being answered. It changes no files.
+  Object.assign(process.env, fakeMote(scratch, { reply: 'Done. I updated the prototype to address the comment.' }).env);
   // Both the fixed settings and config.json say where the server is: the chat's preview link is read from the file.
   const config = { host: '127.0.0.1', port, name: 'Example team', agentName: 'Agent', publicUrl: base, discoveryUrl: '', adminKey: '',
-    upstreams: { owner: { url: `http://127.0.0.1:${agent.address().port}`, key: 'fixture-key' } }, emailVerification: { enabled: false, domains: ['example.gov'] },
+    agent: { command: FAKE_MOTE, home: path.join(scratch, 'agent', 'home'), cwd: scratch }, emailVerification: { enabled: false, domains: ['example.gov'] },
     // The agent asks before it reads or changes files or GitHub: what lets a reviewer's comment start it unattended.
     agentCapabilities: { mode: 'ask' } };
   fs.writeFileSync(path.join(scratch, 'config.json'), JSON.stringify(config));
@@ -423,7 +401,6 @@ try {
   await browser?.close().catch(() => {});
   if (webServer && webServer.exitCode === null) { webServer.kill('SIGTERM'); await Promise.race([new Promise(resolve => webServer.once('exit', resolve)), delay(1500)]); if (webServer.exitCode === null) webServer.kill('SIGKILL'); }
   await server?.shutdown?.().catch(() => {});
-  agent?.close(); agent?.closeAllConnections?.();
   delete globalThis.__servantEmailSend;
   fs.rmSync(scratch, { recursive: true, force: true });
 }

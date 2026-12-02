@@ -9,7 +9,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import http from 'node:http';
 import net from 'node:net';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -21,6 +20,7 @@ import { testFetch } from '../server/encrypted-test-client.mjs';
 import { TERMS_VERSION, TERMS_ITEMS } from '../server/terms.mjs';
 import { ACCOUNTS_KEY, accountId, accountStorageKey } from '../app/src/lib/accounts-store.ts';
 import { createColors, DEFAULT_PRIMARY_COLOR } from '../app/src/lib/theme-colors.ts';
+import { FAKE_MOTE } from '../server/fake-mote-control.mjs';
 
 const repository = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const require = createRequire(path.join(repository, 'desktop/package.json'));
@@ -65,19 +65,14 @@ let serverOutput = '';
 let webOutput = '';
 const pageErrors = [];
 let encryptedRequests = 0;
-// The app may list agent chats in its sidebar; no agent work is performed.
-const hermes = http.createServer((_req, res) => {
-  res.writeHead(200, { 'Content-Type': 'application/json' });
-  res.end(JSON.stringify({ object: 'list', data: [] }));
-});
 
 try {
-  await new Promise(resolve => hermes.listen(0, '127.0.0.1', resolve));
   const port = await freePort();
   const apiUrl = `http://127.0.0.1:${port}`;
   const config = {
     name: 'Theme test server', publicUrl: apiUrl, discovery: 'off', discoveryUrl: '',
-    upstreams: { owner: { url: `http://127.0.0.1:${hermes.address().port}`, key: 'fixture-key' } },
+    // The app may list agent chats in its sidebar; no agent work is performed.
+    agent: { command: FAKE_MOTE },
     theme: { primaryColor: '#7C3AED' },
   };
   const writeConfig = () => fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify(config));
@@ -187,7 +182,5 @@ try {
   await browser?.close();
   await stop(webServer);
   await stop(apiServer);
-  hermes.closeAllConnections();
-  await new Promise(resolve => hermes.close(resolve));
   fs.rmSync(scratch, { recursive: true, force: true });
 }

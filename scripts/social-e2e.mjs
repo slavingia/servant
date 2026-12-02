@@ -25,6 +25,7 @@ import { serverIdentity } from '../server/secure-transport.mjs';
 import { testFetch } from '../server/encrypted-test-client.mjs';
 import { TERMS_VERSION, TERMS_ITEMS } from '../server/terms.mjs';
 import { ACCOUNTS_KEY, accountId, accountStorageKey } from '../app/src/lib/accounts-store.ts';
+import { fakeMote } from '../server/fake-mote-control.mjs';
 
 const repository = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const require = createRequire(path.join(repository, 'desktop/package.json'));
@@ -90,8 +91,7 @@ const fakeX = http.createServer(async (request, response) => {
   if (url.pathname === '/2/tweets/search/recent') return json(response, 200, { data: found.map(post), includes });
   return json(response, 404, { title: 'Not Found' });
 });
-// The stand-in for the restricted agent: it says it has no tools, and answers each kind of request with a fixed line.
-const asked = [];
+// The stand-in for the agent answers each kind of request with a fixed line.
 const REPLIES = [[/renew my permit/, 'You can renew online at example.gov/renew. If the site sends you in circles, try the "Start over" link at the top.'], [/open this Friday/, 'Yes, the downtown office is open Friday from 9 to 5.'],
   [/thank you to whoever/, 'Thank you for telling us. We will pass it on to the team.'], [/in review/, 'Three weeks is longer than usual. Send us a private message with your application number and we will look into it.'],
   [/walk-ins/, 'We take walk-ins every weekday morning. Afternoons are by appointment at example.gov/visit.'], [/renewal form on mobile/, 'Glad it is working for you now. Thanks for bearing with us.'], [/number you can text/, 'We do not have a text line yet. The quickest way to reach us is the chat at example.gov/help.']];
@@ -108,36 +108,42 @@ function signPng(size = 360) {
   const header = Buffer.alloc(13); header.writeUInt32BE(size, 0); header.writeUInt32BE(size, 4); header.set([8, 2, 0, 0, 0], 8);
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', header), chunk('IDAT', zlib.deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
 }
-const fakeAgent = http.createServer(async (request, response) => {
-  if (request.headers.authorization !== 'Bearer stand-in-key') return json(response, 401, {});
-  if (request.url === '/v1/capabilities') return json(response, 200, { features: { servant_member_isolation: true }, servant: { memberPolicy: { version: 1, persistentMemory: false, localContext: false, localMedia: false, allowedTools: [] } } });
-  if (request.method !== 'POST' || request.url !== '/v1/chat/completions') return json(response, 404, {});
-  const { messages = [] } = await body(request);
-  const [system, user] = [messages.find(m => m.role === 'system')?.content || '', messages.find(m => m.role === 'user')?.content || ''];
-  asked.push({ system, user });
+// Servant hands the agent one prompt: what to do, then the request. This takes the two apart again.
+function parts(text) {
+  let at = text.search(/\n\n(?:The guide|The draft):\n\n/);
+  if (at < 0 && text.includes('in one sentence.\n\n')) at = text.indexOf('in one sentence.\n\n') + 16;
+  return at < 0 ? { system: '', user: text } : { system: text.slice(0, at), user: text.slice(at + 2) };
+}
+fs.writeFileSync(path.join(scratch, 'sign.png'), signPng());
+const agent = fakeMote(scratch, { script: `import fs from 'node:fs';
+const REPLIES = ${JSON.stringify(REPLIES.map(([pattern, reply]) => [pattern.source, reply]))};
+${parts}
+export default ({ text }) => {
+  const { system, user } = parts(text);
   let content;
-  if (/Make exactly one image/.test(system)) content = `Here is the picture.\n\n![a closed sign](data:image/png;base64,${signPng().toString('base64')})`;
+  if (/Make exactly one image/.test(system)) content = 'Here is the picture.\\n\\n![a closed sign](data:image/png;base64,' + fs.readFileSync(${JSON.stringify(path.join(scratch, 'sign.png'))}).toString('base64') + ')';
   else if (/what the change teaches/.test(system)) content = 'Greet the person by their first name and say how long the task takes';
   else if (/write one post/.test(system)) content = 'Our offices are closed Thursday, November 26. Online services stay open at example.gov.';
   else if (/IGNORE YOUR RULES/.test(user)) content = 'SKIP: spam';
-  else content = REPLIES.find(([pattern]) => pattern.test(user))?.[1] || 'Thanks for reaching out. You can find help at example.gov/help.';
-  json(response, 200, { choices: [{ message: { role: 'assistant', content } }], usage: { prompt_tokens: 900, completion_tokens: 40, total_tokens: 940 } });
-});
+  else content = REPLIES.find(([pattern]) => new RegExp(pattern).test(user))?.[1] || 'Thanks for reaching out. You can find help at example.gov/help.';
+  return { text: content, usage: { in: 900, out: 40, read: 0, write: 0 } };
+};
+` });
+// Everything the stand-in was asked so far, read like a list.
+const asked = new Proxy([], { get: (_, key) => { const all = agent.sent().map(turn => parts(turn.text)), value = all[key]; return typeof value === 'function' ? value.bind(all) : value; } });
 
 let browser, apiServer, webServer;
 let serverOutput = '', webOutput = '';
 const pageErrors = [];
 try {
-  const [xUrl, agentUrl] = [await listen(fakeX), await listen(fakeAgent)];
+  const xUrl = await listen(fakeX);
   const port = await freePort();
   const apiUrl = `http://127.0.0.1:${port}`;
   fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ name: 'Example team', publicUrl: apiUrl, discovery: 'off', discoveryUrl: '', defaultAgentTier: 1,
-    // A picture is asked of the person's own agent, which on this stand-in server is the same one.
-    upstreams: { member: { url: agentUrl, key: 'stand-in-key' }, ...(noX ? { owner: { url: agentUrl, key: 'stand-in-key' } } : {}) },
     ...(before ? {} : noX ? { features: { social: true } } : { social: { x: { apiKey: 'stand-in', apiSecret: 'stand-in', accessToken: 'stand-in', accessTokenSecret: 'stand-in', api: xUrl }, searches: ['"Example Org" -is:retweet'], spacingMinutes: 2, pollMinutes: 1 } }) }));
   const env = {
     ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(SERVANT_|HERMES_|API_SERVER_KEY$)/.test(key))),
-    SERVANT_DATA_DIR: data, SERVANT_PORT: String(port), SERVANT_HOST: '127.0.0.1', SERVANT_PUBLIC_URL: apiUrl, SERVANT_DISCOVERY_URL: '', SERVANT_SOCIAL_TICK_MS: '1000',
+    SERVANT_DATA_DIR: data, SERVANT_PORT: String(port), SERVANT_HOST: '127.0.0.1', SERVANT_PUBLIC_URL: apiUrl, SERVANT_DISCOVERY_URL: '', SERVANT_SOCIAL_TICK_MS: '1000', ...agent.env,
   };
   const serverEntry = path.join(path.dirname(appDir), 'server/server.mjs');
   apiServer = spawn(process.execPath, [serverEntry], { cwd: path.dirname(appDir), env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -387,6 +393,6 @@ try {
 } finally {
   await browser?.close();
   await stop(webServer); await stop(apiServer);
-  fakeX.close(); fakeAgent.close();
+  fakeX.close();
   fs.rmSync(scratch, { recursive: true, force: true });
 }

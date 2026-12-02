@@ -1,20 +1,22 @@
 // Token usage per agent turn, for the built-in leaderboard. One row per finished
 // agent reply: who asked, where (private agent chat or channel), and the token
-// counts Hermes reported. No prompt text is stored here.
+// counts the agent reported. No prompt text is stored here.
 import { DatabaseSync } from "node:sqlite";
 
 const int = value => (Number.isFinite(Number(value)) && Number(value) > 0 ? Math.floor(Number(value)) : 0);
 
-// Hermes reports { input_tokens, output_tokens, total_tokens }; OpenAI-style
-// payloads use prompt_/completion_tokens. Returns null when nothing was counted.
+// { input_tokens, output_tokens, total_tokens }, with how much of the input came from the model's cache and how much
+// went into it when the agent says (mote.mjs moteUsage). Returns null when nothing was counted.
 export function normalizeUsage(raw) {
   if (!raw || typeof raw !== "object") return null;
   const input = int(raw.input_tokens ?? raw.prompt_tokens);
   const output = int(raw.output_tokens ?? raw.completion_tokens);
   const total = int(raw.total_tokens) || input + output;
   if (!input && !output && !total) return null;
-  return { input, output, total };
+  return { input, output, total, cacheRead: int(raw.cache_read_tokens), cacheWrite: int(raw.cache_write_tokens) };
 }
+// Which agent ran a reply. Rows from before mote have none: that was Hermes.
+export const AGENT = "mote", EARLIER_AGENT = "hermes";
 
 // Everyone but the owner may use up to this many tokens a day (server-local day).
 export const DAILY_TOKEN_LIMIT = 1_000_000;
@@ -57,14 +59,33 @@ export function createUsageStore(file, { limit = DAILY_TOKEN_LIMIT, clock = Date
     CREATE INDEX IF NOT EXISTS token_usage_user ON token_usage(user_id, at);`);
   if (!db.prepare("PRAGMA table_info(token_usage)").all().some(c => c.name === "chat_id")) db.exec("ALTER TABLE token_usage ADD COLUMN chat_id TEXT");
   db.exec("CREATE INDEX IF NOT EXISTS token_usage_chat ON token_usage(chat_id)");
-  const insert = db.prepare(`INSERT OR IGNORE INTO token_usage(event_id,user_id,source,input_tokens,output_tokens,total_tokens,at,chat_id)
-    VALUES (?,?,?,?,?,?,?,?)`);
+  // Which agent ran the reply, and the cache's part of what it read: what the move to mote is measured with.
+  if (!db.prepare("PRAGMA table_info(token_usage)").all().some(c => c.name === "agent")) {
+    db.exec("ALTER TABLE token_usage ADD COLUMN agent TEXT; ALTER TABLE token_usage ADD COLUMN cache_read_tokens INTEGER NOT NULL DEFAULT 0; ALTER TABLE token_usage ADD COLUMN cache_write_tokens INTEGER NOT NULL DEFAULT 0");
+  }
+  const insert = db.prepare(`INSERT OR IGNORE INTO token_usage(event_id,user_id,source,input_tokens,output_tokens,total_tokens,at,chat_id,agent,cache_read_tokens,cache_write_tokens)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?)`);
   return {
     // eventId makes a retried/recovered turn count once.
-    record({ eventId, userId, source, usage, chatId, at = Date.now() }) {
+    record({ eventId, userId, source, usage, chatId, at = Date.now(), agent = AGENT }) {
       const u = normalizeUsage(usage);
       if (!u || !userId) return false;
-      return insert.run(eventId ?? null, String(userId), source === "channel" ? "channel" : "chat", u.input, u.output, u.total, at, chatId ? String(chatId) : null).changes > 0;
+      return insert.run(eventId ?? null, String(userId), source === "channel" ? "channel" : "chat", u.input, u.output, u.total, at, chatId ? String(chatId) : null, agent, u.cacheRead, u.cacheWrite).changes > 0;
+    },
+    // Replies and tokens by the agent that ran them, to compare one agent with another on the same server: how many
+    // replies, the tokens of each kind, and what one reply took (the mean, and the middle one, which a few very long
+    // replies do not move). Counts only.
+    byAgent({ since = 0, until = Number.MAX_SAFE_INTEGER } = {}) {
+      const name = "COALESCE(agent, ?)";
+      const rows = db.prepare(`SELECT ${name} AS agent, COUNT(*) AS replies, SUM(input_tokens) AS input, SUM(output_tokens) AS output, SUM(total_tokens) AS total,
+          SUM(cache_read_tokens) AS cacheRead, SUM(cache_write_tokens) AS cacheWrite, MIN(at) AS first, MAX(at) AS last
+        FROM token_usage WHERE at >= ? AND at < ? GROUP BY ${name} ORDER BY first`).all(EARLIER_AGENT, Number(since) || 0, Number(until), EARLIER_AGENT);
+      return rows.map(row => {
+        const r = Object.fromEntries(Object.entries(row).map(([k, v]) => [k, typeof v === "bigint" ? Number(v) : v]));
+        const middle = db.prepare(`SELECT total_tokens AS n FROM token_usage WHERE ${name} = ? AND at >= ? AND at < ? ORDER BY total_tokens LIMIT 1 OFFSET ?`)
+          .get(EARLIER_AGENT, r.agent, Number(since) || 0, Number(until), Math.floor((r.replies - 1) / 2));
+        return { ...r, perReply: Math.round(r.total / r.replies), middleReply: Number(middle?.n ?? 0) };
+      });
     },
     // What one conversation has used so far, for the line above its composer.
     chatTotals(chatId) {

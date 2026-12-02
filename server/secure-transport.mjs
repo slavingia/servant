@@ -185,6 +185,7 @@ export function createSecureTransport(directory, { idleMs = IDLE_MS, totalMs = T
       catch (error) {
         if (res.headersSent) { outerRes.destroy(); return; }
         const status = error.status || 500;
+        if (status === 500) console.error('[servant] request failed:', error);
         res.writeHead(status, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: status === 500 ? { code: 'server_error', message: 'Something went wrong on the server' } : { code: error.code || 'bad_request', message: error.message, ...(error.extra || {}) } }));
       }

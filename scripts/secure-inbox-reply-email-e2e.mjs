@@ -80,7 +80,7 @@ try {
   const apiUrl = `http://127.0.0.1:${port}`;
   const configPath = path.join(data, 'config.json');
   // The delay before a reply is emailed is a minute by default; one second here keeps the run short.
-  const cfg = { host: '127.0.0.1', port, name: 'Example team', publicUrl: apiUrl, discovery: 'off', discoveryUrl: '', upstreams: {}, features: { secureInbox: true } };
+  const cfg = { host: '127.0.0.1', port, name: 'Example team', publicUrl: apiUrl, discovery: 'off', discoveryUrl: '', agent: { command: path.join(scratch, 'no-agent') }, features: { secureInbox: true } };
   const configure = mailer => {
     fs.writeFileSync(configPath, JSON.stringify({ ...cfg, secureInbox: { noticeDelaySeconds: 1, ...(mailer ? { mailer: { command: `cat >> "${outboxFile}"; echo >> "${outboxFile}"` } } : {}) } }), { mode: 0o600 });
   };

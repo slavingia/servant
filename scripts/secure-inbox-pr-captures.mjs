@@ -77,7 +77,7 @@ try {
     fs.writeFileSync(push, '{}\n', { mode: 0o600 });
     fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({
       host: '127.0.0.1', port, name: 'Example team', publicUrl: apiUrl,
-      discovery: 'off', discoveryUrl: '', upstreams: {}, features: { secureInbox: true },
+      discovery: 'off', discoveryUrl: '', agent: { command: path.join(scratch, 'no-agent') }, features: { secureInbox: true },
     }), { mode: 0o600 });
     const env = {
       ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(SERVANT_|HERMES_|API_SERVER_KEY$)/.test(key))),

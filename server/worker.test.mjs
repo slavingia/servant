@@ -1,4 +1,4 @@
-import { restrictedTestCapabilities } from "./test-hermes-capabilities.mjs";
+import { fakeMote } from "./fake-mote-control.mjs";
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -6,7 +6,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import http from 'node:http';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { createMessaging } from './messaging.mjs';
 import { createPushService } from './push.mjs';
@@ -177,26 +176,17 @@ test('worker shutdown waits for its current answer and leaves queued jobs for re
   } finally { next.close(); }
 });
 
-test('production worker entrypoint starts, processes durable work through configured Hermes, and exits gracefully', async t => {
+test('production worker entrypoint starts, processes durable work through the configured agent, and exits gracefully', async t => {
   const dir = fixture(t);
-  const upstream = http.createServer(async (req, res) => {
-    if (req.method === "GET" && req.url === "/v1/capabilities") return res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(restrictedTestCapabilities));
-    for await (const _ of req) { /* consume request */ }
-    if (req.url.endsWith('/chat/stream')) {
-      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-      res.end('event: assistant.completed\ndata: {"content":"Production worker fixture complete"}\n\n');
-    } else res.writeHead(200, { 'Content-Type': 'application/json' }).end('{}');
-  });
-  await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve));
-  t.after(async () => { upstream.closeAllConnections(); await new Promise(resolve => upstream.close(resolve)); });
+  const agent = fakeMote(dir, { reply: 'Production worker fixture complete' });
   const store = createStateStore({ directory: dir });
   store.mutate(s => { s.users = people; });
   store.close();
-  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ agentAccess: 'limited', upstreams: { member: { url: `http://127.0.0.1:${upstream.address().port}`, key: 'fake-key' } } }));
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ agentAccess: 'limited' }));
   const seed = messaging(dir);
   const trigger = seed.post(channel(seed), 'a', '@agent production fixture');
   const child = spawn(process.execPath, [new URL('./worker.mjs', import.meta.url).pathname], {
-    env: { ...process.env, SERVANT_DATA_DIR: dir }, stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, ...agent.env, SERVANT_DATA_DIR: dir }, stdio: ['ignore', 'pipe', 'pipe'],
   });
   let output = '';
   child.stdout.on('data', chunk => { output += chunk; });
@@ -206,6 +196,10 @@ test('production worker entrypoint starts, processes durable work through config
   await until(() => output.includes('durable worker ready'));
   await until(() => seed.db.prepare('SELECT status FROM agent_jobs WHERE trigger_seq = ?').get(trigger.seq)?.status === 'done');
   assert.equal(seed.db.prepare("SELECT text FROM messages WHERE user_id='agent'").get().text, 'Production worker fixture complete');
+  const [sent] = agent.sent();
+  assert.match(sent.text, /@agent production fixture/);
+  assert.match(sent.home, /\/agent\/member$/, 'limited access goes to the agent with no tools');
+  assert.deepEqual(sent.tools, []);
   child.kill('SIGTERM');
   assert.deepEqual(await closed, [0, null], output);
   const release = acquireWorkerLock(dir); release();

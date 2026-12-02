@@ -110,7 +110,9 @@ export function createMote({ command = 'mote', home, dataDir, cwd = os.homedir()
     if (resume) throw agentError('The agent no longer has this reply', 'run_lost');
     const known = session ? found(session, lane) : null;
     let prompt = text;
-    if (notes && notes !== known?.notes) prompt = `(From Servant, the app this chat is in, not from the person:\n${notes})\n\n${prompt}`;
+    // Only a fingerprint of the notes is kept: enough to tell that they changed, and nothing to read.
+    const noted = notes ? crypto.createHash('sha256').update(notes).digest('hex') : '';
+    if (notes && noted !== known?.notes) prompt = `(From Servant, the app this chat is in, not from the person:\n${notes})\n\n${prompt}`;
     if (!known && earlier) prompt = `(This conversation began before you kept it. What was said so far:\n${earlier})\n\n${prompt}`;
     let child;
     try {
@@ -138,6 +140,7 @@ export function createMote({ command = 'mote', home, dataDir, cwd = os.homedir()
         moteId = event.id;
         // The person's words are with the agent from here: say so, then send them.
         await accept();
+        onEvent('run.started', {});
         write({ type: 'prompt', text: prompt, ...(images.length ? { images } : {}) });
       } else if (event.type === 'text') {
         const piece = filter(event.text || '');
@@ -196,7 +199,7 @@ export function createMote({ command = 'mote', home, dataDir, cwd = os.homedir()
         throw agentError(said ? `The agent stopped: ${said.slice(0, 300)}` : 'The agent stopped before it answered');
       }
       if (session && moteId) db.prepare('INSERT INTO sessions (key, lane, mote, notes) VALUES (?,?,?,?) ON CONFLICT(key, lane) DO UPDATE SET mote=excluded.mote, notes=excluded.notes')
-        .run(String(session), lane, moteId, notes || known?.notes || '');
+        .run(String(session), lane, moteId, noted || known?.notes || '');
       const usage = moteUsage(idle.usage);
       if (idle.stop === 'cancelled') return { answer: '', status: 'cancelled', usage, unreadSteers: [] };
       if (idle.stop === 'error') throw agentError(lastNote ? `The agent hit a problem: ${lastNote.slice(0, 300)}` : 'The agent hit a problem');

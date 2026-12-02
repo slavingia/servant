@@ -14,7 +14,7 @@ export function stageRelease({ sourceDir, runtimeDir, id } = {}) {
   const files = {};
   const content = new Map();
   for (const name of fs.readdirSync(sourceDir).sort()) {
-    if (!(name.endsWith('.mjs') || name === 'package.json') || name.endsWith('.test.mjs') || name === 'encrypted-test-client.mjs') continue;
+    if (!(name.endsWith('.mjs') || name === 'package.json') || name.endsWith('.test.mjs') || name === 'encrypted-test-client.mjs' || name.startsWith('fake-')) continue;
     const file = path.join(sourceDir, name);
     if (!fs.lstatSync(file).isFile()) throw new Error(`Source must be a regular file: ${name}`);
     const bytes = fs.readFileSync(file);

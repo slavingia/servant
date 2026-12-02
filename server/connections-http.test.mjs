@@ -1,22 +1,25 @@
-// Personal connections over the real API (docs/connections.md): a person saves their own GitHub token, the agent's
-// turns carry where to fetch it, only that person's turn gets it, and nothing the server stores, returns or sends
+// Personal connections over the real API (docs/connections.md): a person saves their own GitHub token, the process
+// that runs their own reply starts with it, nobody else's does, and nothing the server stores, returns or sends
 // holds the value.
+import { GUARD_SHELL } from "./agent-guard.mjs";
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";
-import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { testFetch } from "./encrypted-test-client.mjs";
+import { fakeMote, FAKE_MOTE } from "./fake-mote-control.mjs";
 
-for (const key of Object.keys(process.env)) if (/^(SERVANT_|HERMES_)/.test(key) || key === "API_SERVER_KEY") delete process.env[key];
+// This computer's own logins are not part of the test: an agent started here must show only what Servant gave it.
+for (const key of Object.keys(process.env)) if (/^(SERVANT_|HERMES_|FAKE_MOTE_|GH_|GITHUB_|JIRA_)/.test(key) || key === "API_SERVER_KEY" || key === "BASH_ENV" || key === "TAX_API_KEY") delete process.env[key];
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), "servant-connections-http-"));
 process.env.SERVANT_DATA_DIR = directory;
 process.env.SERVANT_PUSH_CONFIG = path.join(directory, "push.json");
 fs.writeFileSync(process.env.SERVANT_PUSH_CONFIG, "{}");
 // The network gate and the entitlement checks are both off: connections work without them.
-const config = { host: "127.0.0.1", port: 0, name: "Example team", agentName: "Agent", publicUrl: "", discoveryUrl: "", adminKey: "", upstreams: {},
+const config = { host: "127.0.0.1", port: 0, name: "Example team", agentName: "Agent", publicUrl: "", discoveryUrl: "", adminKey: "",
+  agent: { command: FAKE_MOTE, home: path.join(directory, "agent", "home"), cwd: directory },
   connections: { types: [{ id: "tax-api", name: "Tax data API", createUrl: "https://api.example.gov/keys", fields: [{ key: "key", label: "API key", placeholder: "tax_…", pattern: "^tax_[a-z0-9]{12}$", detect: "tax_[a-z0-9]{12}" }], env: { TAX_API_KEY: "{key}" } }] } };
 
 // Made-up values in the shapes the real ones have, put together here so no file holds one whole.
@@ -27,26 +30,19 @@ const BAD_TOKEN = "ghp_" + "b".repeat(36);
 const JIRA_TOKEN = "ATATT3" + "z".repeat(40) + "g7h8";
 const SECRETS = [PAT_TOKEN, PAT_NEW, JO_TOKEN, BAD_TOKEN, JIRA_TOKEN];
 
-// A stand-in for the agent: it records what each turn was sent with, and answers with whatever the test set.
-const turns = [];
-let reply = "Done", upstreamHistory = [];
-const agent = http.createServer(async (req, res) => {
-  let raw = "";
-  for await (const chunk of req) raw += chunk;
-  const json = (status, value) => res.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(value));
-  if (req.url === "/v1/capabilities") return json(200, { features: {} });
-  if (req.method === "POST" && req.url === "/api/sessions") return json(201, { session: { id: "made" } });
-  if (req.method === "POST" && req.url.endsWith("/chat/stream")) {
-    const body = JSON.parse(raw || "{}");
-    turns.push({ url: req.url, token: req.headers["x-servant-egress-token"], door: req.headers["x-servant-connections-door"], checks: req.headers["x-servant-door"], instructions: body.system_message || "", message: body.message });
-    res.writeHead(200, { "Content-Type": "text/event-stream" });
-    // The reply arrives in small pieces, so a token is split across them.
-    for (let at = 0; at < reply.length; at += 7) res.write(`event: assistant.delta\ndata: ${JSON.stringify({ delta: reply.slice(at, at + 7) })}\n\n`);
-    return res.end(`event: assistant.completed\ndata: ${JSON.stringify({ content: reply })}\n\n`);
-  }
-  if (req.method === "GET" && req.url.endsWith("/messages")) return json(200, { data: upstreamHistory });
-  return json(200, { session: { id: "known" } });
-});
+// The stand-in mote: it records what each reply's process was started with, and answers with whatever the test set.
+// What it writes down is kept outside the server's data folder: it is the test's own view of the agent's environment.
+const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "servant-connections-agent-"));
+const replyFile = path.join(agentDir, "reply");
+const setReply = text => fs.writeFileSync(replyFile, text);
+setReply("Done");
+const agent = fakeMote(agentDir, { script: `
+import fs from "node:fs";
+// The reply arrives in small pieces, so a token is split across them.
+export default () => { const reply = fs.readFileSync(${JSON.stringify(replyFile)}, "utf8"), pieces = []; for (let at = 0; at < reply.length; at += 7) pieces.push(reply.slice(at, at + 7)); return { pieces }; };
+` });
+Object.assign(process.env, agent.env, { FAKE_MOTE_ENV: "TAX_API_KEY" });
+const turns = () => agent.sent();
 
 const pushes = [];
 globalThis.__servantPushSend = async (target, notification) => { pushes.push({ to: target.token, title: notification.title, body: notification.body }); return { ok: true }; };
@@ -57,9 +53,6 @@ globalThis.__servantConnectionCheck = async values => { checked.push(values.toke
 const people = { owner: { name: "Ana Ruiz", role: "owner" }, jo: { name: "Jo Park", role: "member" }, pat: { name: "Pat Tester", role: "member" }, sam: { name: "Sam Lee", role: "member", agentTier: 4 } };
 let server, base, mod;
 before(async () => {
-  await new Promise(done => agent.listen(0, "127.0.0.1", done));
-  const up = { url: `http://127.0.0.1:${agent.address().port}`, key: "fixture-key" };
-  config.upstreams = { owner: up, member: up, researcher: up };
   mod = await import("./server.mjs"); server = await mod.startServer(config); base = `http://127.0.0.1:${server.address().port}`;
   mod.mutateStateForTest(state => {
     let at = Date.now() - 10_000;
@@ -71,7 +64,7 @@ before(async () => {
     }
   });
 });
-after(async () => { await server?.shutdown(); agent.close(); agent.closeAllConnections?.(); delete globalThis.__servantPushSend; delete globalThis.__servantConnectionCheck; fs.rmSync(directory, { recursive: true, force: true }); });
+after(async () => { await server?.shutdown(); delete globalThis.__servantPushSend; delete globalThis.__servantConnectionCheck; fs.rmSync(directory, { recursive: true, force: true }); fs.rmSync(agentDir, { recursive: true, force: true }); });
 
 async function call(token, method, route, body) {
   const response = await testFetch(directory, `${base}/v1/${route}`, { method, headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
@@ -87,10 +80,8 @@ async function say(who, chatId, text) {
   const events = stream.split("\n\n").map(block => ({ event: /^event: (.+)$/m.exec(block)?.[1], data: /^data: (.+)$/m.exec(block)?.[1] })).filter(e => e.event).map(e => ({ event: e.event, data: JSON.parse(e.data) }));
   return { status: 200, events, stream };
 }
-const door = async (port, route, body) => {
-  const response = await fetch(`http://127.0.0.1:${port}${route}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  return { status: response.status, body: await response.json() };
-};
+// What the process that would run this person's reply in this chat starts with.
+const envFor = (who, chatId) => mod.connectionsForTest().env(config, typeof who === "string" && people[who] ? people[who].id : who, chatId);
 const holdsNoSecret = (value, why) => { const text = typeof value === "string" ? value : JSON.stringify(value); for (const secret of SECRETS) assert.ok(!text.includes(secret), `${why} holds a saved value`); };
 
 test("everyone sees the tool types and their own standing; saving checks the format, then asks GitHub whose token it is", async () => {
@@ -157,53 +148,55 @@ test("someone whose agent can't run commands is told an owner has to give them t
   const refused = await api("sam", "PUT", "connections/github", { values: { token: PAT_TOKEN } });
   assert.equal(refused.status, 403);
   assert.equal(refused.body.error.message, "Your agent can't run commands, so it can't use this yet. Ask an owner to give you the full agent first");
-  // Even a signed token gets a restricted person no environment (asked of the door in the next test).
+  // Nothing was saved, and a restricted person's reply starts with no environment of theirs (the next test).
   assert.deepEqual(mod.connectionsForTest().store.list(people.sam.id), []);
 });
 
-test("a turn of someone with a connection says where to fetch it; the door gives only the token owner's environment", async () => {
+test("a reply for someone with a connection starts with their own values in its environment, and nobody else's does", async () => {
   const chat = (await api("pat", "POST", "chats", {})).body.chat;
-  reply = "Opened the pull request.";
+  setReply("Opened the pull request.");
   await say("pat", chat.id, "Open a pull request");
-  const turn = turns.at(-1);
-  assert.match(turn.door, /^\d+$/, "sent even though the gate and the checks are off");
-  assert.ok(turn.token);
-  assert.equal(turn.checks, undefined, "the entitlement checks stay off: this is a different question");
-  assert.match(turn.instructions, /Your commands have this person's own GitHub token in GH_TOKEN and GITHUB_TOKEN \(connected as @pat-tester\)\. Use it; don't use any other GitHub login\./);
-  assert.match(turn.instructions, /Your commands have this person's own Jira credentials in JIRA_SITE, JIRA_EMAIL and JIRA_API_TOKEN\./);
-  assert.match(turn.instructions, /Only when a task needs Tax data API for this person, ask for their token by writing \[\[connect:tax-api\]\] on its own line; Servant shows them a secure form\. Never ask them to paste a token in chat\./);
-  holdsNoSecret(turn, "what the agent was sent");
+  const turn = turns().at(-1);
+  assert.match(turn.home, /\/agent\/home$/, "the full agent: the one that can run commands");
+  assert.deepEqual(turn.tools, ["bash", "read", "edit", "mcp"]);
+  // Each value is there twice: under its own name, and under a second one the guard uses to put it back over a login the home has.
+  const own = { GH_TOKEN: PAT_TOKEN, GITHUB_TOKEN: PAT_TOKEN, JIRA_SITE: "example.atlassian.net", JIRA_EMAIL: "pat@example.gov", JIRA_API_TOKEN: JIRA_TOKEN };
+  const { BASH_ENV, ...values } = turn.env;
+  assert.deepEqual(values, { ...own, ...Object.fromEntries(Object.entries(own).map(([name, value]) => [`SERVANT_OWN_${name}`, value])) });
+  assert.equal(fs.readFileSync(BASH_ENV, "utf8"), GUARD_SHELL, "the guard is sent even though the gate and the checks are off: it is what puts their values back");
+  assert.equal(turn.env.SERVANT_DOOR, undefined, "the entitlement checks stay off: this is a different question");
+  assert.equal(turn.env.SERVANT_TURN_TOKEN, undefined);
+  assert.equal(turn.env.HTTPS_PROXY, undefined, "and so does the network gate");
+  assert.ok(turn.text.endsWith("Open a pull request"));
+  assert.match(turn.text, /Your commands have this person's own GitHub token in GH_TOKEN and GITHUB_TOKEN \(connected as @pat-tester\)\. Use it; don't use any other GitHub login\./);
+  assert.match(turn.text, /Your commands have this person's own Jira credentials in JIRA_SITE, JIRA_EMAIL and JIRA_API_TOKEN\./);
+  assert.match(turn.text, /Only when a task needs Tax data API for this person, ask for their token by writing \[\[connect:tax-api\]\] on its own line; Servant shows them a secure form\. Never ask them to paste a token in chat\./);
+  // The values are in the environment only: what the agent is told names the variables and never holds one.
+  holdsNoSecret({ text: turn.text, images: turn.images }, "what the agent was told");
 
-  const mine = await door(turn.door, "/connections", { token: turn.token });
-  assert.equal(mine.status, 200);
-  assert.deepEqual(mine.body, { env: { GH_TOKEN: PAT_TOKEN, GITHUB_TOKEN: PAT_TOKEN, JIRA_SITE: "example.atlassian.net", JIRA_EMAIL: "pat@example.gov", JIRA_API_TOKEN: JIRA_TOKEN }, connections: ["github", "jira"] });
-
-  // Jo's turn, in Jo's chat, gets Jo's and nothing of Pat's.
+  // Jo's reply, in Jo's chat, gets Jo's and nothing of Pat's.
   const joChat = (await api("jo", "POST", "chats", {})).body.chat;
   await say("jo", joChat.id, "Check my issues");
-  const joTurn = turns.at(-1);
-  assert.notEqual(joTurn.token, turn.token);
-  assert.deepEqual((await door(joTurn.door, "/connections", { token: joTurn.token })).body, { env: { GH_TOKEN: JO_TOKEN, GITHUB_TOKEN: JO_TOKEN }, connections: ["github"] });
+  const joTurn = turns().at(-1);
+  assert.notEqual(joTurn.session, turn.session);
+  assert.deepEqual(Object.fromEntries(Object.entries(joTurn.env).filter(([name]) => name !== "BASH_ENV")),
+    { GH_TOKEN: JO_TOKEN, GITHUB_TOKEN: JO_TOKEN, SERVANT_OWN_GH_TOKEN: JO_TOKEN, SERVANT_OWN_GITHUB_TOKEN: JO_TOKEN });
+  assert.ok(!JSON.stringify(joTurn).includes(PAT_TOKEN) && !JSON.stringify(joTurn).includes(JIRA_TOKEN));
 
-  // Someone with no connection has no door to ask at, and a token nobody signed opens nothing.
+  // Someone with no connection starts with nothing of anyone's, and is not told to ask for a token.
   const ownerChat = (await api("owner", "POST", "chats", {})).body.chat;
   await say("owner", ownerChat.id, "Hello");
-  assert.equal(turns.at(-1).door, undefined);
-  assert.equal(turns.at(-1).token, undefined);
-  assert.doesNotMatch(turns.at(-1).instructions ?? "", /\[\[connect:/, "an owner's agent already has the server's logins and is never prompted to ask for a token");
-  const forged = `${turn.token.split(".")[0]}.${turn.token.split(".")[1]}.${"A".repeat(43)}`;
-  for (const bad of [forged, "", "not-a-token", undefined]) {
-    const refused = await door(turn.door, "/connections", { token: bad });
-    assert.equal(refused.status, 403, String(bad));
-    assert.equal(refused.body.env, undefined);
-    holdsNoSecret(refused.body, "a refusal at the door");
-  }
-  assert.equal((await fetch(`http://127.0.0.1:${turn.door}/connections`)).status, 404, "only POST");
-  // A token for someone who has since left opens nothing.
-  const leaver = mod.egressForTest().mint("usr_left", "cht_1");
-  assert.equal((await door(turn.door, "/connections", { token: leaver })).status, 403);
-  // Someone on the restricted agent gets no environment even with a signed token.
-  assert.deepEqual((await door(turn.door, "/connections", { token: mod.egressForTest().mint(people.sam.id, "cht_1") })).body, { env: {}, connections: [] });
+  assert.deepEqual(turns().at(-1).env, {});
+  assert.doesNotMatch(turns().at(-1).text, /\[\[connect:/, "an owner's agent already has the server's logins and is never prompted to ask for a token");
+  // Someone who has since left, or who was never here, has nothing to start with.
+  assert.deepEqual(envFor("usr_left", "cht_1"), {});
+  // Someone on the restricted agent gets no environment: their agent has no shell to use one in.
+  assert.deepEqual(envFor("sam", "cht_1"), {});
+  const samChat = (await api("sam", "POST", "chats", {})).body.chat;
+  await say("sam", samChat.id, "Hello");
+  assert.deepEqual([turns().at(-1).env, turns().at(-1).tools], [{}, ["mcp"]]);
+  // Nothing hands the values out over a port: with the gate and the checks off there is no listener at all.
+  assert.ok(!mod.egressForTest().port);
 
   const used = (await api("pat", "GET", "connections/history")).body.history.filter(h => h.action === "used");
   assert.deepEqual(used.map(h => [h.tool, h.chatId]).sort(), [["GitHub", chat.id], ["Jira", chat.id]].sort(), "each use is written down, per tool and chat");
@@ -213,8 +206,7 @@ test("a turn of someone with a connection says where to fetch it; the door gives
 test("[[connect:type]] in a reply becomes a form on that message; the marker text is gone and unknown types are dropped", async () => {
   await api("pat", "DELETE", "connections/jira");
   const chat = (await api("pat", "POST", "chats", {})).body.chat;
-  reply = "I need Jira to file this.\n\n[[connect:jira]]\n[[connect:slack]]\n\nThen I'll carry on.";
-  upstreamHistory = [];
+  setReply("I need Jira to file this.\n\n[[connect:jira]]\n[[connect:slack]]\n\nThen I'll carry on.");
   const sent = await say("pat", chat.id, "File a ticket");
   const message = sent.events.find(e => e.event === "message").data;
   assert.equal(message.text, "I need Jira to file this.\n\nThen I'll carry on.");
@@ -223,8 +215,7 @@ test("[[connect:type]] in a reply becomes a form on that message; the marker tex
   assert.deepEqual({ mine: part.mine, status: part.status, agent: part.agent, tool: part.tool.id, heading: part.tool.heading }, { mine: true, status: "open", agent: "full", tool: "jira", heading: "Jira API token" });
   assert.deepEqual(part.tool.fields.map(f => [f.key, f.secret]), [["site", false], ["email", false], ["token", true]]);
   assert.ok(!sent.stream.includes("[[connect"), "the marker never reaches the app, even as the reply streams");
-  // The same message, read again later; Hermes still has the reply as the agent wrote it.
-  upstreamHistory = [{ id: "up_1", role: "user", content: "File a ticket" }, { id: "up_2", role: "assistant", content: reply }];
+  // The same message, read again later: the agent's own copy of the conversation still has the reply as it wrote it.
   const loaded = (await api("pat", "GET", `chats/${chat.id}/messages`)).body.messages;
   assert.deepEqual(loaded.map(m => [m.role, m.text]), [["user", "File a ticket"], ["assistant", "I need Jira to file this.\n\nThen I'll carry on."]], "one copy of the reply, without the marker");
   assert.equal(loaded[1].connect[0].requestId, part.requestId);
@@ -240,12 +231,11 @@ test("[[connect:type]] in a reply becomes a form on that message; the marker tex
   assert.deepEqual({ status: after.status, last4: after.last4 }, { status: "saved", last4: "g7h8" });
   holdsNoSecret(after, "the saved card");
   assert.equal((await api("pat", "POST", `connections/requests/${part.requestId}/decline`, {})).status, 409);
-  upstreamHistory = [];
 });
 
 test("declining tells the agent, and it is not asked again in that chat", async () => {
   const chat = (await api("pat", "POST", "chats", {})).body.chat;
-  reply = "[[connect:tax-api]]";
+  setReply("[[connect:tax-api]]");
   const sent = await say("pat", chat.id, "Look up the filing");
   const message = sent.events.find(e => e.event === "message").data;
   assert.equal(message.text, "");
@@ -254,8 +244,8 @@ test("declining tells the agent, and it is not asked again in that chat", async 
   assert.equal((await api("pat", "GET", `chats/${chat.id}/messages`)).body.messages.find(m => m.connect).connect[0].status, "declined");
   // The agent asks again anyway: it is told not to, and no new form appears.
   const again = await say("pat", chat.id, "Carry on");
-  assert.match(turns.at(-1).instructions, /This person declined to connect Tax data API in this chat\. Don't ask again here/);
-  assert.doesNotMatch(turns.at(-1).instructions, /connect:tax-api/);
+  assert.match(turns().at(-1).text, /This person declined to connect Tax data API in this chat\. Don't ask again here/);
+  assert.doesNotMatch(turns().at(-1).text, /connect:tax-api/);
   assert.equal(again.events.find(e => e.event === "message").data.connect, undefined);
   // In another chat the agent may still ask.
   const other = (await api("pat", "POST", "chats", {})).body.chat;
@@ -265,12 +255,12 @@ test("declining tells the agent, and it is not asked again in that chat", async 
 
 test("a token typed into a chat is refused, not stored and not sent to the agent", async () => {
   const chat = (await api("pat", "POST", "chats", {})).body.chat;
-  const count = turns.length;
+  const count = turns().length;
   const refused = await say("pat", chat.id, `Here is my token: ${JO_TOKEN}`);
   assert.equal(refused.status, 400);
   assert.equal(refused.body.error.code, "secret_in_chat");
   assert.equal(refused.body.error.message, "That looks like a GitHub token. Use Connections so it stays out of chat.");
-  assert.equal(turns.length, count, "the agent never saw it");
+  assert.equal(turns().length, count, "the agent never saw it");
   assert.equal((await say("pat", chat.id, `export JIRA_API_TOKEN=${JIRA_TOKEN}`)).body.error.message, "That looks like a Jira token. Use Connections so it stays out of chat.");
   assert.equal((await say("pat", chat.id, "use tax_abcdef123456 please")).body.error.message, "That looks like a Tax data API token. Use Connections so it stays out of chat.");
   assert.deepEqual((await api("pat", "GET", `chats/${chat.id}/messages`)).body.messages, []);
@@ -292,21 +282,18 @@ test("a saved value the agent writes back is hidden before it is stored, streame
   const chat = (await api("pat", "POST", "chats", {})).body.chat;
   pushes.length = 0;
   // Pat's own token, and someone else's that only its shape gives away.
-  reply = `I ran echo and got ${PAT_TOKEN} back. Another one: ${JO_TOKEN}.`;
-  upstreamHistory = [];
+  setReply(`I ran echo and got ${PAT_TOKEN} back. Another one: ${JO_TOKEN}.`);
   const sent = await say("pat", chat.id, "What is in the environment?");
   holdsNoSecret(sent.stream, "the stream of the reply");
   assert.equal(sent.events.find(e => e.event === "message").data.text, "I ran echo and got [hidden] back. Another one: [hidden].");
   assert.equal(sent.events.filter(e => e.event === "delta").map(e => e.data.text).join(""), "I ran echo and got [hidden] back. Another one: [hidden].", "pieces are cleaned a word at a time, so a token split across them is still hidden");
   assert.ok(sent.events.filter(e => e.event === "delta").length > 3, "and the reply still streams");
-  upstreamHistory = [{ id: "up_3", role: "user", content: "What is in the environment?" }, { id: "up_4", role: "assistant", content: reply }];
   const loaded = (await api("pat", "GET", `chats/${chat.id}/messages`)).body.messages;
   assert.deepEqual(loaded.map(m => m.text), ["What is in the environment?", "I ran echo and got [hidden] back. Another one: [hidden]."]);
   holdsNoSecret((await api("pat", "GET", `chats/${chat.id}/turns`)).body, "the turn journal");
   for (let i = 0; i < 200 && !pushes.length; i++) await new Promise(r => setTimeout(r, 20));
   assert.ok(pushes.length >= 1, "the reply was notified");
   holdsNoSecret(pushes, "a notification");
-  upstreamHistory = [];
   // Nothing the server keeps on disk outside connections.db holds a value in the clear.
   for (const name of fs.readdirSync(directory)) {
     const file = path.join(directory, name);
@@ -315,14 +302,14 @@ test("a saved value the agent writes back is hidden before it is stored, streame
   }
 });
 
-test("someone removed from the server loses what they saved, and their token opens nothing", async () => {
+test("someone removed from the server loses what they saved, and no reply starts with it again", async () => {
   const chat = (await api("jo", "POST", "chats", {})).body.chat;
-  reply = "Done";
+  setReply("Done");
   await say("jo", chat.id, "Hello");
-  const turn = turns.at(-1);
-  assert.equal((await door(turn.door, "/connections", { token: turn.token })).body.env.GH_TOKEN, JO_TOKEN);
+  assert.equal(turns().at(-1).env.GH_TOKEN, JO_TOKEN);
+  assert.equal(envFor("jo", chat.id).GH_TOKEN, JO_TOKEN);
   assert.equal((await api("owner", "DELETE", `people/${people.jo.id}`)).status, 200);
-  assert.equal((await door(turn.door, "/connections", { token: turn.token })).status, 403);
+  assert.deepEqual(envFor("jo", chat.id), {});
   const left = (await api("owner", "GET", "connections/history?all=1")).body.history.find(h => h.userId === people.jo.id);
   assert.deepEqual([left.action, left.detail], ["removed", { reason: "Left the server" }]);
   assert.deepEqual(mod.connectionsForTest().store.list(people.jo.id), []);

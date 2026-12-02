@@ -1,4 +1,3 @@
-import { restrictedTestCapabilities } from "./test-hermes-capabilities.mjs";
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -8,9 +7,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import http from 'node:http';
 import { createStateStore } from './state-store.mjs';
 import { testFetch } from './encrypted-test-client.mjs';
+import { fakeMote } from './fake-mote-control.mjs';
 import { TERMS_VERSION, TERMS_ITEMS } from "./terms.mjs";
 const ACCEPT = { version: TERMS_VERSION, items: TERMS_ITEMS };
 
@@ -28,9 +27,9 @@ async function until(check, description) {
   throw new Error(`Timed out waiting for ${description}`);
 }
 
-function command(args, dir) {
+function command(args, dir, env = {}) {
   const child = spawn(process.execPath, [serverFile, ...args], {
-    env: { ...process.env, SERVANT_DATA_DIR: dir, SERVANT_PORT: '0' },
+    env: { ...process.env, ...env, SERVANT_DATA_DIR: dir, SERVANT_PORT: '0' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let stdout = '', stderr = '';
@@ -40,34 +39,12 @@ function command(args, dir) {
   return { child, done, output: () => stdout + stderr };
 }
 
-async function fixture(t, { count = 2, delaySession = false } = {}) {
+async function fixture(t, { count = 2 } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'servant-state-integration-'));
-  const sessions = [], turns = [];
   const children = [];
-  const upstream = http.createServer(async (req, res) => {
-    if (req.method === "GET" && req.url === "/v1/capabilities") return res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(restrictedTestCapabilities));
-    for await (const _ of req) { /* consume request */ }
-    if (delaySession && req.method === 'POST' && req.url === '/api/sessions') {
-      sessions.push(() => res.writeHead(201, { 'Content-Type': 'application/json' }).end('{}'));
-      return;
-    }
-    if (req.method === 'POST' && req.url.endsWith('/chat/stream')) {
-      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-      res.write('event: assistant.delta\ndata: {"delta":"Working"}\n\n');
-      turns.push(() => res.end('event: assistant.completed\ndata: {"content":"Finished safely"}\n\n'));
-      return;
-    }
-    if (req.method === 'GET' && req.url.endsWith('/messages')) {
-      res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"data":[]}');
-      return;
-    }
-    res.writeHead(200, { 'Content-Type': 'application/json' }).end('{}');
-  });
-  await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve));
-  const up = { url: `http://127.0.0.1:${upstream.address().port}`, key: 'test-upstream-key' };
-  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({
-    host: '127.0.0.1', port: 0, upstreams: { owner: up, member: up },
-  }));
+  // Each reply waits until the test finishes it, so the other API can write while the agent is still working.
+  const agent = fakeMote(dir, { control: true });
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ host: '127.0.0.1', port: 0 }));
   const store = createStateStore({ directory: dir });
   store.mutate(state => {
     state.users.owner = { id: 'owner', name: 'Owner', role: 'owner' };
@@ -84,8 +61,6 @@ async function fixture(t, { count = 2, delaySession = false } = {}) {
     }, 6000);
     try { await Promise.all(children.map(entry => entry.done)); }
     finally { clearTimeout(force); }
-    upstream.closeAllConnections();
-    await new Promise(resolve => upstream.close(resolve));
     store.close();
     fs.rmSync(dir, { recursive: true, force: true });
   });
@@ -93,7 +68,7 @@ async function fixture(t, { count = 2, delaySession = false } = {}) {
   // Startup is deliberately sequential: this suite tests concurrent state
   // mutations, not compatibility of every separate database's migrations.
   for (let i = 0; i < count; i++) {
-    const entry = command([], dir);
+    const entry = command([], dir, agent.env);
     children.push(entry);
     const base = await until(() => {
       if (entry.child.exitCode !== null) throw new Error(entry.output());
@@ -118,7 +93,7 @@ async function fixture(t, { count = 2, delaySession = false } = {}) {
     assert.equal(result.code, 0, result.stderr);
     return result.stdout;
   };
-  return { dir, store, api, fetchApi, cli, sessions, turns };
+  return { dir, store, api, fetchApi, cli, agent };
 }
 
 test('two API processes consume one single-use invite once and both see CLI revocation', { timeout: 20000 }, async t => {
@@ -165,18 +140,6 @@ test('concurrent CLI invites and API pairings retain every independently created
   for (const result of results) assert.ok(snapshot.devices[hash(result.body.token)]);
 });
 
-test('revocation while Hermes creates a session prevents committing the new chat', { timeout: 15000 }, async t => {
-  const f = await fixture(t, { count: 1, delaySession: true });
-  const creating = f.api(0, '/v1/chats', { method: 'POST', body: { title: 'Delayed chat' } });
-  await until(() => f.sessions.length, 'delayed upstream session creation');
-  await f.cli(['revoke', 'owner-device']);
-  f.sessions[0]();
-  const result = await creating;
-  assert.equal(result.status, 401, JSON.stringify(result.body));
-  assert.deepEqual(f.store.read().chats, {});
-  assert.ok(f.store.read().devices[hash(ownerToken)].revokedAt);
-});
-
 test('finishing an agent stream preserves deletion and preferences written by the other API', { timeout: 15000 }, async t => {
   const f = await fixture(t);
   const created = await f.api(0, '/v1/chats', { method: 'POST', body: {} });
@@ -187,13 +150,14 @@ test('finishing an agent stream preserves deletion and preferences written by th
   });
   assert.equal(response.status, 200);
   const streamed = response.text();
-  await until(() => f.turns.length, 'active upstream agent stream');
+  const turn = await f.agent.next();
+  f.agent.say(turn, 'Working');
   const preferences = { mode: 'all', contentPreviews: false, previews: false };
   assert.equal((await f.api(1, '/v1/notifications', { method: 'PATCH', body: preferences })).status, 200);
   assert.equal((await f.api(1, `/v1/chats/${chatId}`, { method: 'DELETE' })).status, 200);
   const deleted = f.store.read().chats[chatId];
   assert.ok(deleted.deletedAt);
-  f.turns[0]();
+  f.agent.finish(turn, 'Finished safely');
   // The chat was deleted, so its turn is gone with it (nothing of the conversation is kept): the open stream just ends
   // and must not hang. It used to keep delivering the rest of the answer to a chat that no longer exists.
   assert.doesNotMatch(await streamed, /Finished safely/, 'the deleted conversation is not delivered');

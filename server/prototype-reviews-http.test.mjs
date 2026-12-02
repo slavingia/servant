@@ -8,16 +8,18 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { testFetch } from "./encrypted-test-client.mjs";
+import { FAKE_MOTE, fakeMote } from "./fake-mote-control.mjs";
 
 for (const key of Object.keys(process.env)) if (/^(SERVANT_|HERMES_)/.test(key) || key === "API_SERVER_KEY") delete process.env[key];
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), "servant-reviews-http-"));
 process.env.SERVANT_DATA_DIR = directory;
 process.env.SERVANT_PUSH_CONFIG = path.join(directory, "push.json");
 fs.writeFileSync(process.env.SERVANT_PUSH_CONFIG, "{}");
+// Chat routes need the agent to be installed; nothing here starts it.
+Object.assign(process.env, fakeMote(directory).env);
 const config = { host: "127.0.0.1", port: 0, name: "Example team", agentName: "Agent", publicUrl: "https://team.example.gov", discoveryUrl: "", adminKey: "",
-  // Chat routes need an agent to be configured; nothing here talks to it.
-  upstreams: { owner: { url: "http://127.0.0.1:9", key: "fixture-key" } },
-  emailVerification: { enabled: false, domains: ["example.gov"] } };
+  emailVerification: { enabled: false, domains: ["example.gov"] },
+  agent: { command: FAKE_MOTE, home: path.join(directory, "agent", "home"), cwd: directory } };
 const mail = [], pushes = [];
 let mailFails = false;
 globalThis.__servantEmailSend = async message => { if (mailFails) throw new Error("smtp down"); mail.push(message); };

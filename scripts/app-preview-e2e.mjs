@@ -10,7 +10,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
-import http from 'node:http';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { spawn, execFile } from 'node:child_process';
@@ -19,6 +18,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { testFetch } from '../server/encrypted-test-client.mjs';
 import { serverIdentity } from '../server/secure-transport.mjs';
 import { TERMS_VERSION, TERMS_ITEMS } from '../server/terms.mjs';
+import { FAKE_MOTE } from '../server/fake-mote-control.mjs';
 
 const repository = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const require = createRequire(path.join(repository, 'desktop/package.json'));
@@ -62,28 +62,17 @@ function sampleExport(dir) {
   fs.writeFileSync(path.join(dir, 'deployment-environment.json'), JSON.stringify({ commit: '0123456789abcdef', builtAt: new Date().toISOString() }));
 }
 
-let browser, apiServer, webServer, hermes;
+let browser, apiServer, webServer;
 let serverOutput = '', webOutput = '';
 const pageErrors = [];
 try {
-  const sessions = new Map();
-  hermes = http.createServer(async (req, res) => {
-    const chunks = []; for await (const c of req) chunks.push(c);
-    const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : {};
-    const json = (s, v) => res.writeHead(s, { 'Content-Type': 'application/json' }).end(JSON.stringify(v));
-    if (req.method === 'POST' && req.url === '/api/sessions') { sessions.set(body.id, []); return json(201, { session: { id: body.id } }); }
-    const m = req.url.match(/^\/api\/sessions\/([^/]+)(\/.*)?$/); const id = m && decodeURIComponent(m[1]);
-    if (!sessions.has(id)) return json(404, {});
-    return json(200, m[2] === '/messages' ? { data: sessions.get(id) } : { session: { id } });
-  });
-  await new Promise(r => hermes.listen(0, '127.0.0.1', r));
   const port = await freePort();
   const apiUrl = `http://127.0.0.1:${port}`;
   const pushConfig = path.join(scratch, 'push-disabled.json');
   fs.writeFileSync(pushConfig, '{}\n', { mode: 0o600 });
   fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({
     host: '127.0.0.1', port, name: 'App preview test', publicUrl: apiUrl, discovery: 'off', discoveryUrl: '', defaultAgentTier: 3,
-    upstreams: { owner: { url: `http://127.0.0.1:${hermes.address().port}`, key: 'synthetic-local-key' } },
+    agent: { command: FAKE_MOTE },
   }), { mode: 0o600 });
   fs.writeFileSync(path.join(data, 'projects.json'), JSON.stringify({ projects: [{ id: PROJECT, name: 'Example app', repo: 'example-org/example-app', path: '', workflow: 'main', rules: [], owners: [], access: {}, files: [], stages: [], releases: [] }] }));
   const exportDir = path.join(data, 'app-previews', PROJECT);
@@ -220,6 +209,5 @@ try {
 } finally {
   await browser?.close().catch(() => {});
   await stop(webServer); await stop(apiServer);
-  hermes?.close();
   fs.rmSync(scratch, { recursive: true, force: true });
 }

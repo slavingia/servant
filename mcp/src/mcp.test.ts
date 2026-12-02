@@ -5,7 +5,6 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import http from "node:http";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
@@ -16,29 +15,15 @@ const root = path.resolve(here, "../..");
 test("link with phone approval, then list, read, post and ask the agent through MCP", { timeout: 120000 }, async () => {
   const data = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "servant-mcp-"));
   const home = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "servant-mcp-home-"));
-  // A tiny agent: every run answers "Done: <message>".
-  const runs = new Map();
-  const agent = http.createServer(async (req, res) => {
-    let raw = ""; for await (const c of req) raw += c; const body = raw ? JSON.parse(raw) : {};
-    const json = (s: number, v: unknown) => res.writeHead(s, { "Content-Type": "application/json" }).end(JSON.stringify(v));
-    if (req.url === "/v1/capabilities") return json(200, { features: { servant_durable_media_runs: true, servant_exact_approvals: true } });
-    if (req.url === "/api/sessions" && req.method === "POST") return json(201, { id: body.id });
-    if (req.url?.startsWith("/api/sessions/") && req.url.endsWith("/messages")) return json(200, { data: [] });
-    if (req.url?.startsWith("/api/sessions/")) return json(200, {});
-    if (req.url === "/v1/runs") { const id = `run_${runs.size + 1}`; const t = body.input.at(-1).content; runs.set(id, `Done: ${typeof t === "string" ? t : t[0]?.text}`); return json(202, { run_id: id }); }
-    const m = req.url?.match(/^\/v1\/runs\/([^/]+)(\/events)?$/);
-    if (m && m[2]) { res.writeHead(200, { "Content-Type": "text/event-stream" }); res.end(`data: ${JSON.stringify({ event: "run.completed", output: runs.get(m[1]) })}\n\n`); return; }
-    if (m) return json(200, { run_id: m[1], status: "completed", output: runs.get(m[1]) });
-    json(404, {});
-  });
-  await new Promise<void>(r => agent.listen(0, "127.0.0.1", () => r()));
-  const agentUrl = `http://127.0.0.1:${(agent.address() as any).port}`;
+  // A stand-in agent: every reply is "Done: <message>", less what Servant told it first.
+  const { FAKE_MOTE, fakeMote } = await import(path.join(root, "server/fake-mote-control.mjs"));
+  const agent = fakeMote(data, { script: `export default ({ text }) => "Done: " + (text.startsWith("(From Servant") ? text.slice(text.lastIndexOf(")\\n\\n") + 3) : text);\n` });
   for (const k of Object.keys(process.env)) if (/^(SERVANT_|HERMES_|API_SERVER_KEY)/.test(k)) delete process.env[k];
   const config = { host: "127.0.0.1", port: 0, name: "MCP test", agentName: "Agent", agentAccess: "full", publicUrl: "", discoveryUrl: "", adminKey: "",
-    upstreams: { owner: { url: agentUrl, key: "k" }, member: { url: agentUrl, key: "k" } } };
+    agent: { command: FAKE_MOTE, home: path.join(data, "agent", "home"), cwd: data } };
   fs.writeFileSync(path.join(data, "config.json"), JSON.stringify(config));
   fs.writeFileSync(path.join(data, "push.json"), "{}");
-  Object.assign(process.env, { SERVANT_DATA_DIR: data, SERVANT_PUSH_CONFIG: path.join(data, "push.json") });
+  Object.assign(process.env, agent.env, { SERVANT_DATA_DIR: data, SERVANT_PUSH_CONFIG: path.join(data, "push.json") });
   const mod = await import(path.join(root, "server/server.mjs"));
   const srv = await mod.startServer(config);
   const port = srv.address().port, base = `http://127.0.0.1:${port}`;
@@ -134,7 +119,7 @@ test("link with phone approval, then list, read, post and ask the agent through 
       assert.ok(after.isError, "revoked device is refused");
     }
   } finally {
-    await client.close(); await srv[["shut", "down"].join("")]?.(); agent.close();
+    await client.close(); await srv[["shut", "down"].join("")]?.();
     fs.rmSync(data, { recursive: true, force: true }); fs.rmSync(home, { recursive: true, force: true });
   }
 });

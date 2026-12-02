@@ -16,7 +16,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
-import http from 'node:http';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { spawn, execFile } from 'node:child_process';
@@ -27,6 +26,7 @@ import { testFetch } from '../server/encrypted-test-client.mjs';
 import { TERMS_VERSION, TERMS_ITEMS } from '../server/terms.mjs';
 import { createUsageStore } from '../server/usage.mjs';
 import { ACCOUNTS_KEY, accountId, accountStorageKey } from '../app/src/lib/accounts-store.ts';
+import { FAKE_MOTE } from '../server/fake-mote-control.mjs';
 
 const repository = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const require = createRequire(process.env.SERVANT_E2E_MODULES || path.join(repository, 'desktop/package.json'));
@@ -61,27 +61,18 @@ const stop = async child => {
   await Promise.race([new Promise(resolve => child.once('exit', resolve)), delay(1500)]);
   if (child.exitCode === null) child.kill('SIGKILL');
 };
-let browser, apiServer, webServer, agent;
+let browser, apiServer, webServer;
 let serverOutput = '', webOutput = '';
 const pageErrors = [];
 try {
   const port = await freePort();
   const apiUrl = `http://127.0.0.1:${port}`;
-  // A stand-in for the agent, so a new chat can be made. It is never asked anything: the tour only reads, and a
-  // first ask waits in the message box.
-  agent = http.createServer(async (req, res) => {
-    for await (const _ of req) { /* drain */ }
-    const json = (status, value) => res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(value));
-    if (req.url === '/v1/capabilities') return json(200, { features: {} });
-    if (req.method === 'POST' && req.url === '/api/sessions') return json(201, { session: { id: 'made' } });
-    if (req.method === 'GET' && req.url.endsWith('/messages')) return json(200, { data: [] });
-    return json(200, { session: { id: 'known' } });
-  });
-  await new Promise(done => agent.listen(0, '127.0.0.1', done));
   // New people start as a Software engineer; the agent is priced at $2 in and $10 out a million tokens, which
   // with one token in ten out is $2.80 a million.
+  // The stand-in agent is installed so a new chat can be made. It is never asked anything: the tour only reads, and
+  // a first ask waits in the message box.
   const settings = { name: 'Example team', publicUrl: apiUrl, discovery: 'off', discoveryUrl: '', defaultAgentTier: 3,
-    upstreams: { owner: { url: `http://127.0.0.1:${agent.address().port}`, key: 'fixture-key', model: 'example-model', usdPerMillion: { input: 2, output: 10 } } } };
+    agent: { command: FAKE_MOTE, model: 'example-model', usdPerMillion: { input: 2, output: 10 } } };
   const configure = (change = {}) => fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ ...settings, ...change }));
   configure();
   const env = {
@@ -430,6 +421,6 @@ try {
   process.exitCode = 1;
 } finally {
   await browser?.close().catch(() => {});
-  await stop(webServer); await stop(apiServer); agent?.close(); agent?.closeAllConnections?.();
+  await stop(webServer); await stop(apiServer);
   fs.rmSync(scratch, { recursive: true, force: true });
 }

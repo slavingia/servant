@@ -5,8 +5,13 @@
 //   export default ({ text, images, session, home, tools, env, turn, history }) => 'the answer'
 //   …or { text, pieces, steps: [{ kind, title }], thought, usage, delayMs, stop, fail, hang }
 //
-// Without one it answers "Echo: <prompt>". Sessions are kept as files in $MOTE_HOME/sessions, as mote keeps them, so
-// a test can see that a conversation continued and that a deleted one is gone.
+// Without one it answers $FAKE_MOTE_REPLY, or "Echo: <prompt>". Sessions are kept as files in $MOTE_HOME/sessions, as
+// mote keeps them, so a test can see that a conversation continued and that a deleted one is gone.
+//
+// Two more ways in, for a test that runs the server in another process (fake-mote-control.mjs reads and writes both):
+//   FAKE_MOTE_LOG      a file: one JSON line for each prompt this stand-in was sent, with its home, tools and variables
+//   FAKE_MOTE_CONTROL  a folder: each reply waits there for the test to say what happens next, a line at a time
+//                      ({"text"}, {"step"}, {"thought"}, {"take"}, {"done"}, {"fail"}, {"exit"})
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
@@ -42,8 +47,12 @@ async function turn(prompt) {
   const before = history();
   keep({ role: 'user', content: prompt.text, ...(prompt.images?.length ? { images: prompt.images.length } : {}) });
   state({ state: 'running', session: id });
+  const seen = { session: id, home, tools, text: prompt.text, images: prompt.images || [], turn: turns,
+    env: Object.fromEntries(Object.entries(process.env).filter(([name]) => /^(SERVANT_|GH_|GITHUB_|JIRA_|BASH_ENV$|(HTTPS?|ALL|NO)_PROXY$)/i.test(name) || (process.env.FAKE_MOTE_ENV || '').split(',').includes(name))) };
+  if (process.env.FAKE_MOTE_LOG) fs.appendFileSync(process.env.FAKE_MOTE_LOG, `${JSON.stringify(seen)}\n`);
+  if (process.env.FAKE_MOTE_CONTROL) return controlled(seen);
   let reply;
-  try { reply = script ? await script({ text: prompt.text, images: prompt.images || [], session: id, home, tools, env: process.env, turn: turns, history: before }) : `Echo: ${prompt.text}`; }
+  try { reply = script ? await script({ text: prompt.text, images: prompt.images || [], session: id, home, tools, env: process.env, turn: turns, history: before }) : process.env.FAKE_MOTE_REPLY ?? `Echo: ${prompt.text}`; }
   catch (error) { reply = { fail: error.message }; }
   if (typeof reply === 'string') reply = { text: reply };
   const used = reply.usage || { in: 10, out: 5, read: 100, write: 20 };
@@ -70,6 +79,40 @@ async function turn(prompt) {
   state({ state: 'idle', stop, usage: used, context: used.in + used.read + used.write });
 }
 
+// A reply the test drives: it is announced in the control folder, then does what the test writes there.
+async function controlled(seen) {
+  const dir = process.env.FAKE_MOTE_CONTROL, name = `${Date.now()}-${process.pid}-${turns}`;
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, `${name}.turn.tmp`), JSON.stringify({ name, ...seen }));
+  fs.renameSync(path.join(dir, `${name}.turn.tmp`), path.join(dir, `${name}.turn.json`));
+  const commands = path.join(dir, `${name}.commands`);
+  let read = 0, said = '', calls = 0, stop = null, used = { in: 10, out: 5, read: 100, write: 20 };
+  while (!stop) {
+    if (stopped) { stop = 'cancelled'; break; }
+    const lines = fs.existsSync(commands) ? fs.readFileSync(commands, 'utf8').split('\n').filter(Boolean) : [];
+    if (lines.length <= read) { await wait(10); continue; }
+    const command = JSON.parse(lines[read++]);
+    if (command.exit !== undefined) process.exit(command.exit);
+    if (command.thought) state({ thought: { text: command.thought, at: Date.now() / 1000 } });
+    if (command.step) {
+      calls += 1;
+      state({ tool_calls: { [`call-${turns}-${calls}`]: { kind: command.step.kind || 'execute', title: command.step.title || '', status: 'in_progress' } } });
+      state({ tool_calls: { [`call-${turns}-${calls}`]: { status: 'completed' } } });
+    }
+    // The message may still be on its way in: reading it waits for it, as a step that takes a moment would.
+    if (command.take) { for (let i = 0; i < 300 && !waiting.length && !stopped; i++) await wait(10); inbox('taken'); }
+    if (command.text) { out({ type: 'text', text: command.text }); said += command.text; }
+    if (command.usage) used = command.usage;
+    if (command.fail) { out({ type: 'note', text: command.fail }); stop = 'error'; }
+    if (command.done) stop = command.stop || 'end_turn';
+  }
+  if (said && stop !== 'error') { keep({ role: 'assistant', content: said }); state({ messages: { [`msg-${turns}`]: { text: said, at: Date.now() / 1000 } } }); }
+  inbox('left');
+  running = false;
+  fs.writeFileSync(path.join(dir, `${name}.ended`), stop);
+  state({ state: 'idle', stop, usage: used, context: used.in + used.read + used.write });
+}
+
 out({ type: 'session', id, model: config.model || 'fake-model' });
 const prompts = [];
 let wake = () => {};
@@ -79,7 +122,8 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   if (m.type === 'prompt') { prompts.push(m); wake(); }
   else if (m.type === 'stop') { if (running) stopped = true; }
   else if (m.type === 'message') { if (running) waiting.push(m); else out({ type: 'left', id: m.id }); }
-}).on('close', () => { prompts.push(null); wake(); });
+// Whoever started this is gone: a reply still running ends there, as mote's does.
+}).on('close', () => { stopped = true; prompts.push(null); wake(); });
 for (;;) {
   if (!prompts.length) await new Promise(resolve => { wake = resolve; });
   const next = prompts.shift();

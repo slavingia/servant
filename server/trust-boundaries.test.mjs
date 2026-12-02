@@ -2,39 +2,29 @@
 // Each check sends a request that has no right to cross and shows it is refused, not merely undocumented:
 // network to API, one person to another person's chats and conversations, a member to owner-only routes, and one
 // person's agent to the network access another person was granted.
+import { GUARD_SHELL } from "./agent-guard.mjs";
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";
-import http from "node:http";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { testFetch } from "./encrypted-test-client.mjs";
+import { fakeMote, FAKE_MOTE } from "./fake-mote-control.mjs";
 
 for (const key of Object.keys(process.env)) if (/^(SERVANT_|HERMES_)/.test(key) || key === "API_SERVER_KEY") delete process.env[key];
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), "servant-trust-boundaries-"));
 process.env.SERVANT_DATA_DIR = directory;
 process.env.SERVANT_PUSH_CONFIG = path.join(directory, "push.json");
 fs.writeFileSync(process.env.SERVANT_PUSH_CONFIG, "{}");
-const config = { host: "127.0.0.1", port: 0, name: "Example team", agentName: "Agent", publicUrl: "", discoveryUrl: "", adminKey: "", upstreams: {},
+const config = { host: "127.0.0.1", port: 0, name: "Example team", agentName: "Agent", publicUrl: "", discoveryUrl: "", adminKey: "",
+  agent: { command: FAKE_MOTE, home: path.join(directory, "agent", "home"), cwd: directory },
   agentEgress: { mode: "ask", port: 0, always: [] }, agentCapabilities: { mode: "ask", waitSeconds: 0 } };
 
-// A stand-in agent: it records which session each turn went to and answers at once.
-const turns = [];
-const agent = http.createServer(async (req, res) => {
-  for await (const _ of req) { /* drain */ }
-  const json = (status, value) => res.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(value));
-  if (req.url === "/v1/capabilities") return json(200, { features: { servant_entitlement_checks: true } });
-  if (req.method === "POST" && req.url === "/api/sessions") return json(201, { session: { id: "made" } });
-  if (req.method === "POST" && req.url.endsWith("/chat/stream")) {
-    turns.push({ url: req.url, key: req.headers["x-hermes-session-key"], token: req.headers["x-servant-egress-token"] });
-    res.writeHead(200, { "Content-Type": "text/event-stream" });
-    return res.end('event: assistant.completed\ndata: {"content":"Done"}\n\n');
-  }
-  if (req.method === "GET" && req.url.endsWith("/messages")) return json(200, { data: [] });
-  return json(200, { session: { id: "known" } });
-});
+// The stand-in mote: it records what each reply's process was started with and answers at once.
+const agent = fakeMote(directory, { reply: "Done" });
+Object.assign(process.env, agent.env);
 globalThis.__servantPushSend = async () => ({ ok: true });
 const echo = net.createServer(socket => socket.on("data", chunk => socket.write(String(chunk).replace("ping", "pong"))));
 globalThis.__servantEgressTest = { resolve: async () => [{ address: "203.0.113.9" }], connect: () => net.connect(echo.address().port, "127.0.0.1") };
@@ -43,8 +33,6 @@ const people = { owner: { name: "Ana Ruiz", role: "owner" }, pat: { name: "Pat T
 let server, base, mod;
 before(async () => {
   await new Promise(done => echo.listen(0, "127.0.0.1", done));
-  await new Promise(done => agent.listen(0, "127.0.0.1", done));
-  config.upstreams = { owner: { url: `http://127.0.0.1:${agent.address().port}`, key: "fixture-key" } };
   mod = await import("./server.mjs"); server = await mod.startServer(config); base = `http://127.0.0.1:${server.address().port}`;
   mod.mutateStateForTest(state => {
     let at = Date.now() - 10_000;
@@ -56,7 +44,7 @@ before(async () => {
   });
   while (!mod.egressForTest().port) await new Promise(r => setTimeout(r, 10));
 });
-after(async () => { await server?.shutdown(); echo.close(); agent.close(); agent.closeAllConnections?.(); delete globalThis.__servantPushSend; delete globalThis.__servantEgressTest; fs.rmSync(directory, { recursive: true, force: true }); });
+after(async () => { await server?.shutdown(); echo.close(); delete globalThis.__servantPushSend; delete globalThis.__servantEgressTest; fs.rmSync(directory, { recursive: true, force: true }); });
 
 async function call(token, method, route, body) {
   const response = await testFetch(directory, `${base}/v1/${route}`, { method, headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
@@ -102,17 +90,39 @@ test("person to person: a private agent chat and a direct conversation stay clos
   assert.ok(!(await api("jo", "GET", "conversations")).body.conversations.some(c => c.id === dm.id), "nor see it listed");
 });
 
-test("person to agent session: each person's turn goes to their own session, carrying a token for them alone", async () => {
-  const pats = (await api("pat", "POST", "chats", {})).body.chat;
+test("person to agent session: each person's reply is its own process and session, carrying a token for them alone", async () => {
+  const use = (who, chatId) => fetch(`http://127.0.0.1:${mod.egressForTest().port}/use`, { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token: mod.egressForTest().mint(people[who].id, chatId), needs: ["fs-write"], detail: "Write notes.md" }) }).then(r => r.json());
+  const anas = (await api("owner", "POST", "chats", {})).body.chat;
   const jos = (await api("jo", "POST", "chats", {})).body.chat;
-  const from = turns.length;
-  await api("pat", "POST", `chats/${pats.id}/messages`, { text: "pat's turn" });
+  const pats = (await api("pat", "POST", "chats", {})).body.chat;
+  // Jo's manager lets Jo's agent work with files; Pat's was never asked to.
+  assert.equal((await use("jo", jos.id)).verdict, "wait");
+  assert.equal((await api("owner", "POST", `entitlements/native-fs-write/people/${people.jo.id}`, { decision: "grant" })).status, 200);
+  const from = agent.sent().length;
+  await api("owner", "POST", `chats/${anas.id}/messages`, { text: "ana's turn" });
   await api("jo", "POST", `chats/${jos.id}/messages`, { text: "jo's turn" });
-  const [pat, jo] = turns.slice(from);
-  assert.ok(pat.key.endsWith(pats.id) && jo.key.endsWith(jos.id), "a session per chat");
-  assert.notEqual(pat.url, jo.url);
-  assert.equal(pat.token, mod.egressForTest().mint(people.pat.id, pats.id), "Pat's turn carries Pat's token");
-  assert.equal(jo.token, mod.egressForTest().mint(people.jo.id, jos.id));
+  const [ana, jo] = agent.sent().slice(from);
+  assert.ok(ana.text.endsWith("ana's turn") && jo.text.endsWith("jo's turn"));
+  assert.notEqual(ana.session, jo.session, "a session per chat");
+  assert.equal(ana.env.SERVANT_TURN_TOKEN, mod.egressForTest().mint(people.owner.id, anas.id), "Ana's reply carries Ana's token");
+  assert.equal(jo.env.SERVANT_TURN_TOKEN, mod.egressForTest().mint(people.jo.id, jos.id), "and Jo's carries Jo's");
+  assert.notEqual(ana.env.SERVANT_TURN_TOKEN, jo.env.SERVANT_TURN_TOKEN);
+  // The same token is how the gate knows whose traffic it is, and where the shell asks before a command.
+  for (const turn of [ana, jo]) {
+    assert.equal(turn.env.HTTPS_PROXY, `http://${turn.env.SERVANT_TURN_TOKEN}:@127.0.0.1:${mod.egressForTest().port}`);
+    assert.equal(turn.env.SERVANT_DOOR, String(mod.egressForTest().port));
+    assert.equal(fs.readFileSync(turn.env.BASH_ENV, "utf8"), GUARD_SHELL, "the guard stands before each command");
+  }
+  // Pat may not change files, and the agent's own file tools ask nobody: Pat's reply is Servant's, and no agent starts.
+  const refused = await api("pat", "POST", `chats/${pats.id}/messages`, { text: "pat's turn" });
+  assert.equal(refused.status, 200);
+  assert.match(refused.text, /it needs Filesystem write for you\. Ana Ruiz has been asked to allow it/);
+  assert.equal(agent.sent().length, from + 2, "nothing was started for Pat");
+  // A second message in the same chat continues that chat's session and no other.
+  await api("jo", "POST", `chats/${jos.id}/messages`, { text: "jo again" });
+  const again = agent.sent().at(-1);
+  assert.deepEqual([again.session, again.env.SERVANT_TURN_TOKEN], [jo.session, jo.env.SERVANT_TURN_TOKEN]);
 });
 
 test("member to owner: owner-only routes refuse a member", async () => {

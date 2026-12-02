@@ -27,8 +27,8 @@ test('a reply streams its words and steps, ends at idle, and reports what it use
   assert.equal(result.answer, 'All done');
   assert.deepEqual(order, ['checkpoint', 'accepted']);
   assert.deepEqual(result.usage, { input_tokens: 3360, output_tokens: 69, total_tokens: 3429, cache_read_tokens: 1642, cache_write_tokens: 1712 });
-  assert.deepEqual(events.map(([name]) => name), ['reasoning.available', 'tool.started', 'tool.completed', 'assistant.delta', 'assistant.delta', 'assistant.completed']);
-  assert.deepEqual(events[1][1], { tool_name: 'execute', preview: 'npm test' });
+  assert.deepEqual(events.map(([name]) => name), ['run.started', 'reasoning.available', 'tool.started', 'tool.completed', 'assistant.delta', 'assistant.delta', 'assistant.completed']);
+  assert.deepEqual(events[2][1], { tool_name: 'execute', preview: 'npm test' });
   assert.equal(events.at(-1)[1].content, 'All done');
 });
 

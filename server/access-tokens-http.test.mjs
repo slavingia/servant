@@ -4,10 +4,10 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";
-import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { testFetch } from "./encrypted-test-client.mjs";
+import { fakeMote } from "./fake-mote-control.mjs";
 
 for (const key of Object.keys(process.env)) if (/^(SERVANT_|HERMES_)/.test(key) || key === "API_SERVER_KEY") delete process.env[key];
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), "servant-tokens-http-"));
@@ -19,35 +19,16 @@ fs.writeFileSync(process.env.SERVANT_PUSH_CONFIG, "{}");
 const mail = [];
 globalThis.__servantEmailSend = async message => { mail.push(message); };
 
-// The stand-in agent keeps each chat's messages and answers every one the same way.
-const said = new Map();
-const agent = http.createServer((req, res) => {
-  let text = "";
-  req.on("data", chunk => { text += chunk; });
-  req.on("end", () => {
-    const json = (status, value) => res.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(value));
-    if (req.headers.authorization !== "Bearer fixture-key") return json(401, {});
-    const body = text ? JSON.parse(text) : {};
-    const session = req.url.match(/^\/api\/sessions\/([^/]+)\/(messages|chat\/stream)$/);
-    if (req.url === "/api/sessions" && req.method === "POST") { said.set(body.id, []); return json(201, { id: body.id }); }
-    if (!session) return json(404, {});
-    const history = said.get(session[1]) || said.set(session[1], []).get(session[1]);
-    if (session[2] === "messages") return json(200, { data: history });
-    const reply = `You said: ${body.message}`;
-    history.push({ id: `user_${history.length}`, role: "user", content: body.message }, { id: `agent_${history.length}`, role: "assistant", content: reply });
-    res.writeHead(200, { "Content-Type": "text/event-stream" });
-    res.end(`event: assistant.completed\ndata: ${JSON.stringify({ content: reply })}\n\n`);
-  });
-});
+// The stand-in agent answers every message the same way: with the person's own words, less what Servant told it first.
+const agent = fakeMote(directory, { script: `export default ({ text }) => "You said: " + (text.startsWith("(From Servant") ? text.slice(text.lastIndexOf(")\\n\\n") + 3) : text);\n` });
+Object.assign(process.env, agent.env);
 
 const people = { ana: { name: "Ana Ruiz", role: "owner" }, pat: { name: "Pat Tester", role: "member" }, sam: { name: "Sam Lee", role: "member" } };
 const FOLDER = "proto-0123456789abcdef01";
-const config = { name: "Example team", agentName: "Agent", publicUrl: "https://team.example.gov", discovery: "off", upstreams: {}, emailVerification: { enabled: false, domains: ["example.gov"] } };
+const config = { name: "Example team", agentName: "Agent", publicUrl: "https://team.example.gov", discovery: "off", emailVerification: { enabled: false, domains: ["example.gov"] } };
 const saveConfig = () => fs.writeFileSync(path.join(directory, "config.json"), JSON.stringify(config));
 let server, base, mod;
 before(async () => {
-  await new Promise(resolve => agent.listen(0, "127.0.0.1", resolve));
-  config.upstreams = { owner: { url: `http://127.0.0.1:${agent.address().port}`, key: "fixture-key" } };
   saveConfig();
   mod = await import("./server.mjs"); server = await mod.startServer(); base = `http://127.0.0.1:${server.address().port}`;
   fs.mkdirSync(path.join(directory, "prototypes", FOLDER), { recursive: true });
@@ -63,7 +44,7 @@ before(async () => {
     chat("cht_plain", people.pat.id, { title: "Notes" });
   });
 });
-after(async () => { await server?.shutdown(); agent.close(); agent.closeAllConnections?.(); delete globalThis.__servantEmailSend; fs.rmSync(directory, { recursive: true, force: true }); });
+after(async () => { await server?.shutdown(); delete globalThis.__servantEmailSend; fs.rmSync(directory, { recursive: true, force: true }); });
 
 // The app: the encrypted API, signed with a device.
 async function app(who, method, route, body) {

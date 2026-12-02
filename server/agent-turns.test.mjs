@@ -146,7 +146,7 @@ test('steer folds a waiting message into the running turn exactly once', async t
   const seen = [];
   const worker = createAgentTurns({ file, execute: async (_t, hooks) => {
     hooks.steerable(true); started.resolve();
-    // The run loop polls controls; deliver each steer once, like hermes-runs.
+    // The run loop polls controls; deliver each steer once, as the agent's own loop does.
     while (true) {
       const { steers } = hooks.controls();
       for (const s of steers) { if (!seen.includes(s.id)) { seen.push(s.id); hooks.steered(s.id); } }

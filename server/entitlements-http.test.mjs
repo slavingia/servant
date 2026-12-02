@@ -1,42 +1,28 @@
 // Entitlements over the real API, with the agent's network gate on: a person asks and confirms, their manager is
 // told and grants, and only then does that person's agent get through the proxy. Managers come from who invited
 // whom, from "invite your manager", or from an owner's choice.
+import { GUARD_SHELL } from "./agent-guard.mjs";
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";
-import http from "node:http";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { testFetch } from "./encrypted-test-client.mjs";
+import { fakeMote, FAKE_MOTE } from "./fake-mote-control.mjs";
 
 for (const key of Object.keys(process.env)) if (/^(SERVANT_|HERMES_)/.test(key) || key === "API_SERVER_KEY") delete process.env[key];
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), "servant-entitlements-http-"));
 process.env.SERVANT_DATA_DIR = directory;
 process.env.SERVANT_PUSH_CONFIG = path.join(directory, "push.json");
 fs.writeFileSync(process.env.SERVANT_PUSH_CONFIG, "{}");
-const config = { host: "127.0.0.1", port: 0, name: "Example team", agentName: "Agent", publicUrl: "", discoveryUrl: "", adminKey: "", upstreams: {},
+const config = { host: "127.0.0.1", port: 0, name: "Example team", agentName: "Agent", publicUrl: "", discoveryUrl: "", adminKey: "",
+  agent: { command: FAKE_MOTE, home: path.join(directory, "agent", "home"), cwd: directory },
   agentEgress: { mode: "ask", port: 0, always: ["models.example.gov"] }, agentCapabilities: { mode: "ask", waitSeconds: 0 } };
-// A stand-in for the agent: it records what each turn was sent with and holds the reply until the test lets go.
-const turns = [];
-let release = () => {}, checksSupported = true;
-const agent = http.createServer(async (req, res) => {
-  for await (const _ of req) { /* drain */ }
-  const json = (status, value) => res.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(value));
-  // An agent whose bridge asks before a tool call (and has no durable runs, so turns stream).
-  if (req.url === "/v1/capabilities") return json(200, { features: { servant_entitlement_checks: checksSupported } });
-  if (req.method === "POST" && req.url === "/api/sessions") return json(201, { session: { id: "made" } });
-  if (req.method === "POST" && req.url.endsWith("/chat/stream")) {
-    turns.push({ url: req.url, token: req.headers["x-servant-egress-token"], door: req.headers["x-servant-door"] });
-    res.writeHead(200, { "Content-Type": "text/event-stream" });
-    res.write(": started\n\n");
-    release = () => res.end('event: assistant.completed\ndata: {"content":"Done"}\n\n');
-    return;
-  }
-  if (req.method === "GET" && req.url.endsWith("/messages")) return json(200, { data: [] });
-  return json(200, { session: { id: "known" } });
-});
+// The stand-in mote: it records what each reply's process was started with and holds the reply until the test lets go.
+const agent = fakeMote(directory, { control: true });
+Object.assign(process.env, agent.env);
 
 const pushes = [];
 globalThis.__servantPushSend = async (target, notification) => { pushes.push({ to: target.token, title: notification.title, body: notification.body }); return { ok: true }; };
@@ -47,8 +33,6 @@ const people = { owner: { name: "Ana Ruiz", role: "owner" }, jo: { name: "Jo Par
 let server, base, mod;
 before(async () => {
   await new Promise(done => echo.listen(0, "127.0.0.1", done));
-  await new Promise(done => agent.listen(0, "127.0.0.1", done));
-  config.upstreams = { owner: { url: `http://127.0.0.1:${agent.address().port}`, key: "fixture-key" } };
   mod = await import("./server.mjs"); server = await mod.startServer(config); base = `http://127.0.0.1:${server.address().port}`;
   mod.mutateStateForTest(state => {
     let at = Date.now() - 10_000;
@@ -61,7 +45,7 @@ before(async () => {
   });
   while (!mod.egressForTest().port) await new Promise(r => setTimeout(r, 10));
 });
-after(async () => { release(); await server?.shutdown(); echo.close(); agent.close(); agent.closeAllConnections?.(); delete globalThis.__servantPushSend; delete globalThis.__servantEgressTest; fs.rmSync(directory, { recursive: true, force: true }); });
+after(async () => { await server?.shutdown(); echo.close(); delete globalThis.__servantPushSend; delete globalThis.__servantEgressTest; fs.rmSync(directory, { recursive: true, force: true }); });
 
 async function call(token, method, route, body) {
   const response = await testFetch(directory, `${base}/v1/${route}`, { method, headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
@@ -206,23 +190,42 @@ test("invite your manager: whoever accepts becomes the sender's manager, and rep
   assert.equal((await call(joined.body.token, "POST", `entitlements/${id}/people/${people.sam.id}`, { decision: "deny", reason: "Ask me first" })).status, 200);
 });
 
-test("a turn tells the agent whose it is, and while it runs unnamed traffic counts as that person's", async () => {
+test("a reply's process is told whose it is, and while it runs unnamed traffic counts as that person's", async () => {
   const chat = (await api("sam", "POST", "chats", {})).body.chat;
+  const post = (text, requestId) => testFetch(directory, `${base}/v1/chats/${chat.id}/messages`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${people.sam.token}` }, body: JSON.stringify({ text, requestId }) });
+  // The agent's own file tools ask nobody, so Sam's reply starts only once Sam may change files. Until then Servant
+  // answers in the agent's place, Sam's manager is asked, and no agent is started.
+  await pushed(0); pushes.length = 0;
+  const held = await (await post("Fetch the report", "request_egress_0")).text();
+  assert.match(held, /Waiting for Lee Chen to allow Filesystem write/, "the reply shows who it is waiting on");
+  assert.match(held, /it needs Filesystem write for you\. Lee Chen has been asked to allow it/);
+  assert.doesNotMatch(held, /Tell Sam|another way/, "said to Sam, not to an agent");
+  assert.equal((await api("sam", "GET", "entitlements")).body.entitlements.find(e => e.capability === "fs-write").mine.status, "requested");
+  assert.deepEqual(agent.sent(), [], "no agent was started");
+  assert.equal((await api("owner", "POST", `entitlements/native-fs-write/people/${people.sam.id}`, { decision: "grant" })).status, 200);
+  await pushed(1); pushes.length = 0;
   // The reply streams until the agent finishes, so the request is left open while the turn is examined.
-  const sending = testFetch(directory, `${base}/v1/chats/${chat.id}/messages`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${people.sam.token}` }, body: JSON.stringify({ text: "Fetch the report", requestId: "request_egress_1" }) });
-  for (let i = 0; i < 300 && !turns.length; i++) await new Promise(r => setTimeout(r, 20));
+  const sending = post("Fetch the report", "request_egress_1");
+  const running = await agent.next();
+  const turns = agent.sent();
   assert.equal(turns.length, 1, "the agent received the turn");
-  assert.match(turns[0].token, /^[A-Za-z0-9._-]{20,600}$/);
-  assert.equal(turns[0].token, mod.egressForTest().mint(people.sam.id, chat.id), "the token is Sam's, for this chat");
-  assert.equal(turns[0].door, String(mod.egressForTest().port), "and where to ask before a tool call");
+  assert.ok(turns[0].text.endsWith("Fetch the report"));
+  assert.match(turns[0].env.SERVANT_TURN_TOKEN, /^[A-Za-z0-9._-]{20,600}$/);
+  assert.equal(turns[0].env.SERVANT_TURN_TOKEN, mod.egressForTest().mint(people.sam.id, chat.id), "the token is Sam's, for this chat");
+  assert.equal(turns[0].env.SERVANT_DOOR, String(mod.egressForTest().port), "and where the shell asks before a command");
+  assert.equal(fs.readFileSync(turns[0].env.BASH_ENV, "utf8"), GUARD_SHELL, "with the guard that asks");
+  // Its commands reach the network only through the gate, as Sam.
+  for (const name of ["HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "https_proxy", "http_proxy", "all_proxy"]) assert.equal(turns[0].env[name], `http://${turns[0].env.SERVANT_TURN_TOKEN}:@127.0.0.1:${mod.egressForTest().port}`, name);
+  assert.equal(turns[0].env.NO_PROXY, "");
+  turns[0].token = turns[0].env.SERVANT_TURN_TOKEN;
   await pushed(0); pushes.length = 0;
   // While this turn runs, a tool call that needs something Sam doesn't hold shows on the reply as waiting on Sam's manager.
   const samToken = turns[0].token;
-  const waited = await (await fetch(`http://127.0.0.1:${mod.egressForTest().port}/use`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: samToken, needs: ["fs-write"], detail: "Write report.md" }) })).json();
+  const waited = await (await fetch(`http://127.0.0.1:${mod.egressForTest().port}/use`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: samToken, needs: ["github-write"], detail: "Run: git push" }) })).json();
   assert.equal(waited.verdict, "wait");
-  const running = (await api("sam", "GET", `chats/${chat.id}`)).body.latestTurn ?? (await api("sam", "GET", `chats/${chat.id}/turns`)).body;
-  assert.match(JSON.stringify(running), /Waiting for .+ to allow Filesystem write/, "the reply says who it is waiting on and for what");
-  await pushed(1); pushes.length = 0;
+  const shown = (await api("sam", "GET", `chats/${chat.id}`)).body.latestTurn ?? (await api("sam", "GET", `chats/${chat.id}/turns`)).body;
+  assert.match(JSON.stringify(shown), /Waiting for .+ to allow GitHub write/, "the reply says who it is waiting on and for what");
+  await pushed(0); pushes.length = 0;
   // A command that presents the token is Sam's.
   assert.equal((await connectThrough("named.example.org:443", turns[0].token)).status, 403);
   assert.deepEqual(await pushed(1), [{ to: "push-owner", title: "Agent · blocked", body: "Sam Lee's agent tried named.example.org, which no entitlement covers" }]);
@@ -232,7 +235,7 @@ test("a turn tells the agent whose it is, and while it runs unnamed traffic coun
   assert.doesNotMatch(unnamed.text, /no agent turn is running/);
   assert.deepEqual(await pushed(1), [{ to: "push-owner", title: "Agent · blocked", body: "Sam Lee's agent tried unnamed.example.org, which no entitlement covers" }]);
   // A reply outside an agent chat (to @agent in a channel) counts the same way while it lasts.
-  release();
+  agent.finish(running, "Done");
   const sent = await sending;
   assert.ok(sent.status < 300, `the turn was accepted: ${sent.status}`);
   await sent.body?.cancel();
@@ -243,13 +246,23 @@ test("a turn tells the agent whose it is, and while it runs unnamed traffic coun
   done();
   assert.match((await connectThrough("idle.example.org:443", "")).text, /no agent turn is running/);
   await pushed(1); pushes.length = 0;
+  // Sam's standing goes back to what it was, so the tests after this one start from nothing.
+  assert.equal((await api("owner", "POST", `entitlements/native-fs-write/people/${people.sam.id}`, { decision: "revoke" })).status, 200);
+  await pushed(1); pushes.length = 0;
 });
 
-// What the bridge does before a tool call: POST /use to the local listener, with the turn's token.
+// What Servant's worker asks the local listener before a reply on the full agent starts: POST /use, with the turn's token and what is needed.
 async function use(who, needs, detail) {
   const response = await fetch(`http://127.0.0.1:${mod.egressForTest().port}/use`, { method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ token: who === null ? "made.up.token" : mod.egressForTest().mint(people[who].id, "chat_use"), needs, detail }) });
   return { status: response.status, ...(await response.json()) };
+}
+
+// What the agent's shell does before a command (agent-guard.mjs): the command itself, as a form. Servant reads what it needs.
+async function shellAsks(who, command, cwd = "") {
+  const response = await fetch(`http://127.0.0.1:${mod.egressForTest().port}/use`, { method: "POST",
+    body: new URLSearchParams({ token: who === null ? "made.up.token" : mod.egressForTest().mint(people[who].id, "chat_use"), cwd, command }) });
+  return { status: response.status, words: await response.text() };
 }
 
 test("built-in entitlements: the first use asks the manager, who allows once or always, and it is recorded", async () => {
@@ -265,18 +278,24 @@ test("built-in entitlements: the first use asks the manager, who allows once or 
   assert.equal((await use("owner", ["github-write", "fs-write"], "Run: git push")).verdict, "allow", "an owner's own agent is not held back");
   assert.equal((await use("pat", [], "Use todo")).verdict, "allow");
   assert.equal((await use("pat", ["sudo"], "x")).verdict, "allow", "only the built-in ones are checked");
+  // The shell's own question is answered in plain words: 200 and nothing for yes, anything else with what the agent is to read.
+  assert.deepEqual(await shellAsks(null, "ls"), { status: 403, words: "Servant doesn't know whose turn this is, so it can't be allowed." });
+  assert.deepEqual(await shellAsks("owner", "git commit -am fix && git push"), { status: 200, words: "" });
 
   // Pat's agent is about to commit and push. Pat's manager is told once about each thing it needs; the agent is told to wait.
   const held = await use("pat", ["github-write", "fs-write"], "Run: git commit -am fix && git push");
   assert.equal(held.verdict, "wait");
   assert.equal(held.capability, "github-write", "the weightiest is named first");
   assert.match(held.message, /^Servant is holding this: Ana Ruiz has been asked to allow GitHub write and Filesystem write for Pat Tester/);
-  assert.equal((await use("pat", ["github-write"], "Run: git push")).verdict, "wait");
+  // The same from the shell: Servant reads the command itself, so the agent has no say in what it is taken to need.
+  const shellTold = await shellAsks("pat", "git   push");
+  assert.equal(shellTold.status, 403);
+  assert.match(shellTold.words, /^Servant is holding this: Ana Ruiz has been asked to allow GitHub write for Pat Tester/);
   assert.deepEqual((await pushed(2)).sort((a, b) => a.body.localeCompare(b.body)), [
     { to: "push-owner", title: "Entitlement request", body: "Pat Tester's agent needs Filesystem write" },
     { to: "push-owner", title: "Entitlement request", body: "Pat Tester's agent needs GitHub write" },
   ], "told once about each, without what the agent was doing");
-  const waiting = (await api("owner", "GET", "entitlements")).body.entitlements.find(e => e.capability === "github-write").people;
+  const waiting = (await api("owner", "GET", "entitlements")).body.entitlements.find(e => e.capability === "github-write").people.filter(p => p.name === "Pat Tester");
   assert.deepEqual(waiting.map(p => [p.name, p.status, p.via, p.detail]), [["Pat Tester", "requested", "use", "Run: git push"]], "the manager sees the latest thing it tried");
   assert.equal((await api("pat", "GET", "entitlements")).body.entitlements.find(e => e.capability === "github-write").mine.status, "requested");
 
@@ -325,8 +344,10 @@ test("built-in entitlements: the first use asks the manager, who allows once or 
   // The action log has every checked call with how it ended: the owner's own, the waits, the single allowance, the no.
   assert.equal((await api("pat", "GET", "entitlements/actions")).status, 403, "owners only");
   const log = (await api("owner", "GET", "entitlements/actions?limit=200")).body.actions.reverse().filter(a => a.name !== "Sam Lee");
-  assert.deepEqual(log.slice(0, 6).map(a => [a.name, a.verdict, a.needs.join("+"), a.detail]), [
+  assert.deepEqual(log.slice(0, 7).map(a => [a.name, a.verdict, a.needs.join("+"), a.detail]), [
     ["Ana Ruiz", "allowed-owner", "github-write+fs-write", "Run: git push"],
+    // Asked by the shell: Servant read what the command needs, and how to say it in one line, off the command itself.
+    ["Ana Ruiz", "allowed-owner", "github-write+fs-write", "Run: git commit -am fix && git push"],
     ["Pat Tester", "waiting", "github-write+fs-write", "Run: git commit -am fix && git push"],
     ["Pat Tester", "waiting", "github-write", "Run: git push"],
     ["Pat Tester", "waiting", "github-write+fs-write", "Run: git commit -am fix && git push"],
@@ -340,15 +361,16 @@ test("built-in entitlements: the first use asks the manager, who allows once or 
   assert.equal(patOnly.length, 3);
   assert.ok(patOnly.every(a => a.name === "Pat Tester"));
 
-  // An agent whose bridge can't ask is not handed a turn while the checks are on. With them off, nothing is asked.
-  checksSupported = false;
+  // Pat was declined Filesystem write, and the agent's own file tools can't ask: Pat's reply is Servant's own words,
+  // and no agent is started. With the checks off, nothing is asked.
   const chat = (await api("pat", "POST", "chats", {})).body.chat;
-  const before = turns.length;
+  const before = agent.sent().length;
   const sent = await testFetch(directory, `${base}/v1/chats/${chat.id}/messages`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${people.pat.token}` }, body: JSON.stringify({ text: "Push it", requestId: "request_unchecked" }) });
-  await sent.body?.cancel();
-  await new Promise(r => setTimeout(r, 400));
-  assert.equal(turns.length, before, "the turn never reached the agent");
-  checksSupported = true;
+  assert.match(await sent.text(), /Filesystem write isn't allowed for you, so it didn't start/);
+  const told = (await api("pat", "GET", `chats/${chat.id}/messages`)).body.messages;
+  assert.deepEqual(told.map(m => m.role), ["user", "assistant"]);
+  assert.match(told[1].text, /Filesystem write isn't allowed for you, so it didn't start\. You can ask for it under Entitlements/);
+  assert.equal(agent.sent().length, before, "the turn never reached the agent");
   config.agentCapabilities.mode = "off";
   assert.equal((await use("pat", ["github-write", "fs-write"], "Run: git push")).verdict, "allow");
   config.agentCapabilities.mode = "ask";
@@ -421,17 +443,23 @@ test("removing a person revokes what they held and stops their agent's traffic; 
 });
 
 test("someone's own GitHub token is the access; the entitlement is still the permission", async () => {
-  // Sam connects a GitHub token of their own (docs/connections.md). With the checks on, the bridge is told one place
-  // to ask both questions, and GitHub write is still Sam's manager's to allow.
+  // Sam connects a GitHub token of their own (docs/connections.md). The token goes into the process that runs
+  // Sam's reply, and GitHub write is still Sam's manager's to allow.
   const token = "ghp_" + "s".repeat(32) + "a1b2";
   globalThis.__servantConnectionCheck = async () => ({ ok: true, account: "@sam-lee" });
   try {
     assert.equal((await api("sam", "PUT", "connections/github", { values: { token } })).status, 200);
-    const headers = await mod.connectionsForTest().headers(config, people.sam.id, "cht_own_token");
-    assert.equal(headers["X-Servant-Connections-Door"], String(mod.egressForTest().port), "inside the sandbox the gate's listener is the only one the bridge can reach");
-    assert.equal(headers["X-Servant-Door"], String(mod.egressForTest().port));
-    const answer = async route => { const r = await fetch(`http://127.0.0.1:${mod.egressForTest().port}${route}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: headers["X-Servant-Egress-Token"], needs: ["github-write"], detail: "Run: git push" }) }); return r.json(); };
-    assert.equal((await answer("/connections")).env.GH_TOKEN, token);
+    const env = mod.connectionsForTest().env(config, people.sam.id, "cht_own_token");
+    assert.equal(env.GH_TOKEN, token, "Sam's own commands run with Sam's token");
+    assert.equal(env.SERVANT_OWN_GH_TOKEN, token, "kept under a second name, so the guard can put it back over the home's own");
+    assert.equal(env.SERVANT_DOOR, String(mod.egressForTest().port), "and the shell is told where to ask before a command");
+    assert.equal(env.SERVANT_TURN_TOKEN, mod.egressForTest().mint(people.sam.id, "cht_own_token"));
+    const ask = route => fetch(`http://127.0.0.1:${mod.egressForTest().port}${route}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: env.SERVANT_TURN_TOKEN, needs: ["github-write"], detail: "Run: git push" }) });
+    const answer = async route => (await ask(route)).json();
+    // The values go into the process that runs Sam's reply and nowhere else: the listener hands none out.
+    const asked = await ask("/connections");
+    assert.notEqual(asked.status, 200);
+    assert.ok(!(await asked.text()).includes(token));
     const push = await answer("/use");
     assert.notEqual(push.verdict, "allow", "holding a token does not grant GitHub write");
     assert.match(push.message, /GitHub write/);

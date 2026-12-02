@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
+import { FAKE_MOTE } from '../server/fake-mote-control.mjs';
 
 const repository = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const require = createRequire(path.join(repository, 'desktop/package.json'));
@@ -45,7 +46,7 @@ try {
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
   const config = { host: '127.0.0.1', port, name: 'Example team', agentName: 'Agent', publicUrl: base, discoveryUrl: '', adminKey: '',
-    upstreams: { owner: { url: 'http://127.0.0.1:9', key: 'fixture-key' } }, emailVerification: { enabled: false, domains: ['example.gov'] }, accessTokens: { enabled: true } };
+    agent: { command: FAKE_MOTE, home: path.join(scratch, 'agent', 'home'), cwd: scratch }, emailVerification: { enabled: false, domains: ['example.gov'] }, accessTokens: { enabled: true } };
   fs.writeFileSync(path.join(scratch, 'config.json'), JSON.stringify(config));
   server = await mod.startServer(config);
   fs.mkdirSync(path.join(scratch, 'prototypes', FOLDER), { recursive: true });
