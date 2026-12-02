@@ -1,8 +1,8 @@
 # The log
 
-Servant keeps a **log** of a team's work: what is planned, who it is for, what is in progress, what is blocked and
-what was done, by whom. It replaces the **To-dos** board. The entries, their numbers and their history are the same
-ones; nothing was removed when the name changed.
+Servant keeps a **log** of a team's work: what was done, by whom and when, day by day, with what was started, what
+is blocked and what is planned beside it. It is a timeline, not a list of to-dos. It replaces the **To-dos** board;
+the entries, their numbers and their history are the same ones, and nothing was removed when the name changed.
 
 The log is meant to be kept without anyone doing the keeping. People work and talk; the log is written from that.
 
@@ -15,17 +15,33 @@ The log is meant to be kept without anyone doing the keeping. People work and ta
 
 ## Reading it
 
-Open **Log** from the sidebar or **You**. It is a board: **To do**, **In progress** and **Done**, with a
-**Proposed** column while anything is proposed. In a wide window the columns sit side by side; on a phone one shows
-at a time. The button at the top right filters by person, project, release and epic, and sorts To do and In progress
-by priority or due date.
+Open **Log** from the sidebar or **You**. It is a timeline of what happened, newest day first, under **Today**,
+**Yesterday** and then each day's date ("Mon, Nov 30"). A day is your own: the days are cut in your device's time
+zone. Scrolling back loads older days.
 
-Each row says what the entry is and, on one quiet line, its key (`EA-42`), kind, priority, points, who it is for,
-its project and release, and when it is due. **Blocked** with its reason, and a day that has passed, are in red.
+Each row is one thing that happened, as a sentence:
 
-Tap a row to read the entry: its status, description, comments and **history**. The history says what happened and
-whose change it was: "Logged by Pat Tester, through Agent", "Pat Tester spent 1h 30m: first draft", "Done by Agent
-for Pat Tester". Finished work also appears in each person's **Work log** under **Saved**.
+- "Ana Ruiz finished EA-3 Publish the notice", or "Agent finished EA-3 Publish the notice for Ana Ruiz" when Agent
+  did the work. Finished work has a tick and stronger words: it is the main thing on the page.
+- "Ana Ruiz started …", "Agent started … for Ana Ruiz" (handed to Agent), "… moved … back to To do", "… reopened …".
+- "EA-3 Publish the notice blocked: Waiting on legal review", in red, and "… is no longer blocked".
+- "Ben Okafor spent 45 min on EA-2 Draft the notice: first draft".
+- "Ana Ruiz logged …", "Agent proposed … for Ben Okafor", "Ana Ruiz accepted …".
+- "Ben Okafor commented on EA-2 Draft the notice: Legal has it until Friday".
+
+Under the sentence is the time, **through Agent** when the person said it in an agent chat, and the project. Saying
+"I finished the venue confirmation, it took half an hour" is one row ("… finished … , 30 min"), not three. A change
+to an entry's fields (its words, priority, due date) is in that entry's history and not on the timeline.
+
+What Agent has proposed and nobody has accepted yet sits in a small box above the timeline, **Proposed by Agent**.
+
+The button at the top right filters the timeline to **Mine** (entries you logged or that are for you, and anything
+you did yourself) or **Everyone's**, and by project and release.
+
+Tap a row to read its entry: its status, description, comments and **history**. The history says what happened and
+whose change it was, with the time under each line: "Logged by Pat Tester, through Agent", "Pat Tester spent 1 hr
+30 min: first draft", "Done by Agent for Pat Tester". Finished work also appears in each person's **Work log** under
+**Saved**, which is their own report of saved tasks, voice memos and finished entries.
 
 The follow-ups under a voice memo's notes are the same entries, shown as a plain list.
 
@@ -75,6 +91,12 @@ So:
 The app's own API still accepts the earlier calls (`/v1/todos`, also answering as `/v1/log`), so an older app and
 tools built on it keep working. The app itself no longer makes them.
 
+The timeline is `GET /v1/log/timeline`. It answers `{ days: [{ day: "2026-12-01", events: [...] }], next }` with only
+the entries the reader can see, newest day first, each event with who did it, whether it was through Agent, and the
+entry it is about. `tz` names the reader's time zone (`America/New_York`; UTC without it), `days` is how many days
+with something in them to send (7, at most 31), `project`, `release` and `mine=1` narrow it, and `before=<next>`
+asks for the days before the last page ended.
+
 ## Proposals: planning from meetings and channels
 
 - **Meetings.** The next steps Notetaker finds in a voice memo are added as proposals for the person who recorded
@@ -83,14 +105,14 @@ tools built on it keep working. The app itself no longer makes them.
   messages (only for someone in that channel) and asks Agent to propose entries for work that was asked for,
   promised or reported there. Each proposal names the channel as its source.
 
-Proposals sit in the **Proposed** column and say where they came from. Tell Agent which to accept and which to
+Proposals sit in the **Proposed by Agent** box above the timeline and say where they came from. Tell Agent which to accept and which to
 dismiss. A channel linked to an entry hears about it when it is accepted, not when it is proposed. Proposals are
 not sent to Jira.
 
 ## Blocked
 
-An open entry can be **blocked**, with a reason. It stays in its column; the row says "Blocked: …" and since when
-is kept. Finishing the entry clears it. In the files it is `status: blocked` with `blocked: "reason"`.
+An open entry can be **blocked**, with a reason. The timeline says "… blocked: …" on the day it happened, the entry's
+details say it in its status, and since when is kept. Finishing the entry clears it. In the files it is `status: blocked` with `blocked: "reason"`.
 
 ## Copy an update
 
