@@ -212,7 +212,7 @@ export function buildWorkLogReport(history: readonly WorkLogEntry[], options: Sa
         if (entry.source.summary) sections.push("**Current recording summary**", quote(entry.source.summary));
       } else sections.push("**Current recording details**\n\nSource unavailable.");
     } else {
-      sections.push(`**To-do ID**\n\n${quote(entry.todoId)}`,
+      sections.push(`**Log entry ID**\n\n${quote(entry.todoId)}`,
         `**Completed**\n\n${quote(savedWorkTime(entry.at, timeZone))}`,
         `**Completed by**\n\n${quote(workLogActor(entry))}`,
         `**Created**\n\n${quote(savedWorkTime(entry.createdAt, timeZone))}`);
@@ -220,10 +220,10 @@ export function buildWorkLogReport(history: readonly WorkLogEntry[], options: Sa
       if (workLogDue(entry, timeZone)) sections.push(`**Due**\n\n${quote(workLogDue(entry, timeZone))}`);
       if (entry.reopenedAt !== null) sections.push(`**Reopened**\n\n${quote(savedWorkTime(entry.reopenedAt, timeZone))}`);
       if (entry.source) {
-        sections.push("**Current to-do**", quote(entry.source.text));
+        sections.push("**Current entry**", quote(entry.source.text));
         const tags = [entry.source.projectName && `Project: ${entry.source.projectName}`, entry.source.releaseName && `Release: ${entry.source.releaseName}`, entry.source.channelName && `Channel: ${entry.source.channelName}`].filter(Boolean);
         if (tags.length) sections.push(quote(tags.join("\n")));
-      } else sections.push("**Current to-do**\n\nSource unavailable.");
+      } else sections.push("**Current entry**\n\nSource unavailable.");
     }
   }
   return { markdown: sections.join("\n\n") + "\n", ...counts, periodLabel };

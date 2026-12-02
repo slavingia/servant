@@ -18,7 +18,6 @@ const INNER: Record<string, string> = {
   "components/Omnibar.tsx:input": "the search field, inside the search panel's header",
   "app/new-channel.tsx:nameInput": "inside a shared field that shows # or a lock before the name",
   "app/new-message.tsx:search": "the To: line of a new message",
-  "components/TodoList.tsx:words": "a line of a to-do list, edited where it is read: a box around it would make every line a form",
 };
 
 test("every text field is the shared input", () => {

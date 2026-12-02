@@ -205,7 +205,7 @@ function SavedTasks({ account }: { account: Account }) {
         </View> : null}
         {error ? <View style={styles.error}><Text accessibilityRole="alert" style={styles.errorText}>{error}</Text><Button label="Try again" kind="link" compact disabled={!!busy} onPress={() => void load(true)} /></View> : null}
         {view === "history" ? <View style={styles.reportTools}>
-          <Text style={styles.caption}>Notetaker notes, completed to-dos, and saved tasks appear here automatically. Agent completions are labeled.</Text>
+          <Text style={styles.caption}>Notetaker notes, finished log entries, and saved tasks appear here automatically. Agent completions are labeled.</Text>
           <View accessibilityRole="radiogroup" accessibilityLabel="Period" style={styles.periods}>{([["today", "Today"], ["week", "Past 7 days"], ["all", "All time"], ["custom", "Custom"]] as const).map(([value, label]) =>
             <Radio key={value} accessibilityState={{ checked: periodName === value }} aria-checked={periodName === value} onPress={() => { setPeriodName(value); setAsOf(Date.now()); setCopyState("idle"); }}
               style={[styles.period, periodName === value && styles.selectedPeriod]}><Text style={[styles.periodText, periodName === value && styles.tabTextOn]}>{label}</Text></Radio>)}</View>
@@ -265,7 +265,7 @@ function WorkLogRow({ item }: { item: WorkLogEntry }) {
           {item.reopenedAt !== null ? <Text style={styles.reopened}>Reopened {savedWorkLabel(item.reopenedAt)}</Text> : null}
         </View> : null}
       </>}
-      {href ? <View style={styles.sourceLink}><Button label={item.kind === "saved" ? "Open message" : item.kind === "recording" ? "Open note" : "Open to-do"} kind="link" compact onPress={() => router.push(href)} /></View> : null}
+      {href ? <View style={styles.sourceLink}><Button label={item.kind === "saved" ? "Open message" : item.kind === "recording" ? "Open note" : "Open in the log"} kind="link" compact onPress={() => router.push(href)} /></View> : null}
     </View>
   </View>;
 }

@@ -33,7 +33,7 @@ test("Agent attribution depends on actor kind, not a person's name or source tex
   const unknown = { ...todo, completedBy: { kind: "unknown" as const } };
   assert.equal(workLogLabel(todo), "Completed by Agent");
   assert.equal(workLogActor(todo), "Agent");
-  assert.equal(workLogLabel(human), "To-do completed");
+  assert.equal(workLogLabel(human), "Log entry completed");
   assert.equal(workLogActor(human), "Person: Agent");
   assert.equal(workLogActor(unknown), "Not recorded");
   assert.equal(workLogCounts([human, unknown]).agentCompletionCount, 0);
@@ -62,7 +62,7 @@ test("voice memos have truthful title fallbacks", () => {
   assert.equal(workLogLabel(untitled), "Voice memo");
   assert.equal(workLogPreview(untitled), "Voice memo");
   assert.equal(workLogPreview({ ...recording, source: null }), "This recording is no longer available.");
-  assert.equal(workLogPreview({ ...todo, source: null }), "This to-do is no longer available.");
+  assert.equal(workLogPreview({ ...todo, source: null }), "This entry is no longer in the log.");
 });
 
 test("live source changes revalidate affected history, including bookmarks already removed", () => {

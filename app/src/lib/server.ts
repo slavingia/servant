@@ -61,13 +61,17 @@ export type TodoItem = {
   // estimate in points, a longer description, the epic it belongs to, and its issue's key in Jira once it has one.
   number?: number; key?: string; type?: TodoType; priority?: TodoPriority | null; estimate?: number | null; description?: string;
   parentId?: string | null; parentText?: string | null; jiraKey?: string | null; commentCount?: number;
+  // The log: a proposal waits to be accepted; an open entry can be blocked, with why and since when; when work on it
+  // began; and whether it was logged by chatting with the agent.
+  proposed?: boolean; blocked?: { reason: string; at: number } | null; startedAt?: number | null; via?: "agent" | "person";
 };
+/** One line of an entry's history: what happened, whose change it was, and whether it was made through the agent. */
+export type LogEvent = { id: string; at: number; kind: "created" | "proposed" | "accepted" | "started" | "stopped" | "blocked" | "unblocked" | "done" | "reopened" | "edited" | "work";
+  via: "agent" | "person"; credit: "agent" | "person" | null; minutes: number | null; note: string; by: { id: string; name: string } | null };
 export type TodoType = "task" | "bug" | "story" | "epic";
 export type TodoPriority = "high" | "medium" | "low";
 export type TodoComment = { id: string; text: string; createdAt: number; author: { id: string; name: string } };
-export type TodoStage = "todo" | "doing" | "done";
-export type TodoPatch = { text?: string; status?: "open" | "done"; stage?: TodoStage; dueDate?: string | null;
-  type?: TodoType; priority?: TodoPriority | null; estimate?: number | string | null; description?: string; parentId?: string | null; jiraKey?: string | null; assigneeName?: string; assigneeId?: string; projectId?: string | null; releaseId?: string | null; channelId?: string | null };
+export type TodoStage = "proposed" | "todo" | "doing" | "done";
 // ready: every feature is checked, so the final box opens. shipped: someone ticked that box.
 export type ProjectRelease = { id: string; name: string; date: string; items: ReleaseItem[]; ready?: boolean; shipped?: { at: number; by: string | null; byName: string } | null };
 // mode "vibe": a vibe-coding chat that builds a prototype with a preview link.
@@ -462,15 +466,11 @@ export const api = {
     if (query.epic) q.set("epic", query.epic);
     return request(a, `/v1/todos${q.toString() ? `?${q}` : ""}`).then(json<{ todos: TodoItem[] }>);
   },
-  addTodo: (a: Account, body: TodoPatch & { text: string }) => request(a, "/v1/todos", { method: "POST", body: JSON.stringify(body) }).then(json<{ todo: TodoItem }>),
   todo: (a: Account, id: string) => request(a, `/v1/todos/${encodeURIComponent(id)}`).then(json<{ todo: TodoItem }>),
-  updateTodo: (a: Account, id: string, patch: TodoPatch) => request(a, `/v1/todos/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(patch) }).then(json<{ todo: TodoItem }>),
   todoComments: (a: Account, id: string) => request(a, `/v1/todos/${encodeURIComponent(id)}/comments`).then(json<{ comments: TodoComment[] }>),
-  addTodoComment: (a: Account, id: string, text: string) => request(a, `/v1/todos/${encodeURIComponent(id)}/comments`, { method: "POST", body: JSON.stringify({ text }) }).then(json<{ comment: TodoComment }>),
-  deleteTodo: (a: Account, id: string) => request(a, `/v1/todos/${encodeURIComponent(id)}`, { method: "DELETE" }).then(json<{ ok: true }>),
-  reorderTodos: (a: Account, ids: string[]) => request(a, "/v1/todos/reorder", { method: "POST", body: JSON.stringify({ ids }) }).then(json<{ todos: TodoItem[] }>),
-  bulkTodos: (a: Account, ids: string[], patch: TodoPatch) => request(a, "/v1/todos/bulk", { method: "POST", body: JSON.stringify({ ids, patch }) }).then(json<{ todos: TodoItem[] }>),
-  sendTodoToAgent: (a: Account, id: string) => request(a, `/v1/todos/${encodeURIComponent(id)}/agent`, { method: "POST", body: "{}" }).then(json<{ todo: TodoItem; chatId: string | null; started: boolean }>),
+  todoHistory: (a: Account, id: string) => request(a, `/v1/log/${encodeURIComponent(id)}/history`).then(json<{ history: LogEvent[] }>),
+  /** Plan from a channel's latest messages: starts a private agent chat that proposes entries. Returns that chat. */
+  planLog: (a: Account, channelId: string) => request(a, "/v1/log/plan", { method: "POST", body: JSON.stringify({ channelId }) }).then(json<{ chatId: string }>),
   search: (a: Account, query: string, signal?: AbortSignal) =>
     request(a, `/v1/search?q=${encodeURIComponent(query)}`, { signal }).then(json<SearchResults>),
   feedback: (a: Account) => request(a, "/v1/feedback").then(json<{ reports: FeedbackReport[] }>).then(d => d.reports),

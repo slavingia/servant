@@ -4,7 +4,7 @@ import { BallRefreshControl } from "../../components/BallRefreshControl";
 import { router, Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { Button } from "../../components/Button";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
-import { TodoList } from "../../components/TodoList";
+import { LogList } from "../../components/LogList";
 import { durationText, recordingBusy } from "../../lib/recording-labels";
 import { forgetRecording, refreshRecordings } from "../../lib/recordings-store";
 import { accountId, api, ServerError, type Recording } from "../../lib/server";
@@ -132,9 +132,8 @@ function RecordingDetailContent() {
         {recording.notes.map((n, i) => <View key={i} style={styles.bullet}><Text style={styles.bulletDot}>•</Text><Text style={styles.body}>{n}</Text></View>)}
       </> : null}
       {recording.todos ? <>
-        <Text accessibilityRole="header" style={styles.section}>To-dos</Text>
-        <TodoList account={account} todos={recording.todos} allowAdd={false} onReload={() => void load()} onBusyChange={onBusyChange}
-          onChange={change => setRecording(current => current ? { ...current, todos: change(current.todos ?? []) } : current)} />
+        <Text accessibilityRole="header" style={styles.section}>Follow-ups in the log</Text>
+        <LogList account={account} todos={recording.todos} about={{ recording: recording.title || "this voice memo" }} onReload={() => void load()} empty="No follow-ups came out of this one." />
       </> : recording.steps.length ? <>
       <Text accessibilityRole="header" style={styles.section}>Next steps</Text>
       {recording.steps.map(step => <View key={step.n} style={styles.step}>

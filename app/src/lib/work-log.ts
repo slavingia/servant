@@ -19,7 +19,7 @@ export function visibleWorkLog(entries: readonly WorkLogEntry[], features: Featu
 export function workLogLabel(entry: WorkLogEntry): string {
   if (entry.kind === "recording") return "Voice memo";
   if (entry.kind === "saved") return "Completed saved task";
-  return entry.completedBy.kind === "agent" ? "Completed by Agent" : "To-do completed";
+  return entry.completedBy.kind === "agent" ? "Completed by Agent" : "Log entry completed";
 }
 
 /** Attribution comes from the actor kind, never from a person's display name. */
@@ -46,7 +46,7 @@ export function workLogDue(entry: Extract<WorkLogEntry, { kind: "todo" }>, timeZ
 
 export function workLogPreview(entry: WorkLogEntry): string {
   if (entry.kind === "saved") return savedMessagePreview(entry.completion);
-  if (entry.kind === "todo") return entry.source?.text ?? "This to-do is no longer available.";
+  if (entry.kind === "todo") return entry.source?.text ?? "This entry is no longer in the log.";
   return entry.source ? entry.source.title || "Voice memo" : "This recording is no longer available.";
 }
 

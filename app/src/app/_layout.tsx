@@ -157,7 +157,7 @@ function SessionNavigation() {
         <Stack.Screen name="feedback" options={{ title: "Send feedback", ...childScreen }} />
         <Stack.Screen name="queue" options={{ title: "Feedback", ...sidebarScreen }} />
         <Stack.Screen name="saved" options={{ title: "Saved", ...sidebarScreen }} />
-        <Stack.Screen name="todos" options={{ title: "To-dos", ...sidebarScreen }} />
+        <Stack.Screen name="todos" options={{ title: "Log", ...sidebarScreen }} />
         <Stack.Screen name="wiki" options={{ title: "Wiki", ...sidebarScreen }} />
         {/* Where Text shortcuts used to be; it redirects to the wiki's Abbreviations page. */}
         <Stack.Screen name="lexicon" options={{ title: "Wiki", ...sidebarScreen }} />
