@@ -88,10 +88,9 @@ test('Stop ends the reply, and a message sent meanwhile joins it or keeps its pl
   assert.deepEqual(result.unreadSteers, []);
 });
 
-test('a failed turn, a missing command and a reply left by a restart are errors the worker understands', async t => {
+test('a failed turn and a missing command are errors the worker understands', async t => {
   const { mote, dir, home } = fixture(t, `export default () => ({ fail: 'API error 529: overloaded' })`);
   await assert.rejects(mote.run({ text: 'x' }), { code: 'agent_error', message: /529/ });
-  await assert.rejects(mote.run({ text: 'x', resume: 'mote:123' }), { code: 'run_lost' });
   const missing = createMote({ command: path.join(dir, 'no-such-mote'), home, dataDir: path.join(dir, 'agent2') });
   t.after(() => missing.close());
   assert.equal(missing.ready(), false);

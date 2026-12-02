@@ -121,7 +121,8 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   try { m = JSON.parse(line); } catch { return; }
   if (m.type === 'prompt') { prompts.push(m); wake(); }
   else if (m.type === 'stop') { if (running) stopped = true; }
-  else if (m.type === 'message') { if (running) waiting.push(m); else out({ type: 'left', id: m.id }); }
+  // A prompt read a moment ago is a turn about to start: a message right behind it is for that turn.
+  else if (m.type === 'message') { if (running || prompts.some(Boolean)) waiting.push(m); else out({ type: 'left', id: m.id }); }
 // Whoever started this is gone: a reply still running ends there, as mote's does.
 }).on('close', () => { stopped = true; prompts.push(null); wake(); });
 for (;;) {

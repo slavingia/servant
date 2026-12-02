@@ -121,7 +121,8 @@ test("person to agent session: each person's reply is its own process and sessio
   assert.equal(agent.sent().length, from + 2, "nothing was started for Pat");
   // A second message in the same chat continues that chat's session and no other.
   await api("jo", "POST", `chats/${jos.id}/messages`, { text: "jo again" });
-  const again = agent.sent().at(-1);
+  // By its words: naming the chat is a question to the agent too, and may come at any moment.
+  const again = agent.sent().findLast(turn => turn.text.includes("jo again"));
   assert.deepEqual([again.session, again.env.SERVANT_TURN_TOKEN], [jo.session, jo.env.SERVANT_TURN_TOKEN]);
 });
 

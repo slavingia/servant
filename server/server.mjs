@@ -1267,8 +1267,8 @@ async function handleTokenApi(req, res, url, parts, cfg) {
       const chat = state.chats[parts[3]];
       if (!chat || chat.deletedAt || chat.userId !== user.id) return fail(res, 404, "not_found", "No such chat of yours");
       const turns = agentTurns.latest(chat.id).reverse();
-      const working = turns.some(t => ["queued", "running", "waiting_for_approval", "stopping"].includes(t.status));
-      return send(res, 200, { chatId: chat.id, title: chat.title, working, needsApproval: turns.some(t => t.status === "waiting_for_approval"),
+      const working = turns.some(t => ["queued", "running", "stopping"].includes(t.status));
+      return send(res, 200, { chatId: chat.id, title: chat.title, working,
         turns: turns.map(t => ({ id: t.id, status: t.status, text: t.text, ...(t.assistantText ? { reply: t.assistantText } : {}) })) });
     }
   } catch (error) {
@@ -3229,13 +3229,6 @@ async function handle(req, res, cfg) {
       if (agentRole(chat.role, cfg) !== "owner") return fail(res, 403, "forbidden", "Steering needs the full agent");
       return send(res, 200, { turn: agentTurns.requestSteer(parts[4]) });
     }
-    if (method === "POST" && parts[5] === "approval" && parts.length === 6) {
-      const body = await readAuthorizedBody(req);
-      const actor = ownTurn(parts[4]);
-      // ownTurn already proves this is the caller's own turn in their own chat.
-      if (agentRole(chat.role, cfg) !== "owner") return fail(res, 403, "forbidden", "Only the owner can approve this action");
-      return send(res, 200, { turn: agentTurns.requestApproval(parts[4], body.approvalId, body.choice) });
-    }
   }
 
   // Documents and design files upload in chunks first; the message then names them.
@@ -3471,7 +3464,7 @@ async function executePrivateTurn(turn, hooks, cfg) {
       hooks.steered?.(steerId);
     };
     try {
-      result = await mote(cfg).run({ lane, session: turn.session_id, text: input.text, images: input.images, notes: instructions, resume: turn.run_id,
+      result = await mote(cfg).run({ lane, session: turn.session_id, text: input.text, images: input.images, notes: instructions, 
         earlier: mote(cfg).has(turn.session_id, lane) ? "" : earlierTalk(turn.chat_id, user.name, cfg),
         env: full ? turnEnv(cfg, turn.user_id, turn.chat_id) : {}, onAccepted, onEvent, checkpoint: hooks.checkpoint, controls: hooks.controls, steered });
     } catch (error) {

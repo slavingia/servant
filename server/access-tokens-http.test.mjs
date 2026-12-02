@@ -306,7 +306,7 @@ test("a message to your own agent, and its answer read back", async () => {
   assert.deepEqual([sent.json.status, sent.json.read, typeof sent.json.turnId], ["queued", `/api/v1/agent/${sent.json.chatId}`, "string"]);
   let chat;
   for (let i = 0; i < 200; i++) { chat = (await shell(people.pat.token, "GET", `/agent/${sent.json.chatId}`)).json; if (!chat.working && chat.turns.at(-1)?.reply) break; await new Promise(r => setTimeout(r, 25)); }
-  assert.deepEqual([chat.working, chat.needsApproval, chat.title], [false, false, "Summarize the refund prototype"]);
+  assert.deepEqual([chat.working, chat.title], [false, "Summarize the refund prototype"]);
   assert.deepEqual(chat.turns.map(t => [t.id, t.text, t.reply]), [[sent.json.turnId, "Summarize the refund prototype", "You said: Summarize the refund prototype"]], "sent as written, with nothing put around it");
   // It is an ordinary private chat of Pat's, there in the app too.
   assert.equal((await app("pat", "GET", `chats/${sent.json.chatId}`)).status, 200);

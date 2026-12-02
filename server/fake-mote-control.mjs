@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { TITLE_PROMPT } from './chat-title.mjs';
 
 export const FAKE_MOTE = fileURLToPath(new URL('./fake-mote.mjs', import.meta.url));
 
@@ -27,8 +28,12 @@ export function fakeMote(dir, { control = false, reply, script, home } = {}) {
   let taken = 0;
   return {
     env, log,
-    /** Every prompt the stand-in was sent, oldest first. */
-    sent: () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)) : []),
+    /**
+     * Every prompt the stand-in was sent, oldest first. Naming a chat is a question to the agent too and may come at
+     * any moment, so those are left out unless asked for.
+     */
+    sent: ({ titles = false } = {}) => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)) : [])
+      .filter(turn => titles || !turn.text.startsWith(TITLE_PROMPT)),
     turns,
     /** The next reply that started and was not handed out yet. */
     async next(timeoutMs = 8000) {

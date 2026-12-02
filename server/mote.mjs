@@ -104,10 +104,8 @@ export function createMote({ command = 'mote', home, dataDir, cwd = os.homedir()
    * said with the first prompt and again only when it changes. `earlier` is said once, when a conversation that
    * began before mote kept it gets its first reply here.
    */
-  async function run({ lane = 'owner', session, text = '', images = [], notes = '', earlier = '', env = {}, resume,
+  async function run({ lane = 'owner', session, text = '', images = [], notes = '', earlier = '', env = {},
     onEvent = () => {}, onAccepted = () => {}, checkpoint = () => {}, controls = () => ({}), steered = () => {}, pollMs = 200, stopGraceMs = 10000 }) {
-    // A reply runs in a process of this worker. One that was running when the worker stopped went with it.
-    if (resume) throw agentError('The agent no longer has this reply', 'run_lost');
     const known = session ? found(session, lane) : null;
     let prompt = text;
     // Only a fingerprint of the notes is kept: enough to tell that they changed, and nothing to read.

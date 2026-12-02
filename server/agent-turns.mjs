@@ -7,10 +7,11 @@ import { sourceDeviceKind } from './source-device.mjs';
 import { usualWork, LONG_REPLY_MS, SAMPLE } from './turn-estimate.mjs';
 
 export const MAX_QUEUED = 5;
+// 'waiting_for_approval' is written by nothing now: a reply an older version left in it is cut short at the next start (recoverInterrupted).
 const activeStates = ['queued', 'running', 'waiting_for_approval', 'stopping'];
 const MAX_STEPS = 40;
 const active = status => activeStates.includes(status);
-const steerable = status => status === 'running' || status === 'waiting_for_approval';
+const steerable = status => status === 'running';
 // Copy spells out one to nine.
 const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
 const fault = (status, code, message) => Object.assign(new Error(message), { status, code });
@@ -134,7 +135,7 @@ export function createAgentTurns({ file, execute, clock = Date.now, concurrency 
   const row = id => db.prepare('SELECT * FROM private_turns WHERE id=?').get(id);
   const view = t => t && ({ id: t.id, chatId: t.chat_id, status: t.status,
     accepted: !!t.accepted, text: t.text, assistantText: t.assistant_text, messageId: t.message_id,
-    canStop: active(t.status) && (t.status === 'queued' || !!t.run_id),
+    canStop: active(t.status),
     // A message sent now can join this reply. False until the worker has asked its agent.
     canSteer: steerable(t.status) && !!t.can_steer,
     steerRequested: !!t.steer_requested, steeredInto: t.steered_into || null, activity: active(t.status) ? t.activity || null : null,
@@ -144,7 +145,6 @@ export function createAgentTurns({ file, execute, clock = Date.now, concurrency 
     // While it runs, and only when the history could say: how long replies like it usually work, and the time
     // this one has spent waiting for an OK (pausedAt while it waits now), which the app leaves out of the count.
     ...(active(t.status) && t.usual_ms ? { usualMs: t.usual_ms, pausedMs: t.waited_ms || 0, pausedAt: t.waiting_since ?? null } : {}),
-    approval: t.approval ? JSON.parse(t.approval) : null,
     createdAt: t.created_at, updatedAt: t.updated_at });
   // How long this person's finished replies worked, newest first: ones that ran past the first minute, less the
   // time they waited for an OK. Only their own replies are read, and only the times.
@@ -178,12 +178,7 @@ export function createAgentTurns({ file, execute, clock = Date.now, concurrency 
       }
       if (name === 'sent') db.prepare('UPDATE private_turns SET accepted=1,updated_at=? WHERE id=?').run(clock(), id);
       if (name === 'message') db.prepare('UPDATE private_turns SET assistant_text=?,message_id=?,updated_at=? WHERE id=?').run(payload.text || '', payload.id, clock(), id);
-      // The wait for an OK is timed apart from the work: it starts at the first ask and is added up when answered.
-      if (name === 'approval') db.prepare("UPDATE private_turns SET approval=?,approval_choice=NULL,status='waiting_for_approval',waiting_since=COALESCE(waiting_since,?),updated_at=? WHERE id=?")
-        .run(JSON.stringify(payload.approval), clock(), clock(), id);
-      if (name === 'approval_resolved') db.prepare("UPDATE private_turns SET approval=NULL,approval_choice=NULL,status='running',waited_ms=waited_ms+COALESCE(?-waiting_since,0),waiting_since=NULL,updated_at=? WHERE id=?").run(clock(), clock(), id);
       event(id, name, payload);
-      if (name === 'approval' || name === 'approval_resolved') event(id, 'turn', { turn: view(row(id)) });
     });
   }
   function finish(id, status, message, notification) {
@@ -251,7 +246,6 @@ export function createAgentTurns({ file, execute, clock = Date.now, concurrency 
         event(id, 'turn', { turn: view(row(id)) }); event(id, 'done', { status: 'cancelled' });
         return view(row(id));
       }
-      if (!t.run_id) throw fault(409, 'stop_unavailable', 'Update the Hermes bridge to stop this turn');
       db.prepare("UPDATE private_turns SET stop_requested=1,status='stopping',updated_at=? WHERE id=?").run(clock(), id);
       event(id, 'turn', { turn: view(row(id)) });
       return view(row(id));
@@ -266,10 +260,10 @@ export function createAgentTurns({ file, execute, clock = Date.now, concurrency 
       if (!t) throw fault(404, 'not_found', 'No such turn');
       if (t.status !== 'queued' || t.run_id) throw fault(409, 'steer_unavailable', 'That message is no longer waiting');
       if ((JSON.parse(t.payload).attachments || []).length || !t.text.trim()) throw fault(409, 'steer_files', 'Messages with files run next, after this reply');
-      const running = db.prepare("SELECT can_steer FROM private_turns WHERE chat_id=? AND status IN ('running','waiting_for_approval')").get(t.chat_id);
+      const running = db.prepare("SELECT can_steer FROM private_turns WHERE chat_id=? AND status='running'").get(t.chat_id);
       if (!running) throw fault(409, 'nothing_to_steer', 'The agent already finished. Your message will run next');
-      // Its worker never said the agent takes messages mid-task (a member's agent, an older bridge, or a reply
-      // that has only just started), so nothing would deliver this. The message keeps its place and runs next.
+      // Its worker never said the agent takes messages mid-task (a limited agent, or a reply that has only just
+      // started), so nothing would deliver this. The message keeps its place and runs next.
       if (!running.can_steer) throw fault(409, 'steer_unsupported', "This reply can't take a message partway. Yours will run next");
       db.prepare('UPDATE private_turns SET steer_requested=1,updated_at=? WHERE id=?').run(clock(), id);
       event(id, 'turn', { turn: view(row(id)) });
@@ -303,31 +297,19 @@ export function createAgentTurns({ file, execute, clock = Date.now, concurrency 
       return view(row(id));
     });
   }
-  function requestApproval(id, approvalId, choice) {
-    if (!['once', 'deny'].includes(choice)) throw fault(400, 'invalid_choice', 'Choose Allow once or Deny');
-    return tx(() => {
-      const t = row(id);
-      if (!t?.approval || t.status !== 'waiting_for_approval' || t.approval_choice || JSON.parse(t.approval).id !== approvalId) {
-        throw fault(409, 'approval_stale', 'That approval is no longer waiting for an answer');
-      }
-      db.prepare('UPDATE private_turns SET approval_choice=?,updated_at=? WHERE id=?').run(choice, clock(), id);
-      if (keepRecords) event(id, 'approval_decision', { approvalId, choice, at: clock() });
-      return view(row(id));
-    });
-  }
   const tasks = new Set();
   function processNext() {
     if (tasks.size >= concurrency) return Promise.resolve(false);
     const t = tx(() => {
       // Oldest waiting message in a chat that isn't already running a turn.
       const next = db.prepare(`SELECT * FROM private_turns q WHERE q.status='queued' AND NOT EXISTS (
-        SELECT 1 FROM private_turns r WHERE r.chat_id=q.chat_id AND r.status IN ('running','waiting_for_approval','stopping'))
+        SELECT 1 FROM private_turns r WHERE r.chat_id=q.chat_id AND r.status IN ('running','stopping'))
         ORDER BY q.seq LIMIT 1`).get();
       if (!next) return;
       // The estimate is made once, as the reply starts, so it holds still while the reply runs. One picked up
       // again after a restart keeps the start and the estimate it had.
       const usual = next.started_at ? next.usual_ms : usualFor(next);
-      db.prepare('UPDATE private_turns SET status=?,started_at=COALESCE(started_at,?),usual_ms=?,updated_at=? WHERE id=?').run(next.stop_requested ? 'stopping' : next.approval ? 'waiting_for_approval' : 'running', clock(), usual ?? null, clock(), next.id);
+      db.prepare('UPDATE private_turns SET status=?,started_at=COALESCE(started_at,?),usual_ms=?,updated_at=? WHERE id=?').run(next.stop_requested ? 'stopping' : 'running', clock(), usual ?? null, clock(), next.id);
       event(next.id, 'turn', { turn: view(row(next.id)) });
       return row(next.id);
     });
@@ -341,7 +323,7 @@ export function createAgentTurns({ file, execute, clock = Date.now, concurrency 
           db.prepare('UPDATE private_turns SET run_id=?,updated_at=? WHERE id=?').run(runId, clock(), t.id);
           event(t.id, 'turn', { turn: view(row(t.id)) });
         }),
-        controls: () => { const current = row(t.id); if (!current) return { stop: true, choice: null, approval: null }; return { stop: !!current.stop_requested, choice: current.approval_choice, approval: current.approval && JSON.parse(current.approval), steers: current.stop_requested ? [] : pendingSteers(t.id) }; },
+        controls: () => { const current = row(t.id); if (!current) return { stop: true }; return { stop: !!current.stop_requested, steers: current.stop_requested ? [] : pendingSteers(t.id) }; },
         steered: id => markSteered(id, t.id),
         // The worker has asked its agent: messages sent from now on can (or can't) join this reply.
         steerable: on => tx(() => {
@@ -355,18 +337,17 @@ export function createAgentTurns({ file, execute, clock = Date.now, concurrency 
       finish(t.id, result?.status || 'completed', undefined, result?.notification);
       return true;
     }).catch(error => {
-      finish(t.id, error?.code === 'run_lost' ? 'interrupted' : 'failed', error?.code === 'agent_error' ? "The agent didn't answer. Try again" : 'The agent connection ended before the answer finished');
+      finish(t.id, 'failed', error?.code === 'agent_error' ? "The agent didn't answer. Try again" : 'The agent connection ended before the answer finished');
       return false;
     }).finally(() => { tasks.delete(task); });
     tasks.add(task);
     return task;
   }
+  // A reply runs in a process of the worker, so one that was running when the worker stopped went with it. What it
+  // had written stays, marked as cut short.
   function recoverInterrupted() {
-    const interrupted = db.prepare("SELECT * FROM private_turns WHERE status IN ('running','waiting_for_approval','stopping')").all();
-    for (const t of interrupted) {
-      if (t.run_id) db.prepare("UPDATE private_turns SET status='queued',updated_at=? WHERE id=?").run(clock(), t.id);
-      else finish(t.id, 'interrupted', 'The worker restarted before this answer finished. Review the partial reply before trying again');
-    }
+    const interrupted = db.prepare("SELECT id FROM private_turns WHERE status IN ('running','waiting_for_approval','stopping')").all();
+    for (const t of interrupted) finish(t.id, 'interrupted', 'The worker restarted before this answer finished. Review the partial reply before trying again');
     return interrupted.length;
   }
   function drainOutbox(enqueue) {
@@ -382,7 +363,7 @@ export function createAgentTurns({ file, execute, clock = Date.now, concurrency 
   const sourceMap = rows => new Map(rows.map(t => [messageKey(t), t.source_device_kind]));
   // Who really posted each message (turn.user_id is the person who sent it, even in someone else's chat).
   const posterMap = rows => new Map(rows.map(t => [messageKey(t), t.user_id]));
-return { unreadByChat, markChatRead, unreadOthers, markViewed, markAllChatsRead, enqueue, replay, processNext, recoverInterrupted, requestStop, requestApproval, requestSteer, markSteered, requeueSteer, drainOutbox,
+return { unreadByChat, markChatRead, unreadOthers, markViewed, markAllChatsRead, enqueue, replay, processNext, recoverInterrupted, requestStop, requestSteer, markSteered, requeueSteer, drainOutbox,
     messageSources: chatId => sourceMap(db.prepare('SELECT id,chat_id,source_device_kind FROM private_turns WHERE chat_id=?').all(chatId)),
     messagePosters: chatId => posterMap(db.prepare('SELECT id,chat_id,user_id FROM private_turns WHERE chat_id=?').all(chatId)),
     turnMessagePosters: id => posterMap(db.prepare('SELECT id,chat_id,user_id FROM private_turns WHERE id=?').all(id)),
@@ -394,7 +375,7 @@ return { unreadByChat, markChatRead, unreadOthers, markViewed, markAllChatsRead,
      * agent's own. Nothing happens when no reply is running there.
      */
     noteForChat(chatId, text) {
-      const running = db.prepare("SELECT id FROM private_turns WHERE chat_id=? AND status IN ('running','waiting_for_approval')").get(String(chatId ?? ''));
+      const running = db.prepare("SELECT id FROM private_turns WHERE chat_id=? AND status='running'").get(String(chatId ?? ''));
       if (!running) return false;
       const line = String(text || '').slice(0, 80);
       emit(running.id, 'step', { label: line });
@@ -402,7 +383,7 @@ return { unreadByChat, markChatRead, unreadOthers, markViewed, markAllChatsRead,
       return true;
     },
     /** Whose agent is working right now (the outbound gate judges unattributed traffic for all of them). */
-    workingFor: () => db.prepare("SELECT DISTINCT user_id FROM private_turns WHERE status IN ('running','waiting_for_approval','stopping')").all().map(r => r.user_id),
+    workingFor: () => db.prepare("SELECT DISTINCT user_id FROM private_turns WHERE status IN ('running','stopping')").all().map(r => r.user_id),
     detail: id => detail(row(id)),
     owns: (id, chatId, userId) => { const t = row(id); return !!t && t.chat_id === chatId && t.user_id === userId; },
     latest: chatId => db.prepare('SELECT * FROM private_turns WHERE chat_id=? ORDER BY seq DESC LIMIT 20').all(chatId).map(view),
