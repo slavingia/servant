@@ -52,7 +52,7 @@ Evidence: [member-security.md](../../member-security.md); `server/mote.mjs`; `se
 For people who do need the agent to work on the server's computer, `"agentCapabilities": { "mode": "ask" }` puts an approval in front of every such action:
 
 - Four entitlements are built in: Filesystem read, Filesystem write, GitHub read, GitHub write.
-- A reply on the full agent starts only once the person may change files. Then, before each shell command, the agent's shell sends the command to the server, which reads what it needs. If the person holds it, the command goes ahead. If not, the person's manager is told, sees the action the agent was about to take, and answers **Allow once**, **Allow always** or **Decline**.
+- A checked person's reply on the full agent has a shell and none of the agent's own file tools, so every file it touches is a command. Before each shell command, the agent's shell sends the command to the server, which reads what it needs. If the person holds it, the command goes ahead. If not, the person's manager is told, sees the action the agent was about to take, and answers **Allow once**, **Allow always** or **Decline**.
 - A manager can only allow what they hold themselves, so every allowance traces back, person by person, to an owner.
 - It fails closed. If the shell can't reach the server, the command does not start.
 - A shell command is read one-sidedly: it counts as "read" only when every part of it is on a short list of commands known to only read. Anything else needs Filesystem write. A wrong guess asks for more approval than was needed, never less.

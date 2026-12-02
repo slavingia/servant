@@ -6,7 +6,7 @@ This page is for the person who runs a server. It covers setting mote up, what e
 
 ## Set it up
 
-1. Install mote where the server runs. It needs Python 3.10 or newer and installs nothing else:
+1. Install mote where the server runs, a version that knows `--json` and `--tools`. It needs Python 3.10 or newer and installs nothing else:
 
    ```sh
    uv tool install git+https://github.com/slavingia/mote     # or: pipx install git+https://github.com/slavingia/mote
@@ -60,7 +60,7 @@ Servant starts mote for each reply with that person's own things in its environm
 
 - **Their connections** ([connections.md](connections.md)): the credentials they saved, as the variables their tools read.
 - **Their token for the network gate**, when the gate is on, in the proxy variables.
-- **Where the shell asks before a command**, when the built-in entitlements are checked.
+- **Where the shell asks before a command**, when the built-in entitlements are checked. Such a reply is started with `mote --tools bash,mcp`: a shell and connectors, and none of mote's own file tools, so every file is a command.
 
 When the reply ends, the process ends. Nothing is handed over a socket, and no long-running agent holds two people's credentials at once.
 

@@ -30,7 +30,8 @@ if (args.includes('--session')) {
 const file = path.join(sessions, `${id}.jsonl`);
 let config = {};
 try { config = JSON.parse(fs.readFileSync(path.join(home, 'config.json'), 'utf8')); } catch { /* defaults */ }
-const tools = Array.isArray(config.tools) ? config.tools : ['bash', 'read', 'edit', 'mcp'];
+const only = args.includes('--tools') ? args[args.indexOf('--tools') + 1].split(',') : null;
+const tools = (Array.isArray(config.tools) ? config.tools : ['bash', 'read', 'edit', 'mcp']).filter(tool => !only || only.includes(tool));
 const script = process.env.FAKE_MOTE_SCRIPT ? (await import(pathToFileURL(process.env.FAKE_MOTE_SCRIPT).href)).default : null;
 const history = () => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)) : []);
 const keep = line => { fs.mkdirSync(sessions, { recursive: true }); fs.appendFileSync(file, `${JSON.stringify(line)}\n`); };

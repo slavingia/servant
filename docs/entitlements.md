@@ -60,7 +60,7 @@ The agent runs every command with bash, and bash reads Servant's guard first (`s
 
 Servant answers 200 for yes, and the command runs. Any other answer ends the shell before the command starts, with exit status 126, and Servant's words are the output the agent reads and passes on. It fails closed: when there is no `curl`, nobody answers, or the answer can't be understood, the command does not run.
 
-mote's own tools for reading and editing a file run inside mote, where no shell stands, so they are not asked about one by one. Instead, **a checked person's reply on the full agent starts only once they hold Filesystem write**. Servant asks at the start of the reply, the same way the guard asks. While the manager hasn't answered, or after a decline, Servant answers in the agent's place, says who was asked, and no model is called.
+mote's own tools for reading and editing a file run inside mote, where no shell stands. So **a checked person's reply on the full agent runs without them**: Servant starts it with `mote --tools bash,mcp`, a shell and connectors only. The agent then reads a file with `cat` and changes one with a command, and each of those is asked about like any other. A mote too old to know `--tools` does not start, so the file tools are never there by mistake. An owner's own agent keeps them unless owners are checked.
 
 Each question names the **principal** (whose turn it is, from the turn's own token), the **resource** (the chat's project and the paths and repositories the command names) and the **action** (the built-in entitlements it needs: Filesystem read or write, GitHub read or write). The first matching row decides:
 
@@ -84,20 +84,20 @@ With the check on, every command that was checked is written down before it is a
 
 The log is in `entitlements.db` (`actions`). It refuses updates and deletes, and nothing in Servant removes lines from it. Owners read it in the app (**Agent activity** at the bottom of Entitlements shows the latest) or with `GET /v1/entitlements/actions?limit=&before=&user=`, newest first.
 
-It holds command lines and file paths, which can be sensitive in themselves; it never holds file contents, command output, prompts or replies. What the agent does without a command (its own file tools, its connectors) is not logged, and neither is anything while the check is off.
+It holds command lines and file paths, which can be sensitive in themselves; it never holds file contents, command output, prompts or replies. What the agent does without a command (its connectors, and an unchecked owner's file tools) is not logged, and neither is anything while the check is off.
 
 ### How a command is read
 
 - A shell command is read one-sidedly. It counts as reading only when every part of it is on a short list of commands known to only read (`ls`, `cat`, `grep`, `git status`, `git log`, `gh pr view` and the like, with no output redirected to a file). Anything else needs Filesystem write, and anything that talks to GitHub and isn't a known read needs GitHub write. A wrong guess therefore asks for more than was needed, never less.
 - `git fetch`, `pull` and `clone` need GitHub read and Filesystem write. `git push` needs GitHub write.
-- The agent's own file tools and its connectors are not commands. The file tools are covered by the Filesystem write a reply needs before it starts (above); connectors are what the home's `mcp.json` names and are not asked about.
+- The agent's own file tools and its connectors are not commands. A checked person's agent has no file tools (above); connectors are what the home's `mcp.json` names and are not asked about.
 
 ### Limits of the built-in ones
 
 - This is a check on what the agent is about to do, made in the agent's own shell. It is not a wall around the files: a program the agent was allowed to run can do more than its command line shows. Filesystem write is the entitlement that says "this person's agent may run arbitrary commands", and should be allowed with that in mind.
 - Without a project, "read" and "write" are for all of GitHub the server's credentials reach and all files the server's user can reach. A project's grant narrows that to its folder and repository as far as the agent's calls show it (above).
 - **Deleting a branch, a tag or a repository asks every time.** `git push --delete` (or `-d`, `origin :branch`, `--mirror`, `--prune`), `git branch -d`/`-D`, `git tag -d`, `gh repo delete`, and a `DELETE` to GitHub's API for a repository, branch or tag need **Deleting branches and repositories** beside the write they are part of, even for someone who holds that write always. It has **Allow once** and **Decline** and no **Allow always**: nobody holds it, and it can't be asked for ahead of time. A **Decline** stops that one delete; the next is asked about again. A manager can allow it once when they hold GitHub write or Filesystem write themselves (for that project or every one); otherwise it falls to an owner. Deleting other things (files, an issue comment, a label) is still part of write. An owner's own agent is not held, as for the others, unless owners are checked.
-- **The full agent needs Filesystem write.** Someone who holds only Filesystem read cannot use the full agent while the checks are on: its file tools could change a file without a command, so the reply does not start. Reading alone is not a standing a person can work with here.
+- **A checked agent works through its shell.** It has no tool of its own for reading or editing a file, so each file is a command and is asked about. That costs the agent a few more tokens for an edit than its own tool would; it is what lets someone who holds only Filesystem read use the agent to read, and keeps a project's grant to that project's folder.
 - **The agent's home is a file like any other.** mote puts the values in its home's `.env` files over the environment of every command, and the guard is named in that environment. Someone allowed to change files could therefore change the home itself, and with it what stands before their next command. The check is for honest work that should be seen and decided; the sandbox and the network gate are the wall ([agent-egress.md](agent-egress.md)), as before.
 - Only the full agent is checked. The limited member and researcher agents have no file tools or shell to check ([member-security.md](member-security.md)).
 

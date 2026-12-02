@@ -114,11 +114,12 @@ test("person to agent session: each person's reply is its own process and sessio
     assert.equal(turn.env.SERVANT_DOOR, String(mod.egressForTest().port));
     assert.equal(fs.readFileSync(turn.env.BASH_ENV, "utf8"), GUARD_SHELL, "the guard stands before each command");
   }
-  // Pat may not change files, and the agent's own file tools ask nobody: Pat's reply is Servant's, and no agent starts.
-  const refused = await api("pat", "POST", `chats/${pats.id}/messages`, { text: "pat's turn" });
-  assert.equal(refused.status, 200);
-  assert.match(refused.text, /it needs Filesystem write for you\. Ana Ruiz has been asked to allow it/);
-  assert.equal(agent.sent().length, from + 2, "nothing was started for Pat");
+  // The agent's own file tools ask nobody, so a checked person's agent has none: every file it touches is a command.
+  // Ana owns the server and is not checked, so hers keeps them. Pat holds nothing, and Pat's agent still starts.
+  await api("pat", "POST", `chats/${pats.id}/messages`, { text: "pat's turn" });
+  const pat = agent.sent().at(-1);
+  assert.ok(pat.text.endsWith("pat's turn"));
+  assert.deepEqual([ana.tools, jo.tools, pat.tools], [["bash", "read", "edit", "mcp"], ["bash", "mcp"], ["bash", "mcp"]]);
   // A second message in the same chat continues that chat's session and no other.
   await api("jo", "POST", `chats/${jos.id}/messages`, { text: "jo again" });
   // By its words: naming the chat is a question to the agent too, and may come at any moment.

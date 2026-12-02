@@ -193,23 +193,15 @@ test("invite your manager: whoever accepts becomes the sender's manager, and rep
 test("a reply's process is told whose it is, and while it runs unnamed traffic counts as that person's", async () => {
   const chat = (await api("sam", "POST", "chats", {})).body.chat;
   const post = (text, requestId) => testFetch(directory, `${base}/v1/chats/${chat.id}/messages`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${people.sam.token}` }, body: JSON.stringify({ text, requestId }) });
-  // The agent's own file tools ask nobody, so Sam's reply starts only once Sam may change files. Until then Servant
-  // answers in the agent's place, Sam's manager is asked, and no agent is started.
   await pushed(0); pushes.length = 0;
-  const held = await (await post("Fetch the report", "request_egress_0")).text();
-  assert.match(held, /Waiting for Lee Chen to allow Filesystem write/, "the reply shows who it is waiting on");
-  assert.match(held, /it needs Filesystem write for you\. Lee Chen has been asked to allow it/);
-  assert.doesNotMatch(held, /Tell Sam|another way/, "said to Sam, not to an agent");
-  assert.equal((await api("sam", "GET", "entitlements")).body.entitlements.find(e => e.capability === "fs-write").mine.status, "requested");
-  assert.deepEqual(agent.sent(), [], "no agent was started");
-  assert.equal((await api("owner", "POST", `entitlements/native-fs-write/people/${people.sam.id}`, { decision: "grant" })).status, 200);
-  await pushed(1); pushes.length = 0;
   // The reply streams until the agent finishes, so the request is left open while the turn is examined.
-  const sending = post("Fetch the report", "request_egress_1");
+  const sending = post("Fetch the report", "request_egress_0");
   const running = await agent.next();
   const turns = agent.sent();
   assert.equal(turns.length, 1, "the agent received the turn");
   assert.ok(turns[0].text.endsWith("Fetch the report"));
+  // Sam's agent is checked, so it has a shell and connectors and none of the agent's own file tools: those ask nobody.
+  assert.deepEqual(turns[0].tools, ["bash", "mcp"]);
   assert.match(turns[0].env.SERVANT_TURN_TOKEN, /^[A-Za-z0-9._-]{20,600}$/);
   assert.equal(turns[0].env.SERVANT_TURN_TOKEN, mod.egressForTest().mint(people.sam.id, chat.id), "the token is Sam's, for this chat");
   assert.equal(turns[0].env.SERVANT_DOOR, String(mod.egressForTest().port), "and where the shell asks before a command");
@@ -246,12 +238,9 @@ test("a reply's process is told whose it is, and while it runs unnamed traffic c
   done();
   assert.match((await connectThrough("idle.example.org:443", "")).text, /no agent turn is running/);
   await pushed(1); pushes.length = 0;
-  // Sam's standing goes back to what it was, so the tests after this one start from nothing.
-  assert.equal((await api("owner", "POST", `entitlements/native-fs-write/people/${people.sam.id}`, { decision: "revoke" })).status, 200);
-  await pushed(1); pushes.length = 0;
 });
 
-// What Servant's worker asks the local listener before a reply on the full agent starts: POST /use, with the turn's token and what is needed.
+// What a tool that knows what it needs asks the local listener: POST /use, with the turn's token and what is needed.
 async function use(who, needs, detail) {
   const response = await fetch(`http://127.0.0.1:${mod.egressForTest().port}/use`, { method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ token: who === null ? "made.up.token" : mod.egressForTest().mint(people[who].id, "chat_use"), needs, detail }) });
@@ -361,19 +350,27 @@ test("built-in entitlements: the first use asks the manager, who allows once or 
   assert.equal(patOnly.length, 3);
   assert.ok(patOnly.every(a => a.name === "Pat Tester"));
 
-  // Pat was declined Filesystem write, and the agent's own file tools can't ask: Pat's reply is Servant's own words,
-  // and no agent is started. With the checks off, nothing is asked.
+  // Pat was declined Filesystem write, and Pat's agent still starts: it has a shell and connectors and none of the
+  // agent's own file tools, which ask nobody. Every file it touches is a command, asked about like the ones above.
+  // With the checks off nothing is asked, and it has every tool.
   const chat = (await api("pat", "POST", "chats", {})).body.chat;
-  const before = agent.sent().length;
-  const sent = await testFetch(directory, `${base}/v1/chats/${chat.id}/messages`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${people.pat.token}` }, body: JSON.stringify({ text: "Push it", requestId: "request_unchecked" }) });
-  assert.match(await sent.text(), /Filesystem write isn't allowed for you, so it didn't start/);
-  const told = (await api("pat", "GET", `chats/${chat.id}/messages`)).body.messages;
-  assert.deepEqual(told.map(m => m.role), ["user", "assistant"]);
-  assert.match(told[1].text, /Filesystem write isn't allowed for you, so it didn't start\. You can ask for it under Entitlements/);
-  assert.equal(agent.sent().length, before, "the turn never reached the agent");
+  const reply = async (text, requestId) => {
+    const sending = testFetch(directory, `${base}/v1/chats/${chat.id}/messages`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${people.pat.token}` }, body: JSON.stringify({ text, requestId }) });
+    const running = await agent.next();
+    agent.finish(running, "Done.");
+    await (await sending).text();
+    return running;
+  };
+  const checked = await reply("Push it", "request_checked");
+  assert.deepEqual(checked.tools, ["bash", "mcp"]);
+  assert.ok(checked.env.SERVANT_DOOR && checked.env.BASH_ENV, "and its shell asks before each command");
   config.agentCapabilities.mode = "off";
   assert.equal((await use("pat", ["github-write", "fs-write"], "Run: git push")).verdict, "allow");
+  const unchecked = await reply("And again", "request_unchecked");
+  assert.deepEqual(unchecked.tools, ["bash", "read", "edit", "mcp"]);
+  assert.equal(unchecked.env.SERVANT_DOOR, undefined);
   config.agentCapabilities.mode = "ask";
+  await pushed(2); pushes.length = 0;
 });
 
 test("deleting a branch or a repository asks every time, even for someone who holds GitHub write", async () => {

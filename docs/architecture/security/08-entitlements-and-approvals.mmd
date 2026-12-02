@@ -1,8 +1,7 @@
 flowchart TB
   P["Person sends to Agent<br/>(tier 1-3 or 5, full agent)"] --> T["Turn carries a signed token:<br/>this person, this chat"]
-  T --> START{"May this person<br/>change files?"}
-  START -- "not yet" --> HELD["Reply does not start;<br/>Servant says who was asked"]
-  START -- "yes, or the person is an owner" --> H{"Agent is about to<br/>run a shell command"}
+  T --> START["A checked reply gets a shell and connectors,<br/>none of the agent's own file tools:<br/>every file it touches is a command"]
+  START --> H{"Agent is about to<br/>run a shell command"}
   H --> ASK["The shell sends the command to the server first;<br/>the server reads what it needs<br/>(the command stops if it can't ask)"]
   ASK --> HOLD{"Does the person hold<br/>the built-in entitlement?"}
   HOLD -- "yes, or the person is an owner" --> LOG
@@ -18,4 +17,4 @@ flowchart TB
   SB -. "server keys and databases<br/>closed to the agent" .-> X["Operation not permitted"]
   classDef risk fill:#fde8e8,stroke:#D11242,color:#000;
   classDef safe fill:#e6f4ea,stroke:#1e7e34,color:#000;
-  class STOP,REF,X,HELD safe; class GO,OUT risk;
+  class STOP,REF,X safe; class GO,OUT risk;

@@ -1,7 +1,7 @@
 // Servant against the real mote, with no model: a stand-in for the model's API answers what each test scripts.
 // The other tests use fake-mote.mjs; this is the one that proves mote itself still does what Servant relies on:
-// the lines of `mote --json`, a home with no tools, and a shell that reads BASH_ENV before each command, which is
-// the only place Servant stands between the model and a command (agent-guard.mjs).
+// the lines of `mote --json`, a home with no tools, `--tools` for one reply, and a shell that reads BASH_ENV before
+// each command, which is the only place Servant stands between the model and a command (agent-guard.mjs).
 //
 //   SERVANT_REAL_MOTE=mote node --test server/mote-contract.test.mjs
 //
@@ -98,6 +98,16 @@ test('the limited agent is a model that can only answer: no tools are offered to
   assert.equal(result.answer, 'Only words.');
   assert.equal(f.requests[0].tools, undefined);
   assert.doesNotMatch(JSON.stringify(f.requests[0]), /bash|never-passed-on/);
+});
+
+test("a checked person's agent has a shell and none of the agent's own file tools, which ask nobody", { skip, timeout: 60000 }, async t => {
+  const f = await fixture(t);
+  f.script.push([say('With the shell only.')], [say('With everything.')]);
+  await f.mote.run({ session: 'pat', text: 'Read the notes', tools: 'bash,mcp', env: f.checked });
+  assert.deepEqual(f.requests[0].tools.map(tool => tool.name).filter(name => name !== 'mcp'), ['bash']);
+  // It is for that reply only: the home still gives the next person every tool.
+  await f.mote.run({ session: 'ana', text: 'Read the notes' });
+  assert.deepEqual(f.requests[1].tools.map(tool => tool.name).filter(name => name !== 'mcp').sort(), ['bash', 'edit', 'read']);
 });
 
 test('a command the person may not run never starts, and the agent reads what Servant said', { skip, timeout: 60000 }, async t => {

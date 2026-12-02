@@ -1352,25 +1352,11 @@ function turnEnv(cfg, userId, scope) {
   return Object.keys(env).length ? { ...env, BASH_ENV: guardFile(path.join(DATA_DIR, "agent")) } : env;
 }
 /**
- * A checked person's reply on the full agent starts only when they may change files: mote's read and edit tools work
- * inside the agent, and only its shell commands pass the guard. Asked the same way the guard asks, so the answer may
- * wait for their manager. "" lets the reply start; anything else is what the person is told instead.
+ * A checked person's reply on the full agent gets a shell and connectors, and none of mote's own file tools: those
+ * work inside the agent, where the guard is not. Without them every file the agent reads or changes is a command, and
+ * every command is asked about. A mote too old to know `--tools` does not start.
  */
-async function fileToolsRefusal(cfg, user, scope) {
-  if (!capabilitiesOn(cfg) || ownerUnchecked(cfg, user)) return "";
-  try {
-    const response = await fetch(`http://127.0.0.1:${doorPort(cfg)}/use`, { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ token: egressStore().tokenFor(user.id, scope), needs: ["fs-write"], detail: "Work with files: the agent reads and changes files while it works on this" }), signal: AbortSignal.timeout(16 * 60 * 1000) });
-    const answer = await response.json();
-    if (answer?.verdict === "allow") return "";
-    // What comes back was written for an agent to read. This is said to the person, in the agent's place.
-    return answer?.verdict === "wait"
-      ? `The agent works with files, so it needs Filesystem write for you. ${typeof answer.asked === "string" && answer.asked ? answer.asked : "Your manager"} has been asked to allow it. Send your message again once it is allowed; Entitlements shows where it stands.`
-      : "The agent works with files, and Filesystem write isn't allowed for you, so it didn't start. You can ask for it under Entitlements.";
-  } catch {
-    return "Servant couldn't check your entitlements, so the agent didn't start. Try again in a moment.";
-  }
-}
+const checkedTools = (cfg, user) => (capabilitiesOn(cfg) && !ownerUnchecked(cfg, user) ? "bash,mcp" : undefined);
 // What was said in a chat before mote kept it (a chat begun on an earlier agent): the last of it, in plain lines.
 function earlierTalk(chatId, personName, cfg, limit = 12000) {
   const lines = chatMediaStore().history(chatId).filter(m => m.text).map(m => `${m.role === "assistant" ? cfg.agentName || "Agent" : personName || "Person"}: ${m.text}`);
@@ -3447,14 +3433,7 @@ async function executePrivateTurn(turn, hooks, cfg) {
     else if (name === "assistant.completed") saveAssistant(payload.content || "");
   };
   let result;
-  // mote's own file tools run inside the agent, where nothing of Servant's stands, so a checked person's reply starts
-  // only once they may change files. Until then Servant answers in the agent's place, and no model is called.
-  const refusal = full ? await fileToolsRefusal(cfg, user, turn.chat_id) : "";
-  if (refusal) {
-    onAccepted();
-    saveAssistant(refusal);
-    result = { status: "completed" };
-  } else {
+  {
     // The app reads this off the turn: a message sent now joins this reply, or waits for it to finish.
     hooks.steerable?.(full);
     // The steer is now part of this conversation: show it as a sent message. The text comes from the run loop,
@@ -3466,7 +3445,7 @@ async function executePrivateTurn(turn, hooks, cfg) {
     try {
       result = await mote(cfg).run({ lane, session: turn.session_id, text: input.text, images: input.images, notes: instructions, 
         earlier: mote(cfg).has(turn.session_id, lane) ? "" : earlierTalk(turn.chat_id, user.name, cfg),
-        env: full ? turnEnv(cfg, turn.user_id, turn.chat_id) : {}, onAccepted, onEvent, checkpoint: hooks.checkpoint, controls: hooks.controls, steered });
+        env: full ? turnEnv(cfg, turn.user_id, turn.chat_id) : {}, tools: full ? checkedTools(cfg, user) : undefined, onAccepted, onEvent, checkpoint: hooks.checkpoint, controls: hooks.controls, steered });
     } catch (error) {
       // A reply that broke off keeps every word that arrived, the ones still held for cleaning included.
       const held = deltas.flush();
@@ -3566,14 +3545,13 @@ function createServices(fixedCfg, { externalWorker = false, autoDrain = true } =
       // connections reach its commands, and their saved values are hidden in what it writes. A channel has no form
       // for a missing connection, so the agent is only told what it has.
       const fullTurn = up === "owner";
-      if (fullTurn) { const refusal = await fileToolsRefusal(cfg, asker, sessionId); if (refusal) return refusal; }
       // A thread the agent has no session for (a new one, or one begun on another agent) gets the whole thread.
       if (!fresh && restartText && !mote(cfg).has(sessionId, up)) text = restartText;
       const hide = replyCleaner([userId]);
       const pieces = createTextStream(piece => stripConnectMarkers(hide(piece)), hide);
       const input = agentInput(text, attachments, { full: fullTurn });
       const result = await whileWorkingFor(cfg, userId, () => mote(cfg).run({ lane: up, session: sessionId, text: input.text, images: input.images,
-        notes: fullTurn ? connectionNotes(userId, sessionId, { ask: false }) : "", env: fullTurn ? turnEnv(cfg, userId, sessionId) : {},
+        notes: fullTurn ? connectionNotes(userId, sessionId, { ask: false }) : "", env: fullTurn ? turnEnv(cfg, userId, sessionId) : {}, tools: fullTurn ? checkedTools(cfg, asker) : undefined,
         onEvent: (name, p) => {
           if (name !== "assistant.delta") return;
           const piece = pieces.push(p.delta || "");
@@ -3674,8 +3652,7 @@ async function askWikiAgent(messages, user, cfg) {
   const sessionId = `servant_wiki_${user.id}_${crypto.randomBytes(9).toString("base64url")}`;
   let usage = null;
   try {
-    if (up === "owner") { const refusal = await fileToolsRefusal(cfg, user, sessionId); if (refusal) throw requestError(403, "entitlement_needed", refusal); }
-    const result = await whileWorkingFor(cfg, user.id, () => mote(cfg).run({ lane: up, text: request, notes: instructions, env: up === "owner" ? turnEnv(cfg, user.id, sessionId) : {} }));
+    const result = await whileWorkingFor(cfg, user.id, () => mote(cfg).run({ lane: up, text: request, notes: instructions, env: up === "owner" ? turnEnv(cfg, user.id, sessionId) : {}, tools: up === "owner" ? checkedTools(cfg, user) : undefined }));
     if (result.status !== "completed") throw new Error("the agent did not finish");
     const content = result.answer;
     usage = result.usage;
