@@ -905,13 +905,15 @@ let messagingForLog = null;
 // applied as the person whose chat it is, with that person's own access to projects, channels and recordings.
 const logAgent = createLogAgent({
   todos: () => todosStore,
-  projectsFor: user => visibleProjects(user).map(project => ({ id: project.id, name: project.name, releases: project.releases.map(r => ({ id: r.id, name: r.name, date: r.date || "" })) })),
+  projectsFor: user => logProjects(user),
   channel: (userId, channelId) => normalizeFeatures(loadConfig().features).channels === false ? null : messagingForLog?.channelFor(userId, channelId) ?? null,
   recording: (user, recordingId) => { try { return recordings?.detail(recordingId, user) ?? null; } catch { return null; } },
 });
-function visibleProjects(user) {
+/** The projects this person can see, with their releases: what the log names an entry's project and release from. */
+function logProjects(user) {
   const data = projects().read(), users = activeUsers(readState());
-  return data.projects.filter(project => accessOf(project, user, users, data.people).visible);
+  return data.projects.filter(project => accessOf(project, user, users, data.people).visible)
+    .map(project => ({ id: project.id, name: project.name, releases: project.releases.map(r => ({ id: r.id, name: r.name, date: r.date || "" })) }));
 }
 /** A person's own agent chat, with nobody else writing in it: the only place the agent changes the log for them. */
 const logChat = (chat, userId) => !!chat && !chat.deletedAt && chat.userId === userId && !chat.members?.length && chat.role !== "researcher";
@@ -3736,6 +3738,7 @@ function createServices(fixedCfg, { externalWorker = false, autoDrain = true } =
     },
     channel: (userId, channelId) => serviceMessaging.channelFor(userId, channelId),
     transcript: (userId, channelId) => serviceMessaging.channelTranscript(userId, channelId),
+    projectsFor: logProjects,
     canReadChat: (user, chatId) => canReadChat(readState().chats[chatId], user),
     announce: (channelId, userId, text) => serviceMessaging.postActivity(channelId, userId, text),
     startWork: options => workChatStarter({ ...options, shared: false }),

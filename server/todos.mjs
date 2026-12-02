@@ -9,6 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { jiraCsv, JIRA_DATE_FORMAT } from "./jira-export.mjs";
+import { logFiles } from "./log-files.mjs";
 import { ensureRecordsSchema, preserve } from "./records-preserve.mjs";
 
 export const STATUSES = ["open", "done"];
@@ -98,7 +99,7 @@ export function planBrief({ channelId, name, lines }) {
  * @param {(user:any, chatId:string) => boolean} o.canReadChat
  * @param {(o:{userId:string, deviceId?:string, title:string, where:string, transcript:string, projectId?:string, beforeEnqueue:(chat:{id:string}) => void}) => Promise<{id:string}>} o.startWork
  */
-export function createTodos({ file, db: suppliedDb, legacyFile, users, project, channel, announce, startWork, transcript = () => null, canReadChat = () => false, recordsPreservation = () => false, features = () => ({}), now = Date.now, log = console }) {
+export function createTodos({ file, db: suppliedDb, legacyFile, users, project, channel, announce, startWork, transcript = () => null, projectsFor = () => [], canReadChat = () => false, recordsPreservation = () => false, features = () => ({}), now = Date.now, log = console }) {
   if (!suppliedDb) fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   const db = suppliedDb || new DatabaseSync(file);
   db.exec("PRAGMA busy_timeout=5000");
@@ -876,6 +877,22 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
       issues: issues.map(issue => ({ id: issue.id, number: issue.number, key: issue.key, jiraKey: issue.jiraKey, canEdit: issue.canEdit })) };
   }
 
+  // ----- the log as files -----
+  /**
+   * Everything this person can see in the log (optionally one project's) as the files that mirror it in a
+   * repository (log-files.mjs): entries with their comments and history, days of work, and releases.
+   */
+  function files(user, { project: pid } = {}) {
+    if (pid && !project(user, pid, null)) throw fault(404, "not_found", "No such project");
+    const entries = list(user, { project: pid, status: "all" }).map(todo => ({
+      ...todo, parentNumber: todo.parentId ? st.get.get(todo.parentId)?.number ?? null : null,
+      comments: st.comments.all(todo.id).map(commentView), history: st.events.all(todo.id).map(eventView),
+    }));
+    const projects = projectsFor(user).filter(p => !pid || p.id === pid);
+    return { files: logFiles({ entries, projects }), count: entries.length,
+      entries: entries.map(entry => ({ id: entry.id, number: entry.number, key: entry.key, jiraKey: entry.jiraKey, canEdit: entry.canEdit })) };
+  }
+
   // ----- HTTP -----
   async function handle(req, res, { user, device, method, parts, url, send, fail, readBody }) {
     // The log is the same entries under its new name: /v1/log and /v1/todos answer alike.
@@ -891,6 +908,7 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
       return fail(res, 405, "method_not_allowed", "Not allowed"), true;
     }
     if (id === "export" && method === "GET") { res.setHeader("Cache-Control", "no-store"); return send(res, 200, jiraExport(user, { project: url.searchParams.get("project") || undefined })), true; }
+    if (id === "files" && method === "GET") { res.setHeader("Cache-Control", "no-store"); return send(res, 200, files(user, { project: url.searchParams.get("project") || undefined })), true; }
     if (id === "plan" && method === "POST") return send(res, 200, await plan(user, device, (await readBody(req)) || {})), true;
     if (id === "reorder" && method === "POST") return send(res, 200, { todos: reorder(user, ((await readBody(req)) || {}).ids) }), true;
     if (id === "bulk" && method === "POST") { const b = (await readBody(req)) || {}; return send(res, 200, { todos: bulk(user, b.ids, b.patch) }), true; }
@@ -908,5 +926,5 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
   }
 
   const close = () => { if (!suppliedDb) db.close(); };
-  return { handle, create, list, update, bulk, reorder, remove, comments, comment, jiraExport, sendToAgent, agentDone, history, logWork, find, once, plan, fromRecording, forSource, removeSource, workLog, close, db };
+  return { handle, create, list, update, bulk, reorder, remove, comments, comment, jiraExport, sendToAgent, agentDone, history, logWork, find, once, plan, files, fromRecording, forSource, removeSource, workLog, close, db };
 }
