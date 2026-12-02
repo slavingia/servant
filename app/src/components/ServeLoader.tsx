@@ -1,12 +1,12 @@
 import { useEffect, useId, useMemo, useState } from "react";
 import { AccessibilityInfo, Animated, Easing, Platform, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
-import Svg, { ClipPath, Circle, Defs, Ellipse, Path, RadialGradient, Stop } from "react-native-svg";
+import Svg, { Circle, Defs, Ellipse, RadialGradient, Stop } from "react-native-svg";
 import { BOX, LOADER_DELAY_MS, LOADER_FADE_MS, SERVE_LOOP_MS, serveKeyframes } from "../lib/serve-loop";
 import { useTheme } from "../lib/theme";
 import { BALL_SHADOW } from "../lib/theme-colors";
 
-// What the app shows while something loads: the icon's ball, in the primary color with a white S so it shows on
-// any page (the icon's own ball is white), bouncing a few times, served away into the
+// What the app shows while something loads: the icon's ball as a silhouette, with no S: the primary color on a
+// light page, white on a dark one, bouncing a few times, served away into the
 // distance until it is tiny, rallied back and caught on the bounce, over and over. Its shadow stays on the
 // ground and grows paler and smaller as the ball rises or goes away. Nothing is drawn behind it.
 //
@@ -18,9 +18,6 @@ import { BALL_SHADOW } from "../lib/theme-colors";
 
 const hidden = Platform.OS === "web" ? { "aria-hidden": true } as const : { accessible: false, accessibilityElementsHidden: true, importantForAccessibility: "no-hide-descendants" } as const;
 
-// The icon's S, in a 100-unit ball: the same path as the seam in assets/icon.svg. Two arcs of one radius that
-// meet at the ball's middle, as in a yin-yang, turned 45 degrees; each end runs off the ball's edge.
-const SEAM = "M88.18 11.82 A27 27 0 0 0 50 50 A27 27 0 0 1 11.82 88.18";
 const SIZES = { small: 24, large: 40 };
 /** Room under the resting ball for its shadow, in diameters. */
 const FLOOR = 0.16;
@@ -51,7 +48,7 @@ function useReduceMotion() {
 export function ServeLoader({ size = "small", accessibilityLabel = "Loading", style, testID, immediate = false, still = false }: Props) {
   const d = typeof size === "number" ? size : SIZES[size];
   const id = useId().replace(/[^a-zA-Z0-9]/g, "");
-  const { colors } = useTheme();
+  const { colors, scheme } = useTheme();
   const reduced = useReduceMotion() || still;
   const [t] = useState(() => new Animated.Value(0));
   const keys = useMemo(() => serveKeyframes(), []);
@@ -123,11 +120,7 @@ export function ServeLoader({ size = "small", accessibilityLabel = "Loading", st
         <Animated.View style={[styles.layer, ballBox, ballMotion]}>
           <Animated.View style={[styles.fill, spinMotion]}>
             <Svg width="100%" height="100%" viewBox="0 0 100 100">
-              <Defs>
-                <ClipPath id={`c${id}`}><Circle cx={50} cy={50} r={50} /></ClipPath>
-              </Defs>
-              <Circle cx={50} cy={50} r={50} fill={colors.primary} />
-              <Path d={SEAM} stroke={colors.onPrimary} strokeWidth={8} strokeLinecap="round" fill="none" clipPath={`url(#c${id})`} />
+              <Circle cx={50} cy={50} r={50} fill={scheme === "dark" ? colors.white : colors.primary} />
             </Svg>
           </Animated.View>
         </Animated.View>
