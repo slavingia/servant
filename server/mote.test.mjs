@@ -1,0 +1,121 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createMote, inlineMedia, moteUsage } from './mote.mjs';
+
+const FAKE = fileURLToPath(new URL('./fake-mote.mjs', import.meta.url));
+function fixture(t, script) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'servant-mote-'));
+  const home = path.join(dir, 'home');
+  fs.mkdirSync(home, { recursive: true });
+  fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ provider: 'vertex', model: 'example-model', learn_after: 8, to: 'https://example.gov/hook' }));
+  const env = {};
+  if (script) { fs.writeFileSync(path.join(dir, 'script.mjs'), script); env.FAKE_MOTE_SCRIPT = path.join(dir, 'script.mjs'); }
+  const mote = createMote({ command: FAKE, home, dataDir: path.join(dir, 'agent'), cwd: dir, env, log: { error() {} } });
+  t.after(() => { mote.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  return { mote, dir, home };
+}
+
+test('a reply streams its words and steps, ends at idle, and reports what it used', async t => {
+  const { mote } = fixture(t, `export default () => ({ pieces: ['All ', 'done'], steps: [{ kind: 'execute', title: 'npm test' }], thought: 'Check the tests', usage: { in: 6, out: 69, read: 1642, write: 1712 } })`);
+  const events = [], order = [];
+  const result = await mote.run({ session: 'chat-1', text: 'run the tests', onEvent: (name, payload) => events.push([name, payload]), onAccepted: () => order.push('accepted'), checkpoint: id => order.push(id.startsWith('mote:') ? 'checkpoint' : id) });
+  assert.equal(result.status, 'completed');
+  assert.equal(result.answer, 'All done');
+  assert.deepEqual(order, ['checkpoint', 'accepted']);
+  assert.deepEqual(result.usage, { input_tokens: 3360, output_tokens: 69, total_tokens: 3429, cache_read_tokens: 1642, cache_write_tokens: 1712 });
+  assert.deepEqual(events.map(([name]) => name), ['reasoning.available', 'tool.started', 'tool.completed', 'assistant.delta', 'assistant.delta', 'assistant.completed']);
+  assert.deepEqual(events[1][1], { tool_name: 'execute', preview: 'npm test' });
+  assert.equal(events.at(-1)[1].content, 'All done');
+});
+
+test('a conversation continues in its own mote session, and a deleted one starts again', async t => {
+  const { mote, home } = fixture(t, `export default ({ history, text }) => 'seen ' + history.filter(m => m.role === 'user').length + ': ' + text`);
+  assert.equal((await mote.run({ session: 'chat-1', text: 'one' })).answer, 'seen 0: one');
+  assert.equal((await mote.run({ session: 'chat-1', text: 'two' })).answer, 'seen 1: two');
+  assert.equal((await mote.run({ session: 'chat-2', text: 'other' })).answer, 'seen 0: other');
+  assert.equal(mote.has('chat-1'), true);
+  assert.equal(fs.readdirSync(path.join(home, 'sessions')).length, 2);
+  mote.forget('chat-1');
+  assert.equal(mote.has('chat-1'), false);
+  assert.equal(fs.readdirSync(path.join(home, 'sessions')).length, 1);
+  assert.equal((await mote.run({ session: 'chat-1', text: 'again' })).answer, 'seen 0: again');
+});
+
+test("Servant's notes are said once and again only when they change; earlier talk is said to a new session only", async t => {
+  const { mote } = fixture(t, `export default ({ text }) => text`);
+  const first = (await mote.run({ session: 's', text: 'hello', notes: 'This chat is with Pat Tester.', earlier: 'Pat: an old question' })).answer;
+  assert.match(first, /began before you kept it[\s\S]*Pat: an old question[\s\S]*From Servant[\s\S]*Pat Tester[\s\S]*hello$/);
+  assert.equal((await mote.run({ session: 's', text: 'again', notes: 'This chat is with Pat Tester.', earlier: 'Pat: an old question' })).answer, 'again');
+  assert.match((await mote.run({ session: 's', text: 'third', notes: 'Pat connected GitHub.' })).answer, /Pat connected GitHub\.\)\n\nthird$/);
+});
+
+test('the member agent has no tools and no memory, whatever the full home says', async t => {
+  const { mote, dir, home } = fixture(t, `export default ({ tools, home }) => JSON.stringify({ tools, home })`);
+  const said = JSON.parse((await mote.ask({ system: 'Summarise.', user: 'text' })).content);
+  assert.deepEqual(said.tools, []);
+  assert.notEqual(fs.realpathSync(said.home), fs.realpathSync(home));
+  const config = JSON.parse(fs.readFileSync(path.join(dir, 'agent', 'member', 'config.json'), 'utf8'));
+  assert.deepEqual(config, { provider: 'vertex', model: 'example-model', tools: [], learn_after: 0, body_in_prompt: 0 });
+  // Someone edits a tool into the restricted home: it is written back before the next start.
+  fs.writeFileSync(path.join(dir, 'agent', 'member', 'config.json'), JSON.stringify({ ...config, tools: ['bash'] }));
+  assert.deepEqual(JSON.parse((await mote.ask({ user: 'x' })).content).tools, []);
+  assert.deepEqual(JSON.parse((await mote.run({ lane: 'researcher', text: 'x' })).answer).tools, ['mcp']);
+  assert.deepEqual(JSON.parse((await mote.run({ lane: 'owner', text: 'x' })).answer).tools, ['bash', 'read', 'edit', 'mcp']);
+});
+
+test("a person's own variables reach the full agent's process only, and none of Servant's own do", async t => {
+  process.env.SERVANT_ADMIN_KEY = 'server-only';
+  t.after(() => { delete process.env.SERVANT_ADMIN_KEY; });
+  const { mote } = fixture(t, `export default ({ env }) => [env.GH_TOKEN || 'none', env.SERVANT_ADMIN_KEY || 'none'].join(' ')`);
+  assert.equal((await mote.run({ text: 'x', env: { GH_TOKEN: 'person-token' } })).answer, 'person-token none');
+  assert.equal((await mote.run({ lane: 'member', text: 'x', env: { GH_TOKEN: 'person-token' } })).answer, 'none none');
+});
+
+test('Stop ends the reply, and a message sent meanwhile joins it or keeps its place', async t => {
+  const { mote } = fixture(t, `export default ({ text }) => text === 'hang' ? { hang: true } : { steps: [{ kind: 'execute', title: 'sleep', ms: 150 }], text: 'ok' }`);
+  let stop = false;
+  setTimeout(() => { stop = true; }, 100);
+  const stopped = await mote.run({ session: 'a', text: 'hang', controls: () => ({ stop }), pollMs: 10 });
+  assert.equal(stopped.status, 'cancelled');
+  const joined = [];
+  const result = await mote.run({ session: 'b', text: 'work', controls: () => ({ steers: [{ id: 'turn_2', text: ' and this ' }] }), steered: (id, text) => joined.push([id, text]), pollMs: 10 });
+  assert.equal(result.status, 'completed');
+  assert.deepEqual(joined, [['turn_2', 'and this']]);
+  assert.deepEqual(result.unreadSteers, []);
+});
+
+test('a failed turn, a missing command and a reply left by a restart are errors the worker understands', async t => {
+  const { mote, dir, home } = fixture(t, `export default () => ({ fail: 'API error 529: overloaded' })`);
+  await assert.rejects(mote.run({ text: 'x' }), { code: 'agent_error', message: /529/ });
+  await assert.rejects(mote.run({ text: 'x', resume: 'mote:123' }), { code: 'run_lost' });
+  const missing = createMote({ command: path.join(dir, 'no-such-mote'), home, dataDir: path.join(dir, 'agent2') });
+  t.after(() => missing.close());
+  assert.equal(missing.ready(), false);
+  await assert.rejects(missing.run({ text: 'x' }), { code: 'agent_error' });
+});
+
+test('a picture named by its path is sent inline; code, missing files and private folders are left alone', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'servant-media-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const shot = path.join(dir, 'shot.png');
+  fs.writeFileSync(shot, Buffer.from('89504e470d0a1a0a', 'hex'));
+  fs.mkdirSync(path.join(dir, '.ssh'));
+  fs.writeFileSync(path.join(dir, '.ssh', 'key.png'), 'x');
+  const inline = '![shot.png](data:image/png;base64,iVBORw0KGgo=)';
+  assert.equal(inlineMedia(`Saved to ${shot}`), `Saved to ${inline}`);
+  assert.equal(inlineMedia(`![the shot](${shot})`), inline);
+  assert.equal(inlineMedia(`MEDIA: ${shot}`), inline);
+  assert.equal(inlineMedia(`\`${shot}\``), `\`${shot}\``);
+  assert.equal(inlineMedia(`${dir}/missing.png`), `${dir}/missing.png`);
+  assert.equal(inlineMedia(`${dir}/.ssh/key.png`), `${dir}/.ssh/key.png`);
+  assert.equal(inlineMedia('https://example.gov/a/shot.png'), 'https://example.gov/a/shot.png');
+});
+
+test('usage keeps the cache split and is nothing when nothing was counted', () => {
+  assert.equal(moteUsage({}), null);
+  assert.deepEqual(moteUsage({ in: 1, out: 2 }), { input_tokens: 1, output_tokens: 2, total_tokens: 3, cache_read_tokens: 0, cache_write_tokens: 0 });
+});
