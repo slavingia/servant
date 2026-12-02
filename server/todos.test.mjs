@@ -83,23 +83,23 @@ test('drag order: reorder re-deals positions among just those to-dos', () => {
   assert.deepEqual(todos.list(pat).map(t => t.text), ['one', 'two', 'three']);
   todos.reorder(pat, [c.id, a.id, b.id]);
   assert.deepEqual(todos.list(pat).map(t => t.text), ['three', 'one', 'two']);
-  assert.throws(() => todos.reorder(pat, [a.id, a.id]), /each to-do once/);
+  assert.throws(() => todos.reorder(pat, [a.id, a.id]), /each entry once/);
   assert.throws(() => todos.reorder(jo, [a.id]), /gone/);
 });
 
 test('new, edited and completed to-dos are posted to their channel; reopening too; typos are not spammy', () => {
   const { todos, posts, tick } = setup();
   const t = todos.create(pat, { text: 'Draft the post', projectId: 'example-app', releaseId: 'r1', channelId: 'c1', assigneeName: 'Jo' });
-  assert.deepEqual(posts.map(p => p.text), ['Pat Tester added a to-do: Draft the post · Example app · Nov 17 for Jo Park']);
+  assert.deepEqual(posts.map(p => p.text), ['Pat Tester added a log entry: Draft the post · Example app · Nov 17 for Jo Park']);
   todos.update(pat, t.id, { text: 'Draft the launch post' });
   assert.equal(posts.length, 1, 'an edit right after is held back');
   tick(EDIT_POST_GAP_MS + 1);
   todos.update(pat, t.id, { text: 'Draft the launch post today' });
-  assert.match(posts.at(-1).text, /^Pat Tester edited a to-do: Draft the launch post today/);
+  assert.match(posts.at(-1).text, /^Pat Tester edited a log entry: Draft the launch post today/);
   todos.update(jo, t.id, { status: 'done' });
-  assert.match(posts.at(-1).text, /^Jo Park completed a to-do: /);
+  assert.match(posts.at(-1).text, /^Jo Park completed a log entry: /);
   todos.update(pat, t.id, { status: 'open' });
-  assert.match(posts.at(-1).text, /^Pat Tester reopened a to-do: /);
+  assert.match(posts.at(-1).text, /^Pat Tester reopened a log entry: /);
   // Nothing posts for a to-do with no channel, and the channel must be one you are in.
   const quiet = todos.create(pat, { text: 'no channel' });
   todos.update(pat, quiet.id, { status: 'done' });
@@ -115,7 +115,7 @@ test('linking a channel after the fact posts it as new, once; bulk tagging posts
   assert.equal(out.length, 3);
   assert.ok(out.every(t => t.channelName === 'example-team' && t.projectName === 'Example app' && t.releaseName === 'Nov 17'));
   assert.equal(posts.length, 1, 'one line, not three');
-  assert.match(posts[0].text, /^Pat Tester added 3 to-dos from Launch sync: one; two; three/);
+  assert.match(posts[0].text, /^Pat Tester added 3 log entries from Launch sync: one; two; three/);
   todos.bulk(pat, [a.id], { channelId: 'c1' });
   assert.equal(posts.length, 1, 'already linked: not announced again');
   assert.throws(() => todos.bulk(pat, [a.id], { nonsense: 1 }), /Nothing to change/);
@@ -223,7 +223,7 @@ test('when the agent says it finished, the to-do is marked off and the channel i
   const done = todos.list(pat, { status: 'done' })[0];
   assert.deepEqual([done.status, done.doneBy, done.withAgent], ['done', 'agent', false]);
   assert.equal(posts.length, 1);
-  assert.match(posts[0].text, /^The agent completed a to-do for Pat Tester: Fix the footer/);
+  assert.match(posts[0].text, /^The agent completed a log entry for Pat Tester: Fix the footer/);
   assert.equal(todos.agentDone('cht_1'), 0, 'only once');
   await assert.rejects(todos.sendToAgent(pat, null, t.id), /already done/);
 });
@@ -232,7 +232,7 @@ test('the done tag is read from a reply and removed from what people see', () =>
   assert.deepEqual(readDoneTag('All fixed and pushed.\n<servant-todo-done/>'), { done: true, text: 'All fixed and pushed.' });
   assert.deepEqual(readDoneTag('Still working on it.'), { done: false, text: 'Still working on it.' });
   assert.equal(readDoneTag('ok <servant-todo-done />').done, false);
-  assert.match(agentBrief({ todo: { text: 'x' } }), /^x\n\nThis is a to-do\. Start on it/);
+  assert.match(agentBrief({ todo: { text: 'x' } }), /^x\n\nThis is an entry in the log\. Start on it/);
 });
 
 test('next steps from a recording become to-dos once, with the owner matched; deleting the recording deletes them', () => {
@@ -289,7 +289,7 @@ test('the HTTP routes enforce the same rules', async () => {
   const id = made.json.todo.id;
   assert.equal((await call(jo, 'GET', [], undefined, '?project=example-app')).json.todos.length, 1);
   assert.equal((await call(ana, 'GET', [], undefined, '?project=example-app')).json.todos.length, 0);
-  assert.equal((await call(jo, 'PATCH', [id], { text: 'no' })).json.message, "You can't change this to-do");
+  assert.equal((await call(jo, 'PATCH', [id], { text: 'no' })).json.message, "You can't change this log entry");
   assert.equal((await call(pat, 'PATCH', [id], { status: 'done' })).json.todo.status, 'done');
   assert.equal((await call(pat, 'GET', [], undefined, '?status=done')).json.todos.length, 1);
   assert.equal((await call(pat, 'DELETE', [id])).json.ok, true);

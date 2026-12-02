@@ -94,7 +94,7 @@ test('the agent reaches nothing the person could not: other people\'s entries, p
   // Jo reads the project but cannot write to it: the agent cannot either, though Jo may comment and log time.
   const jos = agent.apply(jo, [{ op: 'update', key: shared.key, text: 'Changed' }, { op: 'block', key: shared.key, reason: 'x' }, { op: 'remove', key: shared.key }, { op: 'comment', key: shared.key, text: 'Looks right' }, { op: 'work', key: shared.key, minutes: 20 }]);
   assert.deepEqual(jos.map(r => r.ok), [false, false, false, true, true]);
-  assert.match(jos[0].line, /You can't change this to-do/);
+  assert.match(jos[0].line, /You can't change this log entry/);
   assert.match(jos[2].line, /was made by Pat Tester; only they can remove it/);
   assert.equal(todos.find(pat, shared.key).text, 'Team entry');
   assert.match(agent.apply(pat, [{ op: 'dismiss', key: shared.key }])[0].line, /is not a proposal/);

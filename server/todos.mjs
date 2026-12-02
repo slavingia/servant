@@ -66,7 +66,7 @@ export function agentBrief({ todo, projectName, releaseName, source }) {
   return [
     `${todo.text}${todo.assigneeName ? ` (for ${todo.assigneeName})` : ""}`,
     "",
-    `This is a to-do${where ? ` in ${where}` : ""}${source ? `, from ${source}` : ""}. Start on it, or tell me what you need.`,
+    `This is an entry in the log${where ? ` in ${where}` : ""}${source ? `, from ${source}` : ""}. Start on it, or tell me what you need.`,
     "",
     "When the work is fully finished, end your final message with <servant-todo-done/> on its own line. " +
       "If it isn't finished, or you need something from the person, leave that out.",
@@ -251,7 +251,7 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
         actor_id: actorId || null, text: todo.text, created_at: todo.created_at, detail: { ...todo, ...(event === "todo_changed" || event === "todo_completed" ? {} : {
           comments: db.prepare("SELECT * FROM todo_comments WHERE todo_id = ? ORDER BY created_at, rowid").all(todo.id),
           history: db.prepare("SELECT * FROM todo_events WHERE todo_id = ? ORDER BY at, rowid").all(todo.id) }) } }, [], now());
-    } catch { throw fault(503, "records_preservation_failed", "This to-do could not be changed because its record could not be saved. Try again."); }
+    } catch { throw fault(503, "records_preservation_failed", "This log entry could not be changed because its record could not be saved. Try again."); }
   }
   const q = s => db.prepare(s);
   const st = {
@@ -414,7 +414,7 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
   }
   function cleanType(value) {
     if (value === undefined || value === null || value === "") return "task";
-    if (!TYPES.includes(value)) throw fault(400, "bad_request", "A to-do is a task, a bug, a story or an epic");
+    if (!TYPES.includes(value)) throw fault(400, "bad_request", "A log entry is a task, a bug, a story or an epic");
     return value;
   }
   function cleanPriority(value) {
@@ -448,8 +448,8 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
 
   const mine = (id, user, needEdit = false) => {
     const todo = typeof id === "string" && st.get.get(id);
-    if (!todo || !canSee(todo, user)) throw fault(404, "not_found", "That to-do is gone");
-    if (needEdit && !canEdit(todo, user)) throw fault(403, "forbidden", "You can't change this to-do");
+    if (!todo || !canSee(todo, user)) throw fault(404, "not_found", "That log entry is gone");
+    if (needEdit && !canEdit(todo, user)) throw fault(403, "forbidden", "You can't change this log entry");
     return todo;
   };
 
@@ -512,7 +512,7 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
     const actor = actorId === "agent" ? person(todo.created_by) : person(actorId);
     if (!actor) return;
     const by = actorId === "agent" ? "The agent" : actor.name;
-    const sentence = verb === "completed" && actorId === "agent" ? `The agent completed a to-do for ${actor.name}` : `${by} ${verb} a to-do`;
+    const sentence = verb === "completed" && actorId === "agent" ? `The agent completed a log entry for ${actor.name}` : `${by} ${verb} a log entry`;
     try {
       announce(todo.channel_id, actorId === "agent" ? todo.created_by : actorId, line(sentence, todo, actor));
       st.posted.run(t, todo.id);
@@ -565,7 +565,7 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
     const events = [];
     if ("text" in body) {
       const text = plain(body.text, MAX_TEXT);
-      if (!text) throw fault(400, "bad_request", "A to-do needs some words");
+      if (!text) throw fault(400, "bad_request", "A log entry needs some words");
       if (text !== todo.text) { next.text = text; changed.push("text"); }
     }
     if ("assigneeId" in body || "assigneeName" in body) {
@@ -598,7 +598,7 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
       if (value !== before) { next[column] = value; changed.push(field); }
     }
     if ((next.type || "task") === "epic" && (todo.type || "task") !== "epic" && !("parentId" in body) && todo.parent_id) { next.parent_id = null; changed.push("parent"); }
-    if ((todo.type || "task") === "epic" && (next.type || "task") !== "epic" && st.children.get(todo.id).n) throw fault(409, "todo", "Move its to-dos to another epic first");
+    if ((todo.type || "task") === "epic" && (next.type || "task") !== "epic" && st.children.get(todo.id).n) throw fault(409, "todo", "Move its entries to another epic first");
     if ("parentId" in body) {
       const parentId = cleanParent(user, body.parentId, todo.id, next.type || "task");
       if (parentId !== (todo.parent_id || null)) { next.parent_id = parentId; changed.push("parent"); }
@@ -622,7 +622,7 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
     // Moving a card on the board: to do and in progress are both open; done is done.
     let stageChange = false;
     if ("stage" in body) {
-      if (!STAGES.includes(body.stage)) throw fault(400, "bad_request", "A to-do is to do, in progress or done");
+      if (!STAGES.includes(body.stage)) throw fault(400, "bad_request", "A log entry is to do, in progress or done");
       if ("status" in body) throw fault(400, "bad_request", "Change the stage or the status, not both");
       body = { ...body, status: body.stage === "done" ? "done" : "open", stage: body.stage };
       const started = body.stage === "doing" ? todo.started_at || now() : body.stage === "todo" ? null : todo.started_at ?? null;
@@ -630,7 +630,7 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
     }
     let statusChange = null;
     if ("status" in body) {
-      if (!STATUSES.includes(body.status)) throw fault(400, "bad_request", "A to-do is open or done");
+      if (!STATUSES.includes(body.status)) throw fault(400, "bad_request", "A log entry is open or done");
       if (body.status !== todo.status) {
         next.status = body.status; statusChange = body.status;
         next.done_at = body.status === "done" ? now() : null;
@@ -669,7 +669,7 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
   /** Change several at once (apply a project, release or channel to a whole recording's list). One channel line, not many. */
   function bulk(...args) { return transaction(() => bulkInTransaction(...args)); }
   function bulkInTransaction(user, ids, patch = {}) {
-    if (!Array.isArray(ids) || !ids.length || ids.length > 100) throw fault(400, "bad_request", "Choose some to-dos");
+    if (!Array.isArray(ids) || !ids.length || ids.length > 100) throw fault(400, "bad_request", "Choose some entries");
     const rows = ids.map(id => mine(id, user, true));
     const allowed = ["projectId", "releaseId", "channelId", "assigneeId", "assigneeName", "status"];
     const clean = Object.fromEntries(Object.entries(patch).filter(([k]) => allowed.includes(k)));
@@ -699,8 +699,8 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
       const items = newlyLinked.map(id => st.get.get(id));
       const title = first.source_title && first.created_by === user.id ? ` from ${first.source_title}` : "";
       const text = items.length === 1
-        ? line(`${person(user.id).name} added a to-do`, first, user)
-        : `${person(user.id).name} added ${items.length} to-dos${title}: ${items.map(t => t.text).join("; ")}`.slice(0, 480);
+        ? line(`${person(user.id).name} added a log entry`, first, user)
+        : `${person(user.id).name} added ${items.length} log entries${title}: ${items.map(t => t.text).join("; ")}`.slice(0, 480);
       afterCommit.push(() => { announce(first.channel_id, user.id, text); for (const t of items) st.posted.run(now(), t.id); });
     }
     return out.map(t => view(st.get.get(t.id), user));
@@ -708,7 +708,7 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
 
   /** Put these in this order. Positions are re-dealt among themselves, so other lists keep their place. */
   function reorder(user, ids) {
-    if (!Array.isArray(ids) || !ids.length || ids.length > MAX_LIST || new Set(ids).size !== ids.length) throw fault(400, "bad_request", "Send each to-do once");
+    if (!Array.isArray(ids) || !ids.length || ids.length > MAX_LIST || new Set(ids).size !== ids.length) throw fault(400, "bad_request", "Send each entry once");
     const rows = ids.map(id => mine(id, user, true));
     const slots = rows.map(r => r.position).sort((a, b) => a - b);
     transaction(() => { ids.forEach((id, i) => st.setPos.run(slots[i], id)); });
@@ -757,7 +757,7 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
   /** Hand it to the agent: one work chat, started once however many times this is tapped. */
   async function sendToAgent(user, device, id) {
     const todo = mine(id, user, true);
-    if (todo.status === "done") throw fault(409, "todo", "That to-do is already done");
+    if (todo.status === "done") throw fault(409, "todo", "That log entry is already done");
     const already = t => { const todo = view(t, user); return { todo, chatId: todo.chatId, started: false }; };
     if (todo.chat_id && todo.chat_id !== STARTING) return already(todo);
     // Claim first, so two taps can't start the same work twice. The loser waits for the winner and returns its chat.
@@ -769,7 +769,7 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
     let linkedChatId = null;
     const beforeEnqueue = chat => transaction(() => {
       const current = mine(todo.id, user, true);
-      if (current.status !== "open" || current.chat_id !== STARTING) throw fault(409, "todo_changed", "This to-do changed before the agent could start. Open it and try again.");
+      if (current.status !== "open" || current.chat_id !== STARTING) throw fault(409, "todo_changed", "This log entry changed before the agent could start. Open it and try again.");
       if (!chat?.id || typeof chat.id !== "string" || chat.id === STARTING) throw new Error("The agent did not identify its work chat");
       // Work handed to the agent has begun: the card moves to In progress.
       db.prepare("UPDATE todos SET chat_id = ?, updated_at = ?, started_at = coalesce(started_at, ?), proposed_at = NULL WHERE id = ?").run(chat.id, now(), now(), todo.id);
@@ -781,7 +781,7 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
       const p = todo.project_id ? project(user, todo.project_id, todo.release_id) : null;
       const brief = agentBrief({ todo: { text: todo.text, assigneeName: todo.assignee_name }, projectName: p?.projectName, releaseName: p?.releaseName,
         source: todo.source_kind === "recording" && todo.created_by === user.id ? `the voice memo "${todo.source_title || "Voice memo"}"` : "" });
-      const chat = await startWork({ userId: user.id, deviceId: device?.id, title: todo.text, where: "a to-do", transcript: brief, projectId: todo.project_id || undefined, beforeEnqueue });
+      const chat = await startWork({ userId: user.id, deviceId: device?.id, title: todo.text, where: "the log", transcript: brief, projectId: todo.project_id || undefined, beforeEnqueue });
       if (!linkedChatId || chat?.id !== linkedChatId) throw new Error("The agent did not link its work chat before starting");
     })();
     starting.set(todo.id, run);

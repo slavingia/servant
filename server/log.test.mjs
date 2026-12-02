@@ -23,7 +23,7 @@ test('follow-ups from a voice memo are proposals, with the memo as their source,
   assert.equal(accepted.proposed, false);
   assert.deepEqual(todos.history(pat, step.id).map(e => [e.kind, e.via]), [['proposed', 'person'], ['accepted', 'agent']]);
   assert.equal(todos.jiraExport(pat).count, 1);
-  assert.match(posts.at(-1).text, /added a to-do: Send the agenda/, 'the channel hears about it once it is work');
+  assert.match(posts.at(-1).text, /added a log entry: Send the agenda/, 'the channel hears about it once it is work');
   const [other] = todos.fromRecording(pat, 'rec_2', 'Standup', [{ text: 'Book the room' }]);
   assert.equal(todos.update(pat, other.id, { stage: 'doing' }).stage, 'doing', 'putting a proposal in a column accepts it');
   assert.deepEqual(kinds(todos, pat, other.id), ['proposed', 'accepted', 'started']);
@@ -149,7 +149,7 @@ test('a channel\'s messages are read for planning only by someone in it, without
     const room = m.createChannel(pat, { name: 'launch', private: true, memberIds: ['jo'] });
     m.post(room, 'jo', 'Can someone confirm\nthe venue by Friday?');
     m.post(room, 'pat', 'I will send the agenda');
-    m.postActivity(room.id, 'pat', 'Pat Tester added a to-do: Send the agenda');
+    m.postActivity(room.id, 'pat', 'Pat Tester added a log entry: Send the agenda');
     assert.deepEqual(m.channelTranscript('pat', room.id), { name: 'launch', lines: ['Jo Park: Can someone confirm the venue by Friday?', 'Pat Tester: I will send the agenda'] });
     assert.deepEqual(m.channelTranscript('jo', room.id, 1).lines, ['Pat Tester: I will send the agenda'], 'the latest ones when there are many');
     assert.equal(m.channelTranscript('ana', room.id), null, 'not for someone outside a private channel');
