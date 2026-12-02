@@ -14,6 +14,12 @@ import { ensureRecordsSchema, preserve } from "./records-preserve.mjs";
 export const STATUSES = ["open", "done"];
 // The columns of the board. To do and in progress are both open; "doing" is an open to-do that has been started.
 export const STAGES = ["todo", "doing", "done"];
+// The log keeps what happened to an entry, in order: who made it, when work began, when it was blocked, time spent on
+// it and when it was finished. Each line says whose change it was and whether it was made by chatting with the agent.
+export const EVENT_KINDS = ["created", "proposed", "accepted", "started", "stopped", "blocked", "unblocked", "done", "reopened", "edited", "work"];
+export const MAX_REASON = 300;
+/** The most time one line of work can claim: a full day. */
+export const MAX_WORK_MINUTES = 24 * 60;
 // What a tracker needs beyond the words: a kind of work, how much it matters, and a longer write-up.
 // An epic is a to-do that other to-dos belong to.
 export const TYPES = ["task", "bug", "story", "epic"];
@@ -141,6 +147,19 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
     if (!db.prepare("PRAGMA table_info(todo_completions)").all().some(c => c.name === "due_date")) db.exec("ALTER TABLE todo_completions ADD COLUMN due_date TEXT");
     db.exec(`CREATE TRIGGER IF NOT EXISTS todo_completions_no_rewrite_board BEFORE UPDATE OF started_at, due_date ON todo_completions
       BEGIN SELECT RAISE(ABORT, 'To-do completion history cannot be rewritten'); END;`);
+    // The log: an entry can be a proposal (the agent planned it from a meeting or a channel, and nobody has accepted
+    // it yet), it can be blocked with a reason, and it remembers whether it was made by chatting with the agent.
+    for (const [name, kind] of [["proposed_at", "INTEGER"], ["blocked_at", "INTEGER"], ["blocked_reason", "TEXT"], ["created_via", "TEXT"]]) {
+      if (!columns().includes(name)) db.exec(`ALTER TABLE todos ADD COLUMN ${name} ${kind}`);
+    }
+    // What happened to each entry, in order. A line is never rewritten; it goes only when its entry is deleted.
+    db.exec(`CREATE TABLE IF NOT EXISTS todo_events (
+        id TEXT PRIMARY KEY, todo_id TEXT NOT NULL, at INTEGER NOT NULL, kind TEXT NOT NULL,
+        actor_id TEXT, via TEXT NOT NULL, credit TEXT, minutes INTEGER, note TEXT);
+      CREATE INDEX IF NOT EXISTS todo_events_todo ON todo_events(todo_id, at);
+      CREATE INDEX IF NOT EXISTS todo_events_at ON todo_events(at);
+      CREATE TRIGGER IF NOT EXISTS todo_events_no_rewrite BEFORE UPDATE ON todo_events
+        BEGIN SELECT RAISE(ABORT, 'Log history cannot be rewritten'); END;`);
     // Adopt the earlier standalone store once, without changing or deleting it.
     // The receipt lives in the same transaction as the copy, so a retry cannot
     // resurrect a task somebody deleted after the successful migration.
@@ -176,6 +195,22 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
       let next = db.prepare("SELECT COALESCE(MAX(number), 0) AS n FROM todos").get().n;
       for (const row of db.prepare("SELECT id FROM todos WHERE number IS NULL ORDER BY created_at, rowid").all()) db.prepare("UPDATE todos SET number = ? WHERE id = ?").run(++next, row.id);
     }
+    // Entries from before the log get the history that is known about them: when each was written, when work on it
+    // began, and every time it was finished or reopened. Once.
+    if (!db.prepare("SELECT 1 FROM todo_migrations WHERE name = 'events_v1'").get()) {
+      const add = db.prepare("INSERT INTO todo_events (id, todo_id, at, kind, actor_id, via, credit) VALUES (?,?,?,?,?,?,?)");
+      const eventId = () => `ev_${crypto.randomBytes(9).toString("base64url")}`;
+      for (const todo of db.prepare("SELECT * FROM todos ORDER BY created_at, rowid").all()) {
+        add.run(eventId(), todo.id, todo.created_at, "created", todo.created_by, "person", null);
+        if (todo.started_at) add.run(eventId(), todo.id, todo.started_at, "started", todo.created_by, "person", null);
+      }
+      for (const done of db.prepare("SELECT c.* FROM todo_completions c JOIN todos t ON t.id = c.todo_id ORDER BY c.completed_at, c.rowid").all()) {
+        const credit = done.actor_kind === "agent" ? "agent" : done.actor_kind === "person" ? "person" : null;
+        add.run(eventId(), done.todo_id, done.completed_at, "done", done.actor_id || done.created_by, credit === "agent" ? "agent" : "person", credit);
+        if (done.reopened_at) add.run(eventId(), done.todo_id, done.reopened_at, "reopened", done.created_by, "person", null);
+      }
+      db.prepare("INSERT INTO todo_migrations VALUES ('events_v1', ?)").run(now());
+    }
     db.exec("COMMIT");
   } catch (e) { db.exec("ROLLBACK"); if (!suppliedDb) db.close(); throw e; }
 
@@ -198,7 +233,9 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
     try {
       ensureRecordsSchema(db);
       preserve(db, { event, conversation_id: todo.id, conversation_kind: "todo", author_id: todo.created_by,
-        actor_id: actorId || null, text: todo.text, created_at: todo.created_at, detail: { ...todo, ...(event === "todo_changed" || event === "todo_completed" ? {} : { comments: db.prepare("SELECT * FROM todo_comments WHERE todo_id = ? ORDER BY created_at, rowid").all(todo.id) }) } }, [], now());
+        actor_id: actorId || null, text: todo.text, created_at: todo.created_at, detail: { ...todo, ...(event === "todo_changed" || event === "todo_completed" ? {} : {
+          comments: db.prepare("SELECT * FROM todo_comments WHERE todo_id = ? ORDER BY created_at, rowid").all(todo.id),
+          history: db.prepare("SELECT * FROM todo_events WHERE todo_id = ? ORDER BY at, rowid").all(todo.id) }) } }, [], now());
     } catch { throw fault(503, "records_preservation_failed", "This to-do could not be changed because its record could not be saved. Try again."); }
   }
   const q = s => db.prepare(s);
@@ -211,6 +248,9 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
     comments: q("SELECT * FROM todo_comments WHERE todo_id = ? ORDER BY created_at, rowid"),
     addComment: q("INSERT INTO todo_comments (id, todo_id, author_id, text, created_at) VALUES (?,?,?,?,?)"),
     delComments: q("DELETE FROM todo_comments WHERE todo_id = ?"),
+    addEvent: q("INSERT INTO todo_events (id, todo_id, at, kind, actor_id, via, credit, minutes, note) VALUES (?,?,?,?,?,?,?,?,?)"),
+    events: q("SELECT * FROM todo_events WHERE todo_id = ? ORDER BY at, rowid"),
+    delEvents: q("DELETE FROM todo_events WHERE todo_id = ?"),
     children: q("SELECT COUNT(*) AS n FROM todos WHERE parent_id = ?"),
     childRows: q("SELECT * FROM todos WHERE parent_id = ?"),
     maxPos: q("SELECT COALESCE(MAX(position), 0) AS p FROM todos"),
@@ -240,8 +280,24 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
     if (user.role === "owner" || todo.created_by === user.id || todo.assignee_id === user.id) return true;
     return !!todo.project_id && !!project(user, todo.project_id);
   }
-  /** The board's column for a to-do: done, in progress (open and begun), or to do. */
-  const stageOf = todo => todo.status === "done" ? "done" : todo.started_at ? "doing" : "todo";
+  /** The board's column for a to-do: done, in progress (open and begun), or to do. A proposal is none of them yet. */
+  const stageOf = todo => todo.status === "done" ? "done" : todo.proposed_at ? "proposed" : todo.started_at ? "doing" : "todo";
+  const viaOf = value => value === "agent" ? "agent" : "person";
+  /** Write one line of an entry's history. `via` says whether the change was made by chatting with the agent. */
+  function note(todoId, kind, actorId, via, { credit = null, minutes = null, text = null, at = now() } = {}) {
+    const id = `ev_${crypto.randomBytes(9).toString("base64url")}`;
+    st.addEvent.run(id, todoId, at, kind, actorId || null, viaOf(via), credit, minutes, text);
+    return id;
+  }
+  const eventView = row => ({ id: row.id, at: row.at, kind: row.kind, via: viaOf(row.via), credit: row.credit || null, minutes: row.minutes ?? null, note: row.note || "",
+    by: row.actor_id ? { id: row.actor_id, name: person(row.actor_id)?.name || "Someone" } : null });
+  /** What happened to an entry, oldest first, for anyone who can see it. */
+  function history(user, id) { return st.events.all(mine(id, user).id).map(eventView); }
+  /** Why an open entry is stuck, in a few words. */
+  function cleanBlocked(value) {
+    if (value === undefined || value === null || value === false || value === "") return null;
+    return plain(value === true ? "Blocked" : value, MAX_REASON) || "Blocked";
+  }
   /** A due date as YYYY-MM-DD for a real day, or none. */
   function cleanDue(value) {
     if (value === undefined || value === null || value === "") return null;
@@ -307,7 +363,7 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
       projectId: p ? todo.project_id : null, projectName: p?.projectName || null,
       releaseId: p ? todo.release_id || null : null, releaseName: p?.releaseName || null,
       channelId: c ? todo.channel_id : null, channelName: c?.name || null,
-      source: todo.source_kind && todo.created_by === user.id ? { kind: todo.source_kind, id: todo.source_id, title: todo.source_title || "" } : null,
+      source: sourceOf(todo, user),
       chatId: todo.chat_id && todo.chat_id !== STARTING && canReadChat(user, todo.chat_id) ? todo.chat_id : null, withAgent: !!todo.chat_id && todo.status !== "done",
       createdBy: todo.created_by, createdByName: person(todo.created_by)?.name || "Someone",
       createdAt: todo.created_at, updatedAt: todo.updated_at, doneAt: todo.done_at || null,
@@ -315,6 +371,10 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
       canEdit: canEdit(todo, user),
       // The board's column, and when it is due: its own date, or its release's when it has none of its own.
       stage: stageOf(todo),
+      // The log: a proposal waits to be accepted; an open entry can be blocked; and how the entry came to be.
+      proposed: !!todo.proposed_at && todo.status !== "done",
+      blocked: todo.blocked_at && todo.status !== "done" ? { reason: todo.blocked_reason || "Blocked", at: todo.blocked_at } : null,
+      startedAt: todo.started_at ?? null, via: viaOf(todo.created_via),
       dueDate: todo.due_date || null,
       due: todo.due_date || (p?.releaseDate || null),
       dueFrom: todo.due_date ? "own" : p?.releaseDate ? "release" : null,
@@ -325,6 +385,12 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
       ...epicOf(todo, user),
       commentCount: st.commentCount.get(todo.id).n,
     };
+  }
+  /** Where an entry came from: a voice memo for the person who recorded it, a channel for the people in it. */
+  function sourceOf(todo, user) {
+    if (!todo.source_kind) return null;
+    const shown = todo.source_kind === "channel" ? features().channels !== false && !!channel(user.id, todo.source_id) : todo.created_by === user.id;
+    return shown ? { kind: todo.source_kind, id: todo.source_id, title: todo.source_title || "" } : null;
   }
   /** The epic a to-do belongs to, named only for someone who can see that epic. */
   function epicOf(todo, user) {
@@ -431,7 +497,7 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
 
   // ----- create / list / change -----
   function create(...args) { return transaction(() => createInTransaction(...args)); }
-  function createInTransaction(user, body = {}, { source } = {}) {
+  function createInTransaction(user, body = {}, { source, via = "person", proposed = false } = {}) {
     const text = plain(body.text, MAX_TEXT);
     if (!text) throw fault(400, "bad_request", "Write what needs doing");
     const { pid, rid } = cleanTags(user, body.projectId, body.releaseId);
@@ -440,6 +506,7 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
     const dueDate = cleanDue(body.dueDate);
     const type = cleanType(body.type), priority = cleanPriority(body.priority), estimate = cleanEstimate(body.estimate);
     const description = cleanDescription(body.description), parentId = cleanParent(user, body.parentId, null, type);
+    const blocked = proposed ? null : cleanBlocked(body.blocked);
     const t = now();
     const id = newId();
     st.insert.run(id, text, st.maxPos.get().p + 1, user.id, who.id, who.name, pid, rid, channelId,
@@ -447,8 +514,12 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
     if (dueDate) db.prepare("UPDATE todos SET due_date = ? WHERE id = ?").run(dueDate, id);
     db.prepare("UPDATE todos SET number = (SELECT COALESCE(MAX(number), 0) + 1 FROM todos), type = ?, priority = ?, estimate = ?, description = ?, parent_id = ? WHERE id = ?")
       .run(type, priority, estimate, description, parentId, id);
+    db.prepare("UPDATE todos SET proposed_at = ?, blocked_at = ?, blocked_reason = ?, created_via = ? WHERE id = ?").run(proposed ? t : null, blocked ? t : null, blocked, viaOf(via), id);
+    note(id, proposed ? "proposed" : "created", user.id, via, { at: t });
+    if (blocked) note(id, "blocked", user.id, via, { text: blocked, at: t });
     const todo = st.get.get(id);
-    tell(todo, user.id, "added");
+    // A proposal is not work yet: the channel hears about it when it is accepted.
+    if (!proposed) tell(todo, user.id, "added");
     return view(st.get.get(id), user);
   }
 
@@ -463,10 +534,11 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
   }
 
   function update(...args) { return transaction(() => updateInTransaction(...args)); }
-  function updateInTransaction(user, id, body = {}) {
+  function updateInTransaction(user, id, body = {}, { via = "person", credit = "person" } = {}) {
     const todo = mine(id, user, true);
     const next = { ...todo };
     const changed = [];
+    const events = [];
     if ("text" in body) {
       const text = plain(body.text, MAX_TEXT);
       if (!text) throw fault(400, "bad_request", "A to-do needs some words");
@@ -511,6 +583,18 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
       const dueDate = cleanDue(body.dueDate);
       if (dueDate !== (todo.due_date || null)) { next.due_date = dueDate; changed.push("due"); }
     }
+    // Blocked says why an open entry is stuck. Saying it again with other words replaces the reason.
+    let blockedChange = false;
+    if ("blocked" in body) {
+      const reason = cleanBlocked(body.blocked);
+      if (reason !== (todo.blocked_at ? todo.blocked_reason || "Blocked" : null)) {
+        next.blocked_at = reason ? todo.blocked_at || now() : null; next.blocked_reason = reason; blockedChange = true;
+        events.push([reason ? "blocked" : "unblocked", { text: reason }]);
+      }
+    }
+    // A proposal becomes an entry when someone accepts it, or puts it in a column.
+    let accepted = false;
+    if (todo.proposed_at && (body.accept === true || "stage" in body || body.status === "done")) { next.proposed_at = null; accepted = true; events.push(["accepted", {}]); }
     // Moving a card on the board: to do and in progress are both open; done is done.
     let stageChange = false;
     if ("stage" in body) {
@@ -518,7 +602,7 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
       if ("status" in body) throw fault(400, "bad_request", "Change the stage or the status, not both");
       body = { ...body, status: body.stage === "done" ? "done" : "open", stage: body.stage };
       const started = body.stage === "doing" ? todo.started_at || now() : body.stage === "todo" ? null : todo.started_at ?? null;
-      if (started !== (todo.started_at ?? null)) { next.started_at = started; stageChange = true; }
+      if (started !== (todo.started_at ?? null)) { next.started_at = started; stageChange = true; events.push([started ? "started" : "stopped", {}]); }
     }
     let statusChange = null;
     if ("status" in body) {
@@ -526,24 +610,32 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
       if (body.status !== todo.status) {
         next.status = body.status; statusChange = body.status;
         next.done_at = body.status === "done" ? now() : null;
-        next.done_by = body.status === "done" ? user.id : null;
+        next.done_by = body.status === "done" ? (credit === "agent" ? "agent" : user.id) : null;
+        // Finished work is no longer stuck.
+        if (body.status === "done") { next.blocked_at = null; next.blocked_reason = null; }
+        events.push([body.status === "done" ? "done" : "reopened", body.status === "done" ? { credit: credit === "agent" ? "agent" : "person" } : {}]);
         // Unticking a done to-do puts it back in To do; dragging it to In progress says so with a stage.
         if (body.status === "open" && !("stage" in body) && todo.started_at) next.started_at = null;
+        if (body.status === "open" && body.stage === "doing" && !stageChange && todo.started_at) events.push(["started", {}]);
       }
     }
-    if (!changed.length && !statusChange && !stageChange && !channelAdded && next.channel_id === todo.channel_id) return view(todo, user);
+    if (!changed.length && !statusChange && !stageChange && !blockedChange && !accepted && !channelAdded && next.channel_id === todo.channel_id) return view(todo, user);
     next.updated_at = now();
     keep(todo, "todo_changed", user.id);
-    if (statusChange === "done") next.completion_id = completed(next, user.id, next.done_at);
+    if (changed.length) events.unshift(["edited", { text: changed.join(", ") }]);
+    for (const [kind, extra] of events) note(todo.id, kind, user.id, via, { ...extra, at: next.updated_at });
+    if (statusChange === "done") next.completion_id = completed(next, credit === "agent" ? "agent" : user.id, next.done_at);
     else if (statusChange === "open") { if (todo.completion_id) st.reopened.run(next.updated_at, todo.completion_id); next.completion_id = null; }
     db.prepare(`UPDATE todos SET text=?, status=?, assignee_id=?, assignee_name=?, project_id=?, release_id=?, channel_id=?,
       done_at=?, done_by=?, updated_at=?, completion_id=?, due_date=?, started_at=? WHERE id=?`)
       .run(next.text, next.status, next.assignee_id, next.assignee_name, next.project_id, next.release_id, next.channel_id,
         next.done_at ?? null, next.done_by ?? null, next.updated_at, next.completion_id ?? null, next.due_date ?? null, next.started_at ?? null, todo.id);
-    db.prepare("UPDATE todos SET type=?, priority=?, estimate=?, description=?, parent_id=?, jira_key=? WHERE id=?")
-      .run(next.type || "task", next.priority ?? null, next.estimate ?? null, next.description ?? null, next.parent_id ?? null, next.jira_key ?? null, todo.id);
+    db.prepare("UPDATE todos SET type=?, priority=?, estimate=?, description=?, parent_id=?, jira_key=?, proposed_at=?, blocked_at=?, blocked_reason=? WHERE id=?")
+      .run(next.type || "task", next.priority ?? null, next.estimate ?? null, next.description ?? null, next.parent_id ?? null, next.jira_key ?? null,
+        next.proposed_at ?? null, next.blocked_at ?? null, next.blocked_reason ?? null, todo.id);
     const saved = st.get.get(todo.id);
-    if (statusChange === "done") tell(saved, user.id, "completed");
+    if (statusChange === "done") tell(saved, credit === "agent" ? "agent" : user.id, "completed");
+    else if (accepted) tell(saved, user.id, "added");
     else if (statusChange === "open") tell(saved, user.id, "reopened");
     else if (channelAdded) tell(saved, user.id, "added");
     else if (changed.length) tell(saved, user.id, "edited", { debounce: true });
@@ -606,6 +698,7 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
       keep(todo, "todo_deleted", user.id);
       for (const child of st.childRows.all(todo.id)) { keep(child, "todo_changed", user.id); db.prepare("UPDATE todos SET parent_id = NULL, updated_at = ? WHERE id = ?").run(now(), child.id); }
       st.delComments.run(todo.id);
+      st.delEvents.run(todo.id);
       st.del.run(todo.id);
     });
   }
@@ -623,6 +716,17 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
       const row = { id: `tc_${crypto.randomBytes(9).toString("base64url")}`, todo_id: todo.id, author_id: user.id, text, created_at: now() };
       st.addComment.run(row.id, row.todo_id, row.author_id, row.text, row.created_at);
       return commentView(row);
+    });
+  }
+
+  /** Time someone spent on an entry: a line of its history, with their name on it. Anyone who can see it can log their own work. */
+  function logWork(user, id, body = {}, { via = "person" } = {}) {
+    return transaction(() => {
+      const todo = mine(id, user);
+      const minutes = Math.round(Number(body.minutes));
+      if (!Number.isFinite(minutes) || minutes < 1 || minutes > MAX_WORK_MINUTES) throw fault(400, "bad_request", "Give the time spent in minutes, from 1 to 1440");
+      const eventId = note(todo.id, "work", user.id, via, { credit: "person", minutes, text: plain(body.note, MAX_REASON) || null });
+      return eventView(db.prepare("SELECT * FROM todo_events WHERE id = ?").get(eventId));
     });
   }
 
@@ -644,7 +748,9 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
       if (current.status !== "open" || current.chat_id !== STARTING) throw fault(409, "todo_changed", "This to-do changed before the agent could start. Open it and try again.");
       if (!chat?.id || typeof chat.id !== "string" || chat.id === STARTING) throw new Error("The agent did not identify its work chat");
       // Work handed to the agent has begun: the card moves to In progress.
-      db.prepare("UPDATE todos SET chat_id = ?, updated_at = ?, started_at = coalesce(started_at, ?) WHERE id = ?").run(chat.id, now(), now(), todo.id);
+      db.prepare("UPDATE todos SET chat_id = ?, updated_at = ?, started_at = coalesce(started_at, ?), proposed_at = NULL WHERE id = ?").run(chat.id, now(), now(), todo.id);
+      if (current.proposed_at) note(todo.id, "accepted", user.id, "person");
+      if (!current.started_at) note(todo.id, "started", user.id, "person", { credit: "agent" });
       linkedChatId = chat.id;
     });
     const run = (async () => {
@@ -660,7 +766,8 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
     } catch (e) {
       st.freeChat.run(todo.id, linkedChatId || STARTING);
       // The work never began, so the card goes back to where it was.
-      db.prepare("UPDATE todos SET started_at = ? WHERE id = ? AND chat_id IS NULL").run(todo.started_at ?? null, todo.id);
+      const undone = db.prepare("UPDATE todos SET started_at = ? WHERE id = ? AND chat_id IS NULL AND started_at IS NOT ?").run(todo.started_at ?? null, todo.id, todo.started_at ?? null);
+      if (undone.changes) note(todo.id, "stopped", user.id, "person");
       throw e;
     }
     finally { starting.delete(todo.id); }
@@ -678,7 +785,8 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
         const t = now();
         keep(todo, "todo_completed", "agent");
         const id = completed(todo, "agent", t);
-        db.prepare("UPDATE todos SET status = 'done', done_at = ?, done_by = 'agent', updated_at = ?, completion_id = ? WHERE id = ?").run(t, t, id, todo.id);
+        db.prepare("UPDATE todos SET status = 'done', done_at = ?, done_by = 'agent', updated_at = ?, completion_id = ?, proposed_at = NULL, blocked_at = NULL, blocked_reason = NULL WHERE id = ?").run(t, t, id, todo.id);
+        note(todo.id, "done", todo.created_by, "agent", { credit: "agent", at: t });
         tell(st.get.get(todo.id), "agent", "completed");
       }
       if (completionKey) st.recordAgentCompletion.run(String(chatId), String(completionKey), now());
@@ -686,13 +794,16 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
     });
   }
 
-  /** The next steps from a voice memo become to-dos for the person who recorded it. Once only. */
+  /**
+   * The next steps from a voice memo are proposed for the person who recorded it: each is in the log with the memo as
+   * its source, and becomes work once that person accepts it (by chatting with the agent). Once only.
+   */
   function fromRecording(user, recordingId, title, steps) {
     return transaction(() => {
       if (st.recordingImported.get(recordingId)) return [];
       st.importRecording.run(recordingId, now());
       if (st.bySource.all("recording", recordingId).length) return [];
-      return (steps || []).map(s => create(user, { text: s.text, assigneeName: s.owner || "" }, { source: { kind: "recording", id: recordingId, title: plain(title, 80) } }));
+      return (steps || []).map(s => create(user, { text: s.text, assigneeName: s.owner || "" }, { source: { kind: "recording", id: recordingId, title: plain(title, 80) }, proposed: true }));
     });
   }
   const forSource = (user, kind, id) => st.bySource.all(kind, id).filter(t => canSee(t, user)).map(t => view(t, user));
@@ -702,6 +813,7 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
         keep(todo, "todo_source_deleted", actorId);
         for (const child of st.childRows.all(todo.id)) { keep(child, "todo_changed", actorId); db.prepare("UPDATE todos SET parent_id = NULL WHERE id = ?").run(child.id); }
         st.delComments.run(todo.id);
+        st.delEvents.run(todo.id);
       }
       db.prepare("DELETE FROM todos WHERE source_kind = ? AND source_id = ?").run(kind, id);
     });
@@ -711,7 +823,8 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
   /** Every to-do this person can see (optionally one project's), with its epic's number and its comments, as a Jira CSV. */
   function jiraExport(user, { project: pid } = {}) {
     if (pid && !project(user, pid, null)) throw fault(404, "not_found", "No such project");
-    const issues = list(user, { project: pid, status: "all" }).map(todo => ({
+    // A proposal nobody has accepted is not work yet, so it is not an issue yet.
+    const issues = list(user, { project: pid, status: "all" }).filter(todo => !todo.proposed).map(todo => ({
       ...todo, parentNumber: todo.parentId ? st.get.get(todo.parentId)?.number ?? null : null, comments: st.comments.all(todo.id).map(commentView),
     }));
     return { csv: jiraCsv(issues), count: issues.length, dateFormat: JIRA_DATE_FORMAT,
@@ -720,7 +833,8 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
 
   // ----- HTTP -----
   async function handle(req, res, { user, device, method, parts, url, send, fail, readBody }) {
-    if (parts[1] !== "todos") return false;
+    // The log is the same entries under its new name: /v1/log and /v1/todos answer alike.
+    if (parts[1] !== "todos" && parts[1] !== "log") return false;
     const [, , id, sub] = parts;
     if (!id) {
       if (method === "GET") {
@@ -741,10 +855,12 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
     }
     if (sub === "comments" && method === "GET") return send(res, 200, { comments: comments(user, id) }), true;
     if (sub === "comments" && method === "POST") return send(res, 201, { comment: comment(user, id, (await readBody(req)) || {}) }), true;
+    if (sub === "history" && method === "GET") return send(res, 200, { history: history(user, id) }), true;
+    if (sub === "work" && method === "POST") return send(res, 201, { work: logWork(user, id, (await readBody(req)) || {}) }), true;
     if (sub === "agent" && method === "POST") { await readBody(req); return send(res, 200, await sendToAgent(user, device, id)), true; }
     return fail(res, 404, "not_found", "Not found"), true;
   }
 
   const close = () => { if (!suppliedDb) db.close(); };
-  return { handle, create, list, update, bulk, reorder, remove, comments, comment, jiraExport, sendToAgent, agentDone, fromRecording, forSource, removeSource, workLog, close, db };
+  return { handle, create, list, update, bulk, reorder, remove, comments, comment, jiraExport, sendToAgent, agentDone, history, logWork, fromRecording, forSource, removeSource, workLog, close, db };
 }

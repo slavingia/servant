@@ -2877,7 +2877,7 @@ async function handle(req, res, cfg) {
     ].sort((a, b) => b.at - a.at || a.id.localeCompare(b.id));
     return send(res, 200, { items });
   }
-  if (todosStore && parts[1] === "todos" && (await todosStore.handle(req, res, { user, device, method, parts, url, send, fail, readBody: readAuthorizedBody }))) return undefined;
+  if (todosStore && ["todos", "log"].includes(parts[1]) && (await todosStore.handle(req, res, { user, device, method, parts, url, send, fail, readBody: readAuthorizedBody }))) return undefined;
   if (parts[1] === "file-drop" && (await fileDrop().handle(req, res, { user, method, parts, send, fail, readBody: readAuthorizedBody }))) return undefined;
   if (recordings && parts[1] === "recordings" && (await recordings.handle(req, res, { user, device, method, parts, send, fail, readBody: readAuthorizedBody }))) return undefined;
   if (messaging && (await messaging.handle(req, res, { user, device, method, parts, url, send, fail, readBody: readAuthorizedBody, cors: CORS,
