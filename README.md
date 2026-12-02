@@ -103,7 +103,8 @@ Open the invite link, or in the Mac app choose **Paste an invite link**. On a ph
 
 - [Deployment](docs/deployment.md): running the server as macOS services, staged API releases, traffic switching, durable workers and rollback
 - [Linux](docs/linux.md): running the server on a Linux host (cloud VM or data center) with systemd
-- [To-dos as your tracker](docs/jira.md): keys, types, priority, estimates, epics and comments, and a one-command copy into Jira
+- [The log](docs/log.md): what is planned, in progress, blocked and done, read in the app and changed by telling Agent; updates to paste, and files for a repository
+- [The log in Jira](docs/jira.md): the field mapping, the jira-sync skill for an agent that can reach Jira, and a one-command CSV import
 - [Stable relay](docs/relay-transport.md): a fixed public address without exposing the machine
 - [Notifications](docs/notifications.md): APNs and FCM credentials, browser notifications (web push), and exactly what Apple, Google and browser push services can see
 - [Performance](docs/performance.md): what was measured in a browser, how to measure it again, and what is not known about phones.

@@ -70,6 +70,12 @@ node mcp/src/handoff.ts replies
 
 Messages it posts are labelled **Posted by agent**. Open asks are kept beside the device token in `~/.config/servant-mcp/handoffs.json`. [skills/review-handoff/SKILL.md](../skills/review-handoff/SKILL.md) is the skill that tells an agent when to ask, where to post, what the message must contain and how to act on replies; point your agent at it, or copy the folder into your agent's skills directory.
 
+## The log as files, and Jira
+
+`node src/index.ts log-sync <repository folder> [project id]` writes your team's [log](log.md) into that repository
+as `servant-log/`, ready to commit. `node src/index.ts jira-export` and `jira-keys` are the one-time CSV route into
+Jira ([jira.md](jira.md)). Each runs once and ends; none of them starts the MCP server.
+
 ## What it can't do
 
 It has exactly your access, no more: no admin routes, no other people's private chats, and no reaching the agent outside Servant. Everything it posts shows as you, labelled with the device name you gave it.
