@@ -73,12 +73,12 @@ Read this part before relying on it.
 - **Someone with the database file can still alter it.** The hash chain makes a change detectable by `records verify`; it does
   not prevent it. For real tamper resistance, export regularly and keep the exports somewhere write-once.
 - **Copies elsewhere are not reached.** A deletion here does not reach, and preservation does not capture: the agent's own
-  transcript upstream in Hermes (for channel and DM `@agent` threads it is never deleted, and for agent chats the delete is
-  best-effort), forwarded copies, push notification previews on devices, the GitHub issue a feedback report becomes, or your own
+  session files in its home (mote's copy of the conversation, for the model's context: for channel and DM `@agent` threads it
+  is never deleted, and for agent chats the delete is best-effort), forwarded copies, push notification previews on devices, the GitHub issue a feedback report becomes, or your own
   backups. If those matter for a record, they are outside this feature.
 - **It is not retroactive.** Anything destroyed before you turned it on is gone.
-- **Agent chats with no mirrored copy.** If the agent's history never returned a message to Servant, only the upstream transcript
-  holds it.
+- **What the agent was told beside the person's words.** Servant's copy of an agent chat is what the person sent and what the
+  agent replied. The notes Servant adds for the agent, and the steps the agent took, are only in the agent's own session files.
 - **Three paths still reduce content and are not archived**, because they change what is *stored* rather than what a person
   *deleted*: posts and edits are cut to 8,000 characters, recording notes are condensed by design, and the agent's
   progress steps keep the last 40. Raw recording audio is kept (see above), so the full content survives there.

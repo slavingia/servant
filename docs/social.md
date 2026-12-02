@@ -40,7 +40,7 @@ You need an X developer app with read and write access for the account, and its 
 
 One thing to know before connecting an account later: a post approved while there was no account is an approved post. Once the four values are added it goes out like any other. Cancel the ones that should not be posted first.
 
-Drafts are written by the restricted member agent (`upstreams.member`, [member-security.md](member-security.md)). Without it, people can still write and approve replies by hand; only **Draft reply** is refused.
+Drafts are written by the agent with no tools ([member-security.md](member-security.md)), whoever asks. Without mote set up, people can still write and approve replies by hand; only **Draft reply** is refused.
 
 ## Who can do what
 

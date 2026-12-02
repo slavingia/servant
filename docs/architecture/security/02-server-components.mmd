@@ -12,13 +12,13 @@ flowchart TB
     WK["Durable worker<br/>channel agent turns + push<br/>(swapped by worker-swap.sh)"]
     subgraph DATA["Data directory (gitignored, not encrypted by Servant)"]
       K["transport-key (0600)<br/>never leaves the Mac"]
-      CFG["config.json<br/>adminKey, upstream keys"]
+      CFG["config.json<br/>adminKey"]
       DB["SQLite: messages, agent-turns,<br/>chat-media, recordings, inbox,<br/>usage (token counts only)"]
       FS["chat-files,<br/>recording audio"]
     end
-    HO["Claude Code owner API :8642<br/>full tools"]
-    HM["Claude Code member API :8643<br/>empty tool allowlist, no memory"]
-    HR["Researcher profile<br/>(tier 4)"]
+    HO["mote, full home<br/>one process per reply"]
+    HM["mote, member home<br/>no tools, no memory"]
+    HR["mote, researcher home<br/>connectors only (tier 4)"]
   end
   IN --> SUP --> ST --> AU --> MS
   MS --> GATE

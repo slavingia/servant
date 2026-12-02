@@ -1,65 +1,45 @@
 # Member agent security
 
-> **Current setting (owner, October 31, 2026): full access for everyone.** By default the agent has the owner's full Hermes access in private chats, DMs and channels: files, terminal, web, memory, skills and connected services, with no approval prompts. Anyone who can message the agent, including anyone who joins with the team link, can make it read or change files and run commands on the server's Mac. Set `"agentAccess": "limited"` in `server/data/config.json` to go back to the restricted member bridge described below; the server re-reads the setting on every request, so no restart is needed.
+> **Current setting (owner, October 31, 2026): full access for everyone.** By default the agent in private chats, DMs and channels is the full agent: files, terminal, memory, skills and connected services, as the user the server runs as. Anyone who can message the agent, including anyone who joins with the team link, can make it read or change files and run commands on the server's computer, unless the built-in entitlements are checked ([entitlements.md](entitlements.md)). Set `"agentAccess": "limited"` in `server/data/config.json` to give members the limited agent described below; the server re-reads the setting on every request, so no restart is needed.
 
-Servant's member bridge uses an **empty tool allowlist**. Members can ask questions, work with text and inline images in their own conversation, and receive model answers. They cannot use the Mac's terminal, files, browser, connected services, other session history, generated local files, or agent delegation. The owner's bridge keeps its normal capabilities.
+The agent is mote ([agent.md](agent.md)), and what an agent can do is what its home says. Servant keeps three homes:
 
-The policy is reviewable in [`server/member-policy.json`](../server/member-policy.json), and the reproducible Hermes configuration is [`config/profiles/member.json`](../config/profiles/member.json). The named denied tools document familiar examples; the empty allowlist also blocks future tools without needing to know their names. Adding a member capability requires a code and policy change with isolation tests. Tests cross-check the hub's self-contained deployment constants against the bridge policy.
+| Who | Home | Tools | Memory |
+| --- | --- | --- | --- |
+| Owners, and members when `agentAccess` is `full` | The full agent's (`agent.home` in `config.json`) | Shell, files, connectors | Its own (`BODY.md`, skills) |
+| Members when `agentAccess` is `limited` | `agent/member` in the data folder | None | None |
+| Researchers (role 4) | `agent/researcher` in the data folder | Connectors only | None |
+
+A member on the limited agent can ask questions, work with text and pictures in their own conversation, and receive answers. They cannot use the computer's terminal, files, connected services, other people's sessions or the full agent's memory.
+
+## How the limit holds
+
+- **The home has no tools.** The limited home's `config.json` says `"tools": []`. mote then offers the model no tools at all: the request to the model carries no tool list, and a tool call the model made up anyway is refused by mote itself. This is mote's own setting, not a filter Servant puts in front of an agent that has tools. The researcher's home says `"tools": ["mcp"]`: connectors named in that home's own `mcp.json`, no shell and no files.
+- **Servant writes the home before every start.** The settings file is written again each time a reply starts, from the full home's model settings, with the tools fixed. Nothing edited into it lasts, and a new setting in the full home cannot give a limited agent a tool.
+- **It is a different home.** The limited homes hold no `BODY.md`, no skills and no `.env`. The full agent's memory, skills and team credentials are not in them, and learning from a conversation is switched off there.
+- **The process gets nothing of the person's.** Connections, the gate token and the shell guard go only into the full agent's process ([connections.md](connections.md)). A limited reply starts with none of them, and with none of Servant's own variables.
+- **Files stay out.** A limited agent is sent pictures as pictures and nothing by path. A path it names in a reply is not read: only the full agent's replies may attach a file it saved.
+- **Text Servant did not write goes to the no-tools home.** A recording's transcript, a social media draft, a chat to be named: these are read by the no-tools agent whoever asked, so words inside them cannot run anything.
+
+The model settings are shared: all three homes use the model the full home names, with the credentials in the worker's environment.
 
 ## Who can read agent chats
 
-Agent chats start private (owner, November 3, 2026: "more like ChatGPT, any convo you can choose to share with the org after the fact"). Before this, they were visible to the whole server by default (November 2). The author can share any one chat afterwards with the switch in the chat's ••• menu (`PATCH /v1/chats/<id>` with `{ "shared": true }`) and stop again at any time; `{ "shared": true }` on creation is ignored. Chats already shared before this change stay shared until their author turns sharing off. The owner role can always read every chat, private ones included. Everyone other than the author gets read-only access to shared chats: `GET /v1/chats?scope=org`, `GET /v1/chats/<id>`, `/messages`, `/media` and the chat's attachments. Sending, turns, steering, stopping, approvals, sharing changes and deletion stay with the author (403 `read_only` for readers, 404 for chats they can't see). Treat anything typed to the agent, including pasted files, as visible only to you and the owner until you share that chat.
+Agent chats start private (owner, November 3, 2026: "more like ChatGPT, any convo you can choose to share with the org after the fact"). Before this, they were visible to the whole server by default (November 2). The author can share any one chat afterwards with the switch in the chat's ••• menu (`PATCH /v1/chats/<id>` with `{ "shared": true }`) and stop again at any time; `{ "shared": true }` on creation is ignored. Chats already shared before this change stay shared until their author turns sharing off. The owner role can always read every chat, private ones included. Everyone other than the author gets read-only access to shared chats: `GET /v1/chats?scope=org`, `GET /v1/chats/<id>`, `/messages`, `/media` and the chat's attachments. Sending, turns, steering, stopping, sharing changes and deletion stay with the author (403 `read_only` for readers, 404 for chats they can't see). Treat anything typed to the agent, including pasted files, as visible only to you and the owner until you share that chat.
 
-## Memory and context isolation
+## Memory and context
 
-Hermes' `X-Hermes-Session-Key` is a scope for external memory providers. It does **not** isolate the profile-wide `MEMORY.md` and `USER.md` stores. Servant disables both built-in stores and external memory for members:
+Each chat is its own mote session, in the home of the agent that answers it. A limited member's session holds that conversation and nothing else; there is no memory shared between members, and nothing a member says is written into the full agent's memory. Access to a conversation is Servant's own check on every request.
 
-```yaml
-memory:
-  memory_enabled: false
-  user_profile_enabled: false
-  provider: ""
-```
+On the full agent, memory is the home's and is shared by everyone who uses it: what the agent learns in one person's chat it may use in another's. Keep that in mind before giving members full access.
 
-The repository-owned bridge also constructs member agents with `enabled_toolsets=[]`, `skip_memory=True`, `skip_context_files=True`, and `load_soul_identity=False`. It disables background memory/skill review and checks the constructed agent's actual tools and memory stores before a model call. This second layer matters: Hermes configuration can automatically enable newly installed plugins or MCP tools. A YAML toolset list alone is not the enforcement boundary.
-
-Members' session transcripts remain separate through Servant's authenticated conversation access checks. Context within the same conversation remains available. No member long-term memory is retained in a shared profile. These controls do not encrypt data at rest or stop the Mac owner or the configured model provider from reading messages.
-
-The member bridge strips local `MEDIA:/path` directives before Hermes can resolve them. Otherwise even a tool-free model could echo a guessed filename and ask the transport to read it. User-attached inline images still work. Owner image output uses Hermes' existing validated, size-limited media resolver; no new arbitrary-file endpoint is introduced.
-
-## Set up a separate member profile
-
-Create a new directory; the command refuses to overwrite an existing profile and never copies owner credentials, memory, skills, or plugins:
-
-```sh
-node scripts/member-profile.mjs /absolute/path/to/servant-member 'your-model-id'
-```
-
-The generated `config.yaml` uses JSON syntax, which is valid YAML. Keep the directory private (0700) and its files private (0600). Configure only the model provider credentials and a **distinct** API key in that profile's private `.env`; do not copy the owner's `.env`. Use an `API_SERVER_KEY` with at least 32 random characters, and configure the matching `SERVANT_MEMBER_KEY` in the hub's private environment. Do not put credentials in this repository.
-
-Run the bridge with the Python belonging to your Hermes installation:
-
-```sh
-/path/to/hermes/venv/bin/python scripts/run-hermes-servant.py \
-  --hermes-root /path/to/hermes \
-  --profile /absolute/path/to/servant-member --member --check
-
-/path/to/hermes/venv/bin/python scripts/run-hermes-servant.py \
-  --hermes-root /path/to/hermes \
-  --profile /absolute/path/to/servant-member --member
-```
-
-It listens on authenticated `127.0.0.1:8643`. The owner's standalone bridge uses its existing owner profile, omits `--member`, and defaults to port 8642. Run each in its own process; do not attach this bridge to a shared multi-profile GatewayRunner or Desktop session authority. Your existing service supervisor can launch these commands. No Mac installer or menu bar application is required.
-
-`--check` validates the source contract and profile without starting the API or using a model. The hub verifies the member bridge's policy capability over its authenticated loopback connection; ordinary Hermes does not satisfy this check. A missing bridge, policy drift, or unexpected tools fails closed instead of silently using an unrestricted owner agent. Installing code alone does not migrate a running deployment: launch the bridge and set the matching member upstream credentials before rollout.
+These controls do not encrypt data at rest or stop the server's owner or the configured model provider from reading messages.
 
 ## Evidence and limits
 
-`node --test server/member-policy.test.mjs` verifies setup permissions, refusal to overwrite profiles, and rejection of missing or expanded policy attestations. `scripts/test-hermes-compat.py` constructs two real Hermes member agents against isolated test profiles containing sentinel `MEMORY.md`, `USER.md`, `SOUL.md`, and `AGENTS.md` files. It asserts that neither agent exposes tools or memory, neither prompt contains the other member's sentinel, and background review makes no changes. It also verifies that a member's local media directive cannot read a host image.
+`server/mote.test.mjs` checks that a limited reply starts in its own home with `tools: []`, that nothing in the full home's settings gives it a tool or a memory, and that a person's variables reach the full agent's process only. `server/server.test.mjs` ("limited mode", "researcher") and `server/worker.test.mjs` check which home each role's reply ran in. `server/mote-contract.test.mjs` runs the real mote and checks that the request to the model for a limited reply offers no tools.
 
-The bridge is an application-level control running on the owner's Mac, not an OS sandbox. The upstream API key, source checkout, host user, installed plugins, and model provider remain trusted. A compromised Mac or modified Hermes installation is outside this boundary. For stronger isolation, run the member bridge under a separate OS account or container with only its own profile and approved provider access.
-
-Hermes source references: [agent initialization](https://github.com/NousResearch/hermes-agent/blob/v0.22.5/agent/agent_init.py), [API adapter](https://github.com/NousResearch/hermes-agent/blob/v0.22.5/gateway/platforms/api_server.py), and [toolset resolution](https://github.com/NousResearch/hermes-agent/blob/v0.22.5/hermes_cli/tools_config.py).
+This is a control in the application, on the server's computer; it is not an OS sandbox. The host user, the mote that is installed and the model provider remain trusted. A compromised computer or a modified mote is outside this boundary. For the full agent, the wall is the sandbox and the network gate ([agent-egress.md](agent-egress.md)).
 
 ## Removing a person
 

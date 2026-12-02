@@ -1,0 +1,118 @@
+# The agent
+
+Servant's agent is [mote](https://github.com/slavingia/mote): a small agent that is one command and a home folder of plain files. Servant starts it itself, one process for each reply, and reads what it writes. There is no agent server to run beside Servant, no port, and no key between the two.
+
+This page is for the person who runs a server. It covers setting mote up, what each person's agent can do, how to see what it costs in tokens, and moving a server that ran Hermes.
+
+## Set it up
+
+1. Install mote where the server runs. It needs Python 3.10 or newer and installs nothing else:
+
+   ```sh
+   uv tool install git+https://github.com/slavingia/mote     # or: pipx install git+https://github.com/slavingia/mote
+   ```
+
+2. Tell Servant where it is, in `config.json`. Every field is optional:
+
+   ```json
+   "agent": {
+     "command": "/Users/you/.local/bin/mote",
+     "home": "~/servant-agent",
+     "cwd": "~"
+   }
+   ```
+
+   - `command`: the mote command. The default is `mote` on the `PATH`. A service started by launchd or systemd does not have your shell's `PATH`, so give the full path; the installers write it for you.
+   - `home`: the full agent's home. The default is `agent/home` in the server's data folder.
+   - `cwd`: the folder the full agent works in. The default is your home folder.
+   - `model` and `usdPerMillion`: only for the dollar estimate beside a daily limit. They change nothing the agent does.
+
+   `SERVANT_MOTE` and `SERVANT_MOTE_HOME` set the first two from the environment.
+
+3. Give the home a model. mote reads the model's key from the environment the server's worker runs in (`ANTHROPIC_API_KEY`), or uses Google credentials for Claude on Vertex. Which one is set in the home's `config.json` (`provider`, `model`, `vertex_project`); mote's README lists every setting. Run `MOTE_HOME=~/servant-agent mote "say hello"` once to check that it answers.
+
+4. Restart the worker. The server logs `agent: <command> with its home at <home>`. Until mote is found, the server runs as before and the agent says it isn't set up.
+
+The agent's shell needs `bash` and `curl`, which every Mac and Linux server has.
+
+## What the full agent is
+
+The home is the agent: `SOUL.md` (who it is and how it talks), `BODY.md` (its memory, which it writes itself), `skills/` (what it knows how to do), `mcp.json` (its connectors) and `.env` files (credentials the team shares, which the model never sees). All of it is mote's; Servant adds nothing to the home.
+
+People with full access (owners always, and members when the server's `agentAccess` is `full`) talk to this agent. It can run commands, read and change files, and use its connectors, as the user the server runs as. What it may do for one person is that person's entitlements ([entitlements.md](entitlements.md)), and what it can reach on the network is the gate's to decide ([agent-egress.md](agent-egress.md)).
+
+Each agent chat is its own mote session, and so is each thread where someone mentions `@agent`. Servant keeps which session belongs to which chat in `agent/sessions.db` in its data folder. Deleting a chat deletes its session.
+
+## What a limited agent is
+
+Two more homes are Servant's own, in the data folder. Servant writes each one's settings before every start, from the full home's model settings, so nothing edited into them lasts:
+
+| Who | Home | Tools | Memory |
+| --- | --- | --- | --- |
+| A member, when `agentAccess` is `limited` | `agent/member` | None | None |
+| A researcher (role 4) | `agent/researcher` | Connectors only (`mcp.json` in that home) | None |
+
+A home with no tools is a model that can only answer: it is offered no shell, no files and nothing to write memory with. This is mote's own `tools` setting, not a filter in front of it. Text Servant did not write (a recording's transcript, a social media draft, a chat to be named) always goes to the no-tools home, whoever asked. See [member-security.md](member-security.md).
+
+## One person's reply, one process
+
+Servant starts mote for each reply with that person's own things in its environment, and nothing of anyone else's:
+
+- **Their connections** ([connections.md](connections.md)): the credentials they saved, as the variables their tools read.
+- **Their token for the network gate**, when the gate is on, in the proxy variables.
+- **Where the shell asks before a command**, when the built-in entitlements are checked.
+
+When the reply ends, the process ends. Nothing is handed over a socket, and no long-running agent holds two people's credentials at once.
+
+mote has no hook for checking a command and needs none. It runs every command with bash, and bash reads the file named in `BASH_ENV` first. Servant names its guard there (`agent/guard.sh` in the data folder, written by Servant when it starts). The guard sends Servant the command; Servant reads what it needs and answers. Anything but yes ends the shell before the command starts, and Servant's words are what the agent reads. The details, and the limits, are in [entitlements.md](entitlements.md#how-a-command-is-decided).
+
+## What it costs, and how to check
+
+Every reply's tokens are counted as the model reports them, with the cache's share, and with which agent ran it. Nothing of the conversation is stored with the counts.
+
+```sh
+node server/server.mjs usage          # all time
+node server/server.mjs usage 30       # the last 30 days
+node server/server.mjs usage --json
+```
+
+```
+Agent replies so far, by the agent that ran them:
+
+hermes: 4,210 replies, 2026-06-02 to 2026-12-01
+  per reply: 58,300 tokens on average, 41,900 for the middle one
+  all: 245,443,000 tokens (243,100,000 read, 2,343,000 written)
+mote: 380 replies, 2026-12-02 to 2026-12-09
+  per reply: 6,100 tokens on average, 2,900 for the middle one
+  all: 2,318,000 tokens (2,240,000 read, 78,000 written; 1,905,000 of the read came from the cache)
+A reply on mote takes 10% of the tokens of one on Hermes on average, 7% for the middle one.
+```
+
+The figures above are an example of the shape, not a measurement. Replies counted before this version have no agent recorded and are shown as `hermes`. The two periods are not the same work, so compare weeks that look alike. The app's Usage screen has the same totals under `agents`.
+
+## Moving from Hermes
+
+A server that ran Hermes keeps everything Servant holds: chats, their history, usage, entitlements and connections. What changes is where the agent's own knowledge lives.
+
+1. Install mote and make the home (above).
+2. Copy what the Hermes profile knew into it: its soul into `SOUL.md`, its memory into `BODY.md`, its skills into `skills/`, and the credentials its tools read into a `.env` in the home (`mote secret` writes one).
+3. Replace `"upstreams"` in `config.json` with `"agent"`. Keep `"upstreams"` until the worker has restarted on this version if you deploy without stopping the server: a worker still on the earlier version reads it.
+4. Restart the worker, then stop the Hermes services. Nothing of Servant's uses them any more.
+
+What people will notice:
+
+- **Chats continue.** A chat begun on Hermes gets what was said so far, once, with its next message. Servant's own copy of the history is what the app shows; it was never Hermes'.
+- **No "Approval required" card.** Hermes stopped to ask before commands it thought dangerous. mote does not; what a person's agent may do is their entitlements, checked before every command, and deleting a branch or a repository asks every time.
+- **A reply cut off by a restart says so.** A reply is a process of the worker. One that is running when the worker stops ends there, keeps what it wrote, and is marked interrupted. Deploys wait for running replies first ([deployment.md](deployment.md)).
+- **Pictures the agent makes** arrive when the agent names the file it saved. Making a picture is a skill of the home, as anything else it does.
+
+## Running it in the sandbox
+
+With the network gate on, start mote through the sandbox wrapper so that its commands can reach nothing but the gate. Point `agent.command` at a two-line script:
+
+```sh
+#!/bin/sh
+exec /Users/you/servant/scripts/run-agent-sandboxed.sh /Users/you/.local/bin/mote "$@"
+```
+
+Set `SERVANT_SANDBOX_DENY_PATHS` and `SERVANT_SANDBOX_ALLOW_PATHS` in that script, and keep `agent` in the data folder open: the homes and the guard are there. [agent-egress.md](agent-egress.md) has the full steps.

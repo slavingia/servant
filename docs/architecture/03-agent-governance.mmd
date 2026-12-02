@@ -1,9 +1,9 @@
 flowchart TB
   P["Person asks Agent"] --> T["Server starts a turn<br/>signed person + chat context"]
-  T --> S["Agent and Hermes bridge<br/>inside the OS sandbox"]
-  S --> TOOL{"Tool touches files<br/>or GitHub?"}
-  TOOL -- "no" --> RUN["Tool continues"]
-  TOOL -- "yes" --> HOLD{"Person holds the<br/>built-in entitlement?"}
+  T --> S["mote, started for this reply<br/>inside the OS sandbox"]
+  S --> TOOL{"About to run<br/>a shell command?"}
+  TOOL -- "no" --> RUN["Work continues"]
+  TOOL -- "yes: Servant reads<br/>what it needs" --> HOLD{"Person holds the<br/>built-in entitlement?"}
   HOLD -- "yes or owner" --> LOG["Append-only action log"]
   HOLD -- "no" --> WAIT["Manager sees who is waiting<br/>and the exact action"]
   WAIT -- "allow once or always" --> LOG

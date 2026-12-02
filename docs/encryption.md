@@ -2,7 +2,7 @@
 
 ## Trust boundary
 
-The native app and the owner's server are the endpoints. Cloudflare is an untrusted relay, whether the operator selects cloudflared or the optional [stable Worker relay](relay-transport.md). This protects application content through the tunnel while retaining administrative access, server-side history, agent context, and existing access controls. It is not device-to-device encryption and does not change what Hermes or a configured model provider can read.
+The native app and the owner's server are the endpoints. Cloudflare is an untrusted relay, whether the operator selects cloudflared or the optional [stable Worker relay](relay-transport.md). This protects application content through the tunnel while retaining administrative access, server-side history, agent context, and existing access controls. It is not device-to-device encryption and does not change what the agent or a configured model provider can read.
 
 The server generates a persistent P-256 private key in `transport-key` with mode 0600. Invites carry the compressed public key as `key`; the app saves it alongside the device credential in SecureStore (localStorage for the development web build). Initial invite delivery must be trusted. Discovery changes only the address, never the key. Keyless accounts enter the encryption upgrade screen. No automatic key discovery or plaintext fallback exists.
 
