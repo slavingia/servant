@@ -44,6 +44,7 @@ import { createInboxNotices, inboxNoticeSettings } from "./secure-inbox-notices.
 import { createRecordings } from "./recordings.mjs";
 import { createFileDrop } from "./file-drop.mjs";
 import { createTodos, readDoneTag } from "./todos.mjs";
+import { createLogAgent, createLogStream, mentionsLog, readLogBlock } from "./log-agent.mjs";
 import { NOTES_PROMPT as RECORDING_NOTES_PROMPT } from "./transcription.mjs";
 import os from "node:os";
 import { execFile } from "node:child_process";
@@ -899,6 +900,22 @@ let recordings = null;
 let fileDropStore;
 const fileDrop = () => fileDropStore ??= createFileDrop({ directory: path.join(DATA_DIR, "file-drop"), folder: () => loadConfig().fileDropDir });
 let todosStore = null;
+let messagingForLog = null;
+// The log is changed by chatting with the agent (log-agent.mjs): the agent's reply carries the changes, and they are
+// applied as the person whose chat it is, with that person's own access to projects, channels and recordings.
+const logAgent = createLogAgent({
+  todos: () => todosStore,
+  projectsFor: user => visibleProjects(user).map(project => ({ id: project.id, name: project.name, releases: project.releases.map(r => ({ id: r.id, name: r.name, date: r.date || "" })) })),
+  channel: (userId, channelId) => normalizeFeatures(loadConfig().features).channels === false ? null : messagingForLog?.channelFor(userId, channelId) ?? null,
+  recording: (user, recordingId) => { try { return recordings?.detail(recordingId, user) ?? null; } catch { return null; } },
+});
+function visibleProjects(user) {
+  const data = projects().read(), users = activeUsers(readState());
+  return data.projects.filter(project => accessOf(project, user, users, data.people).visible);
+}
+/** A person's own agent chat, with nobody else writing in it: the only place the agent changes the log for them. */
+const logChat = (chat, userId) => !!chat && !chat.deletedAt && chat.userId === userId && !chat.members?.length && chat.role !== "researcher";
+export const logAgentForTest = () => logAgent;
 let workChatStarter = null;
 let otaServer;
 const ota = () => otaServer ??= createOta({ dir: path.join(DATA_DIR, "ota") });
@@ -3470,9 +3487,17 @@ async function executePrivateTurn(turn, hooks, cfg) {
   // Everything the agent writes back is cleaned before it is saved or shown: this person's saved values and anything
   // shaped like a known token become "[hidden]", and a request for a connection becomes the form, not text.
   const hide = replyCleaner([turn.user_id]);
-  const deltas = createTextStream(piece => stripConnectMarkers(hide(piece)), hide);
+  // The block of log changes at the end of a reply is taken out before the words are shown.
+  const logStream = createLogStream();
+  const cleaned = createTextStream(piece => stripConnectMarkers(hide(piece)), hide);
+  const deltas = { push: piece => cleaned.push(logStream.push(piece)), flush: () => cleaned.push(logStream.flush()) + cleaned.flush() };
   const headers = full ? await turnHeaders(cfg, turn.user_id, turn.chat_id) : {};
-  const instructions = full ? [chatContext(chat), connectionNotes(turn.user_id, turn.chat_id)].filter(Boolean).join("\n\n") : chatContext(chat);
+  // In their own chat a person changes the log by telling the agent. The entries themselves are listed once the
+  // chat is about the log, and from then on.
+  const logs = logChat(chat, turn.user_id);
+  if (logs && !chat.logTalk && mentionsLog(turn.text)) mutateState(state => { if (state.chats[turn.chat_id]) state.chats[turn.chat_id].logTalk = true; });
+  const logNotes = logs ? logAgent.notes({ id: turn.user_id, ...user }, { chatId: turn.chat_id, entries: !!chat.logTalk || mentionsLog(turn.text) }) : "";
+  const instructions = [chatContext(chat), full ? connectionNotes(turn.user_id, turn.chat_id) : "", logNotes].filter(Boolean).join("\n\n");
   let assistantMessage;
   let todoFinished = false;
   const saveAssistant = content => {
@@ -3483,8 +3508,14 @@ async function executePrivateTurn(turn, hooks, cfg) {
     const normalized = normalizeMediaContent(content);
     const marked = readDoneTag(normalized.text);
     todoFinished = marked.done;
-    const asked = readConnectMarkers(hide(marked.text), connectionTools());
+    const logged = readLogBlock(marked.text);
+    const asked = readConnectMarkers(hide(logged.text), connectionTools());
     normalized.text = asked.text;
+    // The changes are this person's, made through the agent: applied once per turn, with what happened said under the reply.
+    if ((logged.ops.length || logged.errors.length) && logChat(active, turn.user_id) && todosStore?.once(turn.chat_id, `log:${turn.id}`)) {
+      const changes = logAgent.summary(logAgent.apply({ id: turn.user_id, ...latest.users[turn.user_id] }, logged.ops, { chatId: turn.chat_id, errors: logged.errors }));
+      if (changes) normalized.text = [normalized.text, hide(changes)].filter(Boolean).join("\n\n");
+    }
     assistantMessage = active.deletedAt
       ? { id: id("msg"), role: "assistant", text: normalized.text, at: now(), attachments: [] }
       : chatMediaStore().accept(turn.chat_id, "assistant", normalized.text, normalized.attachments, turn.id);
@@ -3686,6 +3717,7 @@ function createServices(fixedCfg, { externalWorker = false, autoDrain = true } =
       return { ...reply, text: readConnectMarkers(hide(reply.text), connectionTools()).text };
     },
   });
+  messagingForLog = serviceMessaging;
   todosStore = createTodos({
     db: serviceMessaging.db,
     legacyFile: path.join(DATA_DIR, "todos", "todos.db"),

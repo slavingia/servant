@@ -438,6 +438,15 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
     return todo;
   };
 
+  /** An entry this person can see, by its id, its number or its key ("EA-42"): how the agent names one. */
+  function find(user, ref) {
+    const value = String(ref ?? "").trim();
+    const number = /^(?:[A-Za-z][A-Za-z0-9]{0,4}-)?(\d{1,9})$/.exec(value);
+    const todo = number ? db.prepare("SELECT * FROM todos WHERE number = ?").get(Number(number[1])) : st.get.get(value);
+    if (!todo || !canSee(todo, user)) throw fault(404, "not_found", `No log entry ${value.slice(0, 30) || "was named"}`);
+    return view(todo, user);
+  }
+
   /** Checks a project and a release tag before it is stored. Returns the cleaned pair. */
   function cleanTags(user, projectId, releaseId) {
     const pid = projectId ? String(projectId) : null;
@@ -794,6 +803,15 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
     });
   }
 
+  /** True the first time it is asked about this key in this chat: a reply applied twice changes the log once. */
+  function once(chatId, key) {
+    return transaction(() => {
+      if (st.agentCompletion.get(String(chatId), String(key))) return false;
+      st.recordAgentCompletion.run(String(chatId), String(key), now());
+      return true;
+    });
+  }
+
   /**
    * The next steps from a voice memo are proposed for the person who recorded it: each is in the log with the memo as
    * its source, and becomes work once that person accepts it (by chatting with the agent). Once only.
@@ -862,5 +880,5 @@ export function createTodos({ file, db: suppliedDb, legacyFile, users, project, 
   }
 
   const close = () => { if (!suppliedDb) db.close(); };
-  return { handle, create, list, update, bulk, reorder, remove, comments, comment, jiraExport, sendToAgent, agentDone, history, logWork, fromRecording, forSource, removeSource, workLog, close, db };
+  return { handle, create, list, update, bulk, reorder, remove, comments, comment, jiraExport, sendToAgent, agentDone, history, logWork, find, once, fromRecording, forSource, removeSource, workLog, close, db };
 }

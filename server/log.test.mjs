@@ -1,37 +1,12 @@
 // The log: to-dos become entries with a history. An entry can be a proposal until someone accepts it, an open entry
 // can be blocked with a reason, time can be logged against it, and every change says whose it was and whether it was
 // made by chatting with the agent.
-import { after, test } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { createTodos } from './todos.mjs';
 
-const pat = { id: 'pat', name: 'Pat Tester', role: 'member' };
-const jo = { id: 'jo', name: 'Jo Park', role: 'member' };
-const ana = { id: 'ana', name: 'Ana Ruiz', role: 'member' };
-const people = { pat, jo, ana };
-const cleanup = [];
-after(() => { for (const close of cleanup) close(); });
-export function setup(over = {}, file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'servant-log-')), 'log.db')) {
-  const posts = [];
-  let clock = 1_800_000_000_000;
-  const todos = createTodos({
-    file, log: { error() {} }, now: () => clock,
-    users: () => people,
-    project: (user, pid, rid) => pid === 'example-app' && ['pat', 'jo'].includes(user.id) && (!rid || rid === 'r1')
-      ? { projectName: 'Example app', releaseName: rid ? 'Spring release' : '', releaseDate: rid ? '2027-03-01' : '', canWrite: user.id === 'pat' } : null,
-    channel: (userId, cid) => cid === 'c1' && ['pat', 'jo'].includes(userId) ? { name: 'example-team' } : null,
-    announce: (channelId, userId, text) => posts.push({ channelId, userId, text }),
-    canReadChat: () => true,
-    startWork: async o => { const chat = { id: 'cht_1' }; o.beforeEnqueue(chat); return chat; },
-    ...over,
-  });
-  cleanup.push(() => { try { todos.close(); } catch {} });
-  return { todos, file, posts, tick: ms => { clock += ms; } };
-}
+import { setup, pat, jo, ana } from './log-fixture.mjs';
+
 const kinds = (todos, user, id) => todos.history(user, id).map(e => e.kind);
 
 test('follow-ups from a voice memo are proposals, with the memo as their source, until they are accepted', () => {
