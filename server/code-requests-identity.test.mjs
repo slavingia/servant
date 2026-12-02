@@ -14,7 +14,7 @@ const directory = fs.mkdtempSync(path.join(os.tmpdir(), "servant-code-requests-i
 process.env.SERVANT_DATA_DIR = directory;
 process.env.SERVANT_PUSH_CONFIG = path.join(directory, "push.json");
 fs.writeFileSync(process.env.SERVANT_PUSH_CONFIG, "{}");
-const config = { host: "127.0.0.1", port: 0, name: "Example team", agentName: "Agent", publicUrl: "", discoveryUrl: "", adminKey: "", upstreams: {} };
+const config = { host: "127.0.0.1", port: 0, name: "Example team", agentName: "Agent", publicUrl: "", discoveryUrl: "", adminKey: "" };
 globalThis.__servantPushSend = async () => ({ ok: true });
 
 const devices = { phone: { user: "pat", label: "Phone" }, runner: { user: "pat", label: "QA runner" }, old: { user: "pat", label: "Old laptop" }, jo: { user: "jo", label: "Phone" } };

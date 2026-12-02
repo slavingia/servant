@@ -25,7 +25,7 @@ let server, base, createInvite;
 function configure(theme) {
   fs.writeFileSync(path.join(directory, "config.json"), JSON.stringify({
     host: "127.0.0.1", port: 0, name: "Theme test", theme,
-    upstreams: { owner: { url: "http://127.0.0.1:1", key: "test" }, member: { url: "http://127.0.0.1:1", key: "test" } },
+    agent: { command: process.execPath },
   }));
 }
 

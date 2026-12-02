@@ -17,7 +17,7 @@ const directory = fs.mkdtempSync(path.join(os.tmpdir(), "servant-activity-record
 process.env.SERVANT_DATA_DIR = directory;
 process.env.SERVANT_PUSH_CONFIG = path.join(directory, "push.json");
 fs.writeFileSync(process.env.SERVANT_PUSH_CONFIG, "{}");
-const config = { host: "127.0.0.1", port: 0, name: "Example team", agentName: "Agent", publicUrl: "", discoveryUrl: "", adminKey: "", upstreams: {},
+const config = { host: "127.0.0.1", port: 0, name: "Example team", agentName: "Agent", publicUrl: "", discoveryUrl: "", adminKey: "",
   agentEgress: { mode: "ask", port: 0, always: ["models.example.gov"] }, agentCapabilities: { mode: "ask", waitSeconds: 0 } };
 globalThis.__servantPushSend = async () => ({ ok: true });
 const echo = net.createServer(socket => socket.on("data", chunk => socket.write(String(chunk).replace("ping", "pong"))));

@@ -14,7 +14,7 @@ process.env.SERVANT_PORT = "0";
 process.env.SERVANT_HOST = "127.0.0.1";
 process.env.SERVANT_SOCIAL_TICK_MS = "3600000";
 let mod, server, base, owner, member, other;
-const config = { port: 0, name: "Test server", discovery: "off", upstreams: {}, defaultAgentTier: 1 };
+const config = { port: 0, name: "Test server", discovery: "off", defaultAgentTier: 1 };
 const saveConfig = () => fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify(config));
 const X = { x: { apiKey: "a", apiSecret: "b", accessToken: "c", accessTokenSecret: "d", api: "http://x.test" }, searches: ["\"Example Org\""], spacingMinutes: 2 };
 async function api(method, route, person, body) {

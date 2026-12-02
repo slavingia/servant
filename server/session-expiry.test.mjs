@@ -28,7 +28,7 @@ const HOUR = 3_600_000, MINUTE = 60_000;
 const advance = ms => { offset += ms; };
 
 const PUBLIC = 'https://sessions.example';
-const config = { host: '127.0.0.1', port: 0, name: 'Expiring team', agentName: 'Test agent', agentAccess: 'limited', publicUrl: PUBLIC, discoveryUrl: '', adminKey: '', upstreams: {},
+const config = { host: '127.0.0.1', port: 0, name: 'Expiring team', agentName: 'Test agent', agentAccess: 'limited', publicUrl: PUBLIC, discoveryUrl: '', adminKey: '',
   emailVerification: { enabled: true, domains: ['example.gov'], mailer: { command: 'true' } }, sessionMaxHours: 12, sessionGraceHours: 72 };
 const sent = [];
 globalThis.__servantEmailSend = async m => { sent.push(m); };

@@ -19,7 +19,7 @@ process.env.SERVANT_WORKER_MODE = 'external';
 process.env.SERVANT_PUSH_CONFIG = path.join(directory, 'push.json');
 fs.writeFileSync(process.env.SERVANT_PUSH_CONFIG, '{}');
 // Email codes ON for the whole file, as on a server that requires them.
-const config = { host: '127.0.0.1', port: 0, name: 'Email-on team', agentName: 'Test agent', agentAccess: 'limited', publicUrl: '', discoveryUrl: '', adminKey: '', upstreams: {}, emailVerification: { enabled: true, domains: ['example.gov'] } };
+const config = { host: '127.0.0.1', port: 0, name: 'Email-on team', agentName: 'Test agent', agentAccess: 'limited', publicUrl: '', discoveryUrl: '', adminKey: '', emailVerification: { enabled: true, domains: ['example.gov'] } };
 const sent = [];
 globalThis.__servantEmailSend = async m => { sent.push(m); };
 let server, base, mod;

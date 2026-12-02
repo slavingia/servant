@@ -29,7 +29,7 @@ async function fixture(t) {
       s.devices[crypto.createHash('sha256').update(token).digest('hex')] = { id: `${id}-device`, userId: id };
     }
   });
-  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ host: '127.0.0.1', port: 0, upstreams: {} }));
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ host: '127.0.0.1', port: 0 }));
   const children = [], streams = [];
   t.after(async () => {
     for (const stream of streams) await stream.stop();

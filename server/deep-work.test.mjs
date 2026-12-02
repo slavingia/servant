@@ -21,10 +21,10 @@ const userOf = { owner: 'owner', ownerLaptop: 'owner', member: 'member' };
 let server, base, state;
 
 function configure(features) {
-  // Upstreams point at a closed port: no route here ever reaches the agent.
+  // The agent is a command that exists and is never started: no route here ever reaches it.
   fs.writeFileSync(path.join(directory, 'config.json'), JSON.stringify({
     host: '127.0.0.1', port: 0, name: 'Deep work test', publicUrl: 'https://deep-work.example.test',
-    upstreams: { owner: { url: 'http://127.0.0.1:1', key: 'k' }, member: { url: 'http://127.0.0.1:1', key: 'k' }, researcher: { url: 'http://127.0.0.1:1', key: 'k' } },
+    agent: { command: process.execPath },
     ...(features ? { features } : {}),
   }));
 }

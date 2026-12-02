@@ -60,7 +60,8 @@ test('a question that cannot be asked or answered is a no', async t => {
 
 test('a very long command is still asked about', async t => {
   const f = await fixture(t);
-  const command = `: ${'x'.repeat(200000)}`;
+  // Linux gives one variable 128 KB at most, and mote hands the command over in one (MOTE_CMD).
+  const command = `: ${'x'.repeat(100000)}`;
   assert.equal((await f.shell(command, f.checked)).code, 0);
   assert.equal(f.asked[0].command, command);
 });

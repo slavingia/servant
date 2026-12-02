@@ -18,7 +18,7 @@ process.env.SERVANT_PUSH_CONFIG = path.join(directory, 'push.json');
 fs.writeFileSync(process.env.SERVANT_PUSH_CONFIG, '{}');
 const mailer = { command: 'true' };
 const config = {
-  host: '127.0.0.1', port: 0, name: 'Example team', publicUrl: '', discoveryUrl: '', adminKey: '', upstreams: {},
+  host: '127.0.0.1', port: 0, name: 'Example team', publicUrl: '', discoveryUrl: '', adminKey: '',
   // The sign-in mailer is the default sender; the delay is off so the tests do not wait a minute.
   emailVerification: { enabled: true, domains: ['example.gov'], mailer },
   secureInbox: { noticeDelaySeconds: 0 },
