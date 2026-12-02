@@ -1,6 +1,6 @@
 // Private conversations use the same independent worker as channels. The API
 // only commits requests and reads this journal; losing a phone/API connection
-// never cancels the worker's upstream connection.
+// never cancels the reply the worker is running.
 import { DatabaseSync } from 'node:sqlite';
 import crypto from 'node:crypto';
 import { sourceDeviceKind } from './source-device.mjs';

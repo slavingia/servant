@@ -3442,7 +3442,7 @@ async function executePrivateTurn(turn, hooks, cfg) {
     const held = deltas.flush();
     if (held) hooks.emit("delta", { text: held });
     if (name === "tool.started") { const line = toolStatusLine(payload.tool_name, { full }); step(line, typeof payload.preview === "string" ? hide(payload.preview) : ""); setActivity(line); }
-    else if (name === "reasoning.available" || (name === "tool.progress" && payload.tool_name === "_thinking")) { step(THINKING_LINE, hide(payload.text ?? payload.delta)); setActivity(THINKING_LINE); }
+    else if (name === "reasoning.available") { step(THINKING_LINE, hide(payload.text)); setActivity(THINKING_LINE); }
     else if (name === "run.started" || name === "tool.completed" || name.startsWith("reasoning.")) setActivity(THINKING_LINE);
     else if (name === "assistant.completed") saveAssistant(payload.content || "");
   };

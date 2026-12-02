@@ -133,6 +133,10 @@ export function createMote({ command = 'mote', home, dataDir, cwd = os.homedir()
       checkpoint(`mote:${child.pid}`);
       await onAccepted();
     };
+    // A thought arrives as it grows. The app is told at once that the agent is thinking, and gets the thought itself
+    // once, whole: when words, a step or the end of the reply follow it.
+    let shown = '';
+    const think = () => { if (thought && thought !== shown) { shown = thought; onEvent('reasoning.available', { text: thought }); } };
     const receive = async event => {
       if (event.type === 'session') {
         moteId = event.id;
@@ -141,6 +145,7 @@ export function createMote({ command = 'mote', home, dataDir, cwd = os.homedir()
         onEvent('run.started', {});
         write({ type: 'prompt', text: prompt, ...(images.length ? { images } : {}) });
       } else if (event.type === 'text') {
+        think();
         const piece = filter(event.text || '');
         if (piece) { onEvent('assistant.delta', { delta: piece }); wrote = true; }
       } else if (event.type === 'note') lastNote = String(event.text || '').trim();
@@ -148,6 +153,12 @@ export function createMote({ command = 'mote', home, dataDir, cwd = os.homedir()
       else if (event.type === 'left') unread.push(event.id);
       else if (event.type === 'state') {
         const patch = event.patch || {};
+        if (patch.thought?.text && patch.thought.text !== thought) {
+          if (!patch.thought.text.startsWith(thought)) think();
+          thought = patch.thought.text;
+          onEvent('reasoning.started', {});
+        }
+        if (patch.tool_calls || patch.state === 'idle') think();
         for (const [id, call] of Object.entries(patch.tool_calls || {})) {
           if (!call) continue;
           if (!calls.has(id) && call.status === 'in_progress') {
@@ -157,7 +168,6 @@ export function createMote({ command = 'mote', home, dataDir, cwd = os.homedir()
           } else if (calls.get(id) === 'in_progress' && call.status && call.status !== 'in_progress') onEvent('tool.completed', {});
           calls.set(id, call.status || calls.get(id));
         }
-        if (patch.thought?.text && patch.thought.text !== thought) { thought = patch.thought.text; onEvent('reasoning.available', { text: thought }); }
         for (const [id, message] of Object.entries(patch.messages || {})) if (message?.text) messages.set(id, message.text);
         if (patch.state === 'idle') idle = patch;
       }
