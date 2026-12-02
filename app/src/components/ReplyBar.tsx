@@ -12,14 +12,14 @@ const native = Platform.OS !== "web";
 // The bar is there only while there is time left on the estimate. Before the first minute is up there is
 // nothing; once the usual time is spent the bar goes and the words say so ("21 min, longer than usual"), so it
 // is never a bar that sits full. It carries no number of its own: nobody measured a percentage, and a screen
-// reader hears the words. A reply waiting for the person's OK keeps its bar where it was, in grey.
-export function ReplyBar({ progress, paused, style }: { progress: number; paused: boolean; style?: StyleProp<ViewStyle> }) {
+// reader hears the words.
+export function ReplyBar({ progress, style }: { progress: number; style?: StyleProp<ViewStyle> }) {
   const styles = useStyles();
-  return <View testID="reply-time" style={[styles.row, style]}><Track progress={progress} paused={paused} /></View>;
+  return <View testID="reply-time" style={[styles.row, style]}><Track progress={progress} /></View>;
 }
 
 // Each new position is eased to. Reduce Motion gets the same bar, placed without the glide.
-function Track({ progress, paused }: { progress: number; paused: boolean }) {
+function Track({ progress }: { progress: number }) {
   const styles = useStyles();
   const still = useReduceMotion();
   const [at] = useState(() => new Animated.Value(progress));
@@ -36,7 +36,7 @@ function Track({ progress, paused }: { progress: number; paused: boolean }) {
     <View testID="reply-bar" aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
       onLayout={e => setWidth(e.nativeEvent.layout.width)} style={styles.track}>
       {/* The fill is as wide as the track and slides in from its left edge, so it moves without being laid out again. */}
-      {width ? <Animated.View style={[styles.fill, paused && styles.held, { transform: [{ translateX: at.interpolate({ inputRange: [0, 1], outputRange: [-width, 0] }) }] }]} /> : null}
+      {width ? <Animated.View style={[styles.fill, { transform: [{ translateX: at.interpolate({ inputRange: [0, 1], outputRange: [-width, 0] }) }] }]} /> : null}
     </View>
   );
 }
@@ -46,5 +46,4 @@ const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   // The same length on a phone and in a wide window. It gives way before the words beside it do.
   track: { width: 160, flexShrink: 1, minWidth: 64, height: space.xxs, borderRadius: radius.pill, backgroundColor: colors.line, overflow: "hidden" },
   fill: { width: "100%", height: space.xxs, borderRadius: radius.pill, backgroundColor: colors.blue },
-  held: { backgroundColor: colors.borderStrong },
 }));

@@ -214,12 +214,6 @@ export default function Chats() {
             </View>
             {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
             {actionError && !deleting ? <Text accessibilityRole="alert" style={styles.error}>{actionError}</Text> : null}
-            {account.user.role === 'owner' && chats?.some(chat => chat.latestTurn?.status === 'waiting_for_approval') ? <View style={styles.inbox}>
-              <Text accessibilityRole="header" style={styles.inboxTitle}>Needs your approval</Text>
-              {chats.filter(chat => chat.latestTurn?.status === 'waiting_for_approval').map(chat => <Pressable key={chat.id} accessibilityRole="button" accessibilityLabel={`Review action in ${chat.title}`} onPress={() => openChat(chat)} style={styles.approvalRow}>
-                <Text style={styles.rowTitle}>{chat.title}</Text><Text style={styles.approvalDetail}>{chat.latestTurn?.approval?.description || 'Review this action to continue.'}</Text><Text style={styles.review}>Review action →</Text>
-              </Pressable>)}
-            </View> : null}
             <View accessibilityRole="tablist" style={styles.filters}>{VIEWS.map(({ key, label }) => <Pressable key={key} accessibilityRole="tab" accessibilityLabel={key === "archived" && archived.length ? `${label}, ${archived.length}` : key === "everyone" && unreadEveryone ? `${label}, ${unreadEveryone} unread` : label} accessibilityState={{ selected: view === key }} aria-selected={view === key} onPress={() => { closeRow(); setView(key); }} style={({ pressed }) => [styles.filter, view === key && styles.selectedFilter, pressed && { opacity: 0.7 }]}>
               <Text style={[styles.filterText, view === key && styles.selectedFilterText]}>{label}</Text>
               {key === "everyone" && unreadEveryone > 0 ? <View style={styles.tabDot} /> : null}
@@ -313,7 +307,7 @@ export default function Chats() {
                             {time?.text ? <Text style={styles.turnTime}>· {time.text}</Text> : null}
                           </View>
                           : <Text style={styles.turnLabel}>{agentTurnLabel(item.latestTurn!)}</Text>}
-                          {time && time.progress !== null ? <ReplyBar progress={time.progress} paused={time.paused} style={styles.turnBar} /> : null}</View>
+                          {time && time.progress !== null ? <ReplyBar progress={time.progress} style={styles.turnBar} /> : null}</View>
                         : <View style={styles.privateTag}>
                           {item.shared === true ? <AppIcon name="people" size={12} color={colors.muted} /> : null}
                           <Text style={[styles.preview, unread > 0 && { color: colors.ink }]} numberOfLines={1}>{lastLine(item, "You") || (item.shared === true ? "Shared" : "")}</Text>
@@ -342,9 +336,6 @@ export default function Chats() {
 
 const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.background },
-  inbox: { marginHorizontal: space.side, marginBottom: space.md, padding: space.md, backgroundColor: colors.blueSoft, borderRadius: radius.lg },
-  inboxTitle: { ...typography.bodyStrong, color: colors.brandText, marginBottom: space.xs },
-  approvalRow: { paddingVertical: space.xs, gap: space.xxs }, approvalDetail: { ...typography.caption, color: colors.ink }, review: { ...typography.captionStrong, color: colors.blue, ...linkUnderline },
   rowCopy: { flex: 1, minWidth: 0 }, rowTop: { flexDirection: "row", alignItems: "center" }, byline: { ...typography.meta, color: colors.muted, marginTop: space.xxs }, privateTag: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: space.xxs, marginTop: space.xxs, marginRight: space.sm }, preview: { ...typography.caption, color: colors.muted, flexShrink: 1 }, turnLive: { flex: 1, minWidth: 0, marginTop: space.xxs, marginRight: space.sm }, turnLiveText: { ...typography.meta, color: colors.blue }, turnLine: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: space.xxs }, turnTime: { ...typography.meta, color: colors.muted }, turnBar: { marginTop: space.xxs }, turnLabel: { ...typography.meta, flex: 1, color: colors.blue, marginTop: space.xxs, marginRight: space.sm },
   header: { minHeight: 60, paddingLeft: space.side, paddingRight: space.xs, paddingVertical: space.xs, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.xs },
   title: { ...typography.title, color: colors.ink, flexShrink: 1 },

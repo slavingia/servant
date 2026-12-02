@@ -1,12 +1,11 @@
 import type { Attachment, Message } from "./server";
-import { parseAgentTurn, parseApproval, type AgentTurn, type AgentApproval } from './agent-turns.ts';
+import { parseAgentTurn, type AgentTurn } from './agent-turns.ts';
 import { parseSourceDevice } from './message-device.ts';
 import { parsePoster } from './message-poster.ts';
 import { parseConnectParts, type ConnectPart } from './connections.ts';
 
 export type StreamEvent =
   | { type: "turn"; turn: AgentTurn }
-  | { type: "approval"; approval: AgentApproval }
   | { type: "delta"; text: string }
   | { type: "status"; text: string }
   | { type: "sent"; message: Message }
@@ -14,7 +13,7 @@ export type StreamEvent =
   | { type: "error"; message: string }
   | { type: "done" };
 
-// Keep work and approval updates live, but publish the reply as one message.
+// Keep work updates live, but publish the reply as one message.
 // A dropped connection never flushes an unfinished reply into the conversation.
 export function bufferAgentReply(onEvent: (event: StreamEvent) => void): (event: StreamEvent) => void {
   let text = "";
@@ -54,7 +53,6 @@ function attachments(value: unknown): Attachment[] | undefined {
 // The wire carries attachment metadata, never raw image bytes or remote URLs.
 export function parseAgentEvent(name: string, payload: Record<string, unknown>): StreamEvent | null {
   if (name === 'turn') { const turn = parseAgentTurn(payload.turn); return turn ? { type: 'turn', turn } : null; }
-  if (name === 'approval') { const approval = parseApproval(payload.approval); return approval ? { type: 'approval', approval } : null; }
   const text = typeof payload.text === "string" ? payload.text : "";
   if (name === "delta" || name === "status") return { type: name, text };
   if (name === "error") return { type: "error", message: typeof payload.message === "string" ? payload.message : "The agent hit a problem" };

@@ -26,7 +26,7 @@ export function AgentProgress({ line: current, turn }: { line: string; turn: Age
     <LiveStatus text={line} style={styles.line} announce />
     {time.text ? <Text accessibilityLabel={time.spoken} style={styles.since}>· {time.text}</Text> : null}
   </>;
-  const bar = time.progress === null ? null : <ReplyBar progress={time.progress} paused={time.paused} style={styles.bar} />;
+  const bar = time.progress === null ? null : <ReplyBar progress={time.progress} style={styles.bar} />;
   // Nothing to open yet: plain words, not a button that does nothing.
   if (!steps.length) return <View style={styles.wrap}><View testID="agent-progress" style={styles.head}>{words}</View>{bar}</View>;
   return (
