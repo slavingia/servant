@@ -2,11 +2,20 @@
 
 Agents for public servants.
 
-Servant gives a public-sector team an agent it can ask for help, on a server the team runs. It is a phone app, a Mac app and a small server that runs on a computer you control. The people you invite can ask the agent running on that computer for help from anywhere, in private agent chats or alongside colleagues in channels, direct messages and threads, without putting the conversation through a consumer chat service. Messages are encrypted from the app to your server inside HTTPS, and the server's private key never leaves your machine. There is no hosted Servant service in the message path: the only addresses the project maintains are the optional browser join page and the Mac download page, and `webUrl` and `downloads` in `config.json` point an instance at your own.
+Servant gives a public-sector team an agent it can ask for help, on a computer the team controls.
+
+- **Three parts:** a phone app, a Mac app, and a small server you run yourself.
+- **One agent, many people:** the people you invite ask the agent on that computer for help from anywhere, in private agent chats or alongside colleagues in channels, direct messages and threads.
+- **Your conversations stay yours:** nothing goes through a consumer chat service. Messages are encrypted from the app to your server inside HTTPS, and the server's private key never leaves your machine.
+- **No hosted service in the message path:** the only addresses the project maintains are the optional browser join page and the Mac download page, and `webUrl` and `downloads` in `config.json` point an instance at your own.
 
 Servant is an independent open-source project and is not affiliated with any government agency.
 
-**Status:** early software, released into the public domain under [CC0 1.0](LICENSE). Expect rough edges. The encryption protocol has not had an independent audit. Read [SECURITY.md](SECURITY.md) before you put real work through it, and note that organizations handling regulated data need their own security review before putting it through Servant.
+**Status:** early software, released into the public domain under [CC0 1.0](LICENSE).
+
+- Expect rough edges.
+- The encryption protocol has not had an independent audit.
+- Read [SECURITY.md](SECURITY.md) before you put real work through it. Organizations handling regulated data need their own security review first.
 
 | Agent chat with a photo | The reply, with an image |
 | --- | --- |
@@ -19,7 +28,7 @@ More captures of channels, threads, direct messages and invites are in [docs/sho
 - [Get the apps](#get-the-apps)
 - [Quickstart](#quickstart)
 - [How it works](#how-it-works)
-- [Self-hosting](#self-hosting)
+- [Guides](#guides)
 - [Features](#features)
 - [Security notes](#security-notes)
 - [Build your own client (MCP)](#build-your-own-client-mcp)
@@ -57,7 +66,9 @@ node server.mjs invite --owner      # in a second terminal: a one-time sign-in l
 node server.mjs invite              # a join link for your team
 ```
 
-Server settings live in `server/data/config.json` (or `$SERVANT_DATA_DIR/config.json`); every key is optional. Until you give the server a public address (a [stable relay](docs/relay-transport.md) or a tunnel), invite links work only on the same computer.
+- Server settings live in `server/data/config.json` (or `$SERVANT_DATA_DIR/config.json`). Every key is optional.
+- Until you give the server a public address (a [stable relay](docs/relay-transport.md) or a tunnel), invite links work only on the same computer.
+- To set up the agent, see [the agent](docs/agent.md).
 
 **2. Build the phone app.** Use the download link your team provides, or build the Expo app in `app/` under your own bundle id and accounts.
 
@@ -67,7 +78,10 @@ npm ci
 SERVANT_BUNDLE_ID=com.yourorg.servant npx expo run:ios      # or run:android, or eas build
 ```
 
-`SERVANT_BUNDLE_ID` (default `com.example.servant`) sets the iOS bundle id and Android package; the share extension is `<id>.share`, and its app group `group.<id>`. Run the server with the same value so push notifications reach the app. `npx expo start --web` gives you a browser build for trying things out. See [app/AGENTS.md](app/AGENTS.md).
+- `SERVANT_BUNDLE_ID` (default `com.example.servant`) sets the iOS bundle id and Android package. The share extension is `<id>.share`, and its app group `group.<id>`.
+- Run the server with the same value so push notifications reach the app.
+- `npx expo start --web` gives you a browser build for trying things out.
+- See [app/AGENTS.md](app/AGENTS.md) for more.
 
 **3. Build the Mac app (optional).**
 
@@ -99,28 +113,40 @@ Open the invite link, or in the Mac app choose **Paste an invite link**. On a ph
 - **Relay** (`relay/`): the optional [stable relay](docs/relay-transport.md), a Cloudflare Worker, gives the server a fixed address and forwards encrypted traffic over an outbound connection. It needs no gist or GitHub login. Legacy quick tunnels remain supported.
 - **MCP** (`mcp/`): an MCP server and client library so other tools can sign in like the Mac app. See [MCP](docs/mcp.md).
 
-## Self-hosting
+## Guides
 
-- [Deployment](docs/deployment.md): running the server as macOS services, staged API releases, traffic switching, durable workers and rollback
-- [Linux](docs/linux.md): running the server on a Linux host (cloud VM or data center) with systemd
-- [The log](docs/log.md): what is planned, in progress, blocked and done, read in the app and changed by telling Agent; updates to paste, and files for a repository
-- [The log in Jira](docs/jira.md): the field mapping, the jira-sync skill for an agent that can reach Jira, and a one-command CSV import
+Running a server
+
+- [Deployment](docs/deployment.md): the server as macOS services, staged releases, the worker and rollback
+- [Linux](docs/linux.md): a Linux host (cloud VM or data center) with systemd
 - [Stable relay](docs/relay-transport.md): a fixed public address without exposing the machine
-- [Notifications](docs/notifications.md): APNs and FCM credentials, browser notifications (web push), and exactly what Apple, Google and browser push services can see
-- [Performance](docs/performance.md): what was measured in a browser, how to measure it again, and what is not known about phones.
-- [Public testing](docs/public-testing.md): a public TestFlight link and Play open testing, from the release scripts
+- [Notifications](docs/notifications.md): APNs, FCM and web push, and exactly what Apple, Google and browsers can see
 - [Email sign-in](docs/email-sign-in.md): work-email codes, allowed domains and the mailer command
-- [Encryption](docs/encryption.md) and [member security](docs/member-security.md): the protocol and the limited member agent
-- [Sharing a prototype with a business owner](docs/prototype-reviews.md): a link by email, a code to confirm, right-click to comment, comments arrive in the prototype's chat
-- [Entitlements](docs/entitlements.md) and the [agent's network gate](docs/agent-egress.md): who may have the agent work with what, and a sandbox that refuses everything else
-- [The agent](docs/agent.md): setting up mote, what each person's agent can do, what it costs in tokens and how to check, and moving a server from Hermes
-- [The onboarding tour](docs/onboarding-tour.md): a new person chooses their role and sees their access level, their daily limit in dollars and where their data goes
-- [Access tokens](docs/access-tokens.md): use Servant from a script or a shell where nothing can be installed, with a token you make and can revoke
-- [Connections](docs/connections.md): each person's own GitHub or Jira token, so the agent works as them, with only their access
-- [Code requests](docs/code-requests.md): automation running as you asks your phone for a one-time sign-in code instead of stopping
+- [OTA updates](docs/ota.md) and [public testing](docs/public-testing.md): interface updates, a public TestFlight link and Play open testing
+- [Performance](docs/performance.md): what was measured in a browser, and what is not known about phones
+
+The agent
+
+- [The agent](docs/agent.md): setting up mote, what each person's agent can do, what it costs in tokens, and moving a server from Hermes
+- [Entitlements](docs/entitlements.md) and the [network gate](docs/agent-egress.md): who may have the agent work with what, and a sandbox that refuses everything else
+- [Connections](docs/connections.md): each person's own GitHub or Jira token, so the agent works as them
+- [Member security](docs/member-security.md): the limited agent for members
+
+Security and records
+
+- [Encryption](docs/encryption.md): the protocol between the app and your server
+- [Access tokens](docs/access-tokens.md): Servant from a script or a shell where nothing can be installed
+- [Code requests](docs/code-requests.md): automation asks your phone for a one-time sign-in code instead of stopping
 - [Records preservation](docs/records-management.md) and the [business information filter](docs/business-info-filter.md)
-- [Architecture diagrams](docs/architecture/README.md): current system, security, design and technical diagrams (Mermaid sources and renders)
-- [Projects](docs/projects.md), [OTA updates](docs/ota.md) and the [design system](docs/design-system.md)
+- [Architecture diagrams](docs/architecture/README.md): the current system, security and design
+
+Working as a team
+
+- [The log](docs/log.md): what is planned, in progress, blocked and done, changed by telling Agent
+- [The log in Jira](docs/jira.md): the field mapping, the jira-sync skill and a CSV import
+- [Projects](docs/projects.md) and [sharing a prototype](docs/prototype-reviews.md): a link by email, and comments that arrive in the prototype's chat
+- [The onboarding tour](docs/onboarding-tour.md): a new person sees their access level, their daily limit and where their data goes
+- [The design system](docs/design-system.md): shared tokens, components and navigation
 
 ## Features
 
@@ -147,7 +173,7 @@ The feature guide, [docs/features.md](docs/features.md), covers each of these:
 
 - Every request to the server needs a device token. Personal invites are single-use, team join links expire, and every invite carries the server's public key.
 - Message traffic is encrypted from the app to a key held by your server, inside HTTPS. The app pins that key from the invite and never falls back to plaintext. The server's private key never leaves its machine. See [Encryption through the tunnel](docs/features.md#encryption-through-the-tunnel).
-- The agent API listens on localhost only. Only the server can reach it.
+- There is no agent API to reach. The agent is a process the server starts for one reply and ends with it.
 - The owner can revoke any device, or remove a person, right away.
 - Crash diagnostics are sent to Google Firebase Crashlytics in native builds that include your Firebase config. Message encryption does not cover crash telemetry, push notification previews or the model provider. The [external-service inventory](docs/ato-data-flows.md) records those boundaries for security review.
 - Organizations handling regulated data need their own security review before putting it through Servant. Until then, use it only for non-sensitive work.
@@ -156,9 +182,7 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## Build your own client (MCP)
 
-Anyone on a server can connect Claude, Codex, Cursor or their own vibe-coded app to it.
-The `mcp/` server signs in like the Mac app (you approve it on your phone) and uses the
-same encrypted API, with your permissions. See [MCP](docs/mcp.md).
+Anyone on a server can connect Claude, Codex, Cursor or their own app to it. The `mcp/` server signs in like the Mac app (you approve it on your phone) and uses the same encrypted API, with your permissions. See [MCP](docs/mcp.md).
 
 ## Layout
 
@@ -172,8 +196,6 @@ deploy/    Mac installer (deploy/mac) and Linux installer and systemd units (dep
 scripts/   release helpers, the agent's sandbox wrapper and the scrub check
 docs/      design notes, operator guides and captures
 ```
-
-For shared UI tokens, components, and navigation patterns, see the [design system](docs/design-system.md).
 
 ## What's next
 
