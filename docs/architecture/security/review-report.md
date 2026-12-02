@@ -46,7 +46,7 @@ Read this first: **most of these controls ship turned off**, so that a small tea
 
 **Done:**
 - The agent's check is decided for a person, in a project, for one of four actions: read files, change files, read GitHub, change GitHub. Allowing one for a project says nothing about another project.
-- A project's grant covers that project's folder and repository only. The agent's bridge reports the paths and repositories each tool call names; one that points outside, including through a link, is asked about separately.
+- A project's grant covers that project's folder and repository only. Servant reads the paths and repositories each command names; one that points outside, including through a link, is asked about separately.
 - With the checks on, nothing is allowed until someone who holds it allows it.
 - `docs/entitlements.md` has the decision table for a tool call, matched to the code.
 
@@ -98,8 +98,6 @@ None of the following is on until the operator sets it in the server's `config.j
 | `SERVANT_SANDBOX_DENY_PATHS` | Closes the server's keys and databases to the agent |
 | `"entitlementGrantDays": 90` | Standing grants expire |
 | `"agentAccess": "limited"` | Members get an agent with no tools |
-
-The agent bridge on the server's computer has to be the current version for per-project folder and repository checks to apply.
 
 ## Follow-ups
 

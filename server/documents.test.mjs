@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createDocumentStore, documentMime, documentNotice, DOCUMENT_CHUNK, MAX_DOCUMENT } from "./documents.mjs";
-import { hermesInput } from "./media.mjs";
+import { agentInput } from "./media.mjs";
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "servant-docs-"));
 const b64 = buffer => buffer.toString("base64");
@@ -55,12 +55,15 @@ test("documents are never typed as images or videos, even when named like one", 
 
 test("the agent gets a note, not image parts; only the full agent sees the path", () => {
   const doc = { name: "Hero.sketch", mime: "application/x-sketch", data: Buffer.alloc(0), size: 30_000_000, file: "/data/chat-files/c/upl_x/Hero.sketch" };
-  const full = hermesInput("Use this", [doc], { full: true });
-  assert.ok(full.every(part => part.type === "text"));
-  assert.match(full.at(-1).text, /saved at \/data\/chat-files/);
-  const member = hermesInput("Use this", [doc]);
-  assert.ok(member.every(part => part.type === "text"));
+  const full = agentInput("Use this", [doc], { full: true });
+  assert.deepEqual(full.images, []);
+  assert.match(full.text, /^Use this\n\n/);
+  assert.match(full.text, /saved at \/data\/chat-files/);
+  const member = agentInput("Use this", [doc]);
+  assert.deepEqual(member.images, []);
   assert.doesNotMatch(JSON.stringify(member), /chat-files/);
+  // A document named like a picture is still a document: it is never sent as one.
+  assert.deepEqual(agentInput("", [{ ...doc, name: "shot.png", mime: "image/png" }], { full: true }).images, []);
   assert.match(documentNotice([doc]), /Hero\.sketch.*30,000,000 bytes/);
 });
 

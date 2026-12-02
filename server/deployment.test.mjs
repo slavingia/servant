@@ -78,6 +78,8 @@ test('release staging excludes data, credentials, tests and symlinks and verifie
   fs.writeFileSync(path.join(sourceDir,'server.test.mjs'),'not shipped');
   fs.writeFileSync(path.join(sourceDir,'encrypted-test-client.mjs'),'not shipped');
   fs.writeFileSync(path.join(sourceDir,'data','state.json'),'secret');
+  // The stand-in agent the tests use is not shipped.
+  fs.writeFileSync(path.join(sourceDir,'fake-mote.mjs'),'not shipped');
   const staged=stageRelease({sourceDir,runtimeDir,id:'one'});
   assert.deepEqual(fs.readdirSync(staged.directory).sort(),['manifest.json','server.mjs']);
   assert.equal(fs.statSync(path.join(staged.directory,'server.mjs')).mode&0o777,0o400);

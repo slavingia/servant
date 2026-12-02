@@ -31,7 +31,7 @@ Every answer is JSON. An error has \`error.code\` and \`error.message\`; the mes
 | \`POST /work/<id>/shares\` | The same body and answer as sharing a prototype, for a prototype or an app preview. |
 | \`POST /work\` | Body \`{ "project": "permits", "folder": "pages/permit-claim", "title": "Permit claim page" }\`. Puts a copy of that folder of a project you are in on the server, so it can be sent for review. The folder needs an \`index.html\`, and it must be a folder inside the project: a whole project is refused. Answers with the \`work\` (its \`id\` and \`url\`) and \`share\`, the address to send it from. Send it again after changes to replace the copy; links stay the same. |
 | \`POST /agent\` | Body \`{ "text": "…" }\` starts a new chat with your agent; add \`"chatId"\` to continue one of yours. Answers at once with \`chatId\` and \`turnId\`; the agent works in the background. |
-| \`GET /agent/<chatId>\` | \`working\` (true while the agent is busy), \`needsApproval\`, and the messages so far with the agent's \`reply\` to each. |
+| \`GET /agent/<chatId>\` | \`working\` (true while the agent is busy), and the messages so far with the agent's \`reply\` to each. |
 | \`POST /feedback\` | Body \`{ "kind": "bug", "text": "what happened", "where": "what you were doing" }\`. Tells the people who run Servant that something broke, was slow, got in the way or was confusing. \`kind\` is \`bug\`, \`friction\`, \`slow\`, \`confusing\` or \`idea\`. Up to 4,000 characters, five reports an hour. |
 | \`GET /feedback\` | Your own reports and what became of each. |
 
@@ -91,7 +91,7 @@ Ask your agent something and wait for the answer:
 \`\`\`powershell
 $body = @{ text = "Summarize what changed in the refund prototype this week" } | ConvertTo-Json
 $sent = Invoke-RestMethod "$Servant/agent" -Method Post -Headers $Headers -ContentType "application/json" -Body $body
-do { Start-Sleep 5; $chat = Invoke-RestMethod "$Servant/agent/$($sent.chatId)" -Headers $Headers } while ($chat.working -and -not $chat.needsApproval)
+do { Start-Sleep 5; $chat = Invoke-RestMethod "$Servant/agent/$($sent.chatId)" -Headers $Headers } while ($chat.working)
 $chat.turns[-1].reply
 \`\`\`
 
@@ -102,7 +102,7 @@ $chat.turns[-1].reply
 - The review \`link\` shows the prototype to whoever opens it. Leaving a comment, and joining when invited, need a code sent to the person's own address, typed on that page; the invite is never in the message.
 - A message to the agent is checked the way one typed in the app is: a credential in it is refused, and personal
   information gets a warning (send again with \`"confirmPii": true\` to send it anyway).
-- When the agent needs an approval, \`needsApproval\` is true: approve it in the Servant app.
+- When the agent needs an entitlement you don't hold, its reply says who was asked. Entitlements are asked for and given in the Servant app.
 - Requests are limited per token each minute. A token ends on the day chosen when it was made, or when you revoke it.
 `;
 }

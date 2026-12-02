@@ -53,7 +53,7 @@ try {
   const apiUrl = `http://127.0.0.1:${port}`;
   const pushConfig = path.join(scratch, 'push-disabled.json');
   fs.writeFileSync(pushConfig, '{}\n', { mode: 0o600 });
-  fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ host: '127.0.0.1', port, name: 'Example server', publicUrl: apiUrl, discovery: 'off', discoveryUrl: '', upstreams: {} }), { mode: 0o600 });
+  fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ host: '127.0.0.1', port, name: 'Example server', publicUrl: apiUrl, discovery: 'off', discoveryUrl: '', agent: { command: path.join(scratch, 'no-agent') } }), { mode: 0o600 });
   const env = {
     ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(SERVANT_|HERMES_|API_SERVER_KEY$)/.test(key))),
     SERVANT_DATA_DIR: data, SERVANT_RUNTIME_DIR: runtime, SERVANT_HOST: '127.0.0.1', SERVANT_PORT: String(port),

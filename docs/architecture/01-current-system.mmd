@@ -15,9 +15,9 @@ flowchart LR
     PUB["Public pages<br/>/review, /p, /a, join and inbox"]
     LIVE["Live connection<br/>events with opaque ids"]
     WK["Push worker<br/>durable alert queue"]
-    GOV["Agent governance<br/>entitlements, approvals,<br/>action log"]
+    GOV["Agent governance<br/>entitlements, manager approvals,<br/>action log"]
     GATE["Agent network gate<br/>localhost proxy"]
-    SAND["OS sandbox<br/>agent + Hermes bridge"]
+    SAND["OS sandbox<br/>mote, one process per reply"]
     DATA[("Data directory<br/>SQLite, files, recordings,<br/>previews, keys")]
   end
 
@@ -38,7 +38,7 @@ flowchart LR
   API --> WK --> PUSH
   API --> GOV --> DATA
   API -- "agent turn" --> SAND
-  SAND -- "file or GitHub tool check" --> GOV
+  SAND -- "each shell command asked about" --> GOV
   SAND -- "all outbound traffic" --> GATE
   GATE --> MODEL
   GATE --> NET

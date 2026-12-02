@@ -3,7 +3,7 @@
 The Mac app packages the Expo web application with Electron. It bundles the app
 locally, opens external web links in the default browser, and saves its account
 using macOS Keychain-backed encryption. It does not run the Servant server or
-Hermes on a teammate’s computer.
+the agent on a teammate’s computer.
 
 Electron 45.2.1 requires **macOS 13 Ventura or later**. Release packages are built
 separately for Apple silicon (`arm64`) and Intel (`x64`).

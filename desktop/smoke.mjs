@@ -60,12 +60,13 @@ try {
   const instance = { data: path.join(scratch, 'instance/data'), runtime: path.join(scratch, 'instance/runtime'), url: `http://127.0.0.1:${port}` };
   for (const directory of [instance.data, instance.runtime]) fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
   // Match automated server-suite isolation: fresh config and transport identity,
-  // no host upstreams, no push/discovery/tunnel, and no inherited live settings.
+  // no agent (a command that is not there, so a mote installed on this Mac is never started), no
+  // push/discovery/tunnel, and no inherited live settings.
   const pushConfig = path.join(scratch, 'push-disabled.json');
   fs.writeFileSync(pushConfig, '{}\n', { mode: 0o600, flag: 'wx' });
   fs.writeFileSync(path.join(instance.data, 'config.json'), JSON.stringify({
     host: '127.0.0.1', port, name: 'Servant Test', agentName: 'Test Agent', publicUrl: instance.url,
-    discovery: 'off', discoveryUrl: '', upstreams: {},
+    discovery: 'off', discoveryUrl: '', agent: { command: path.join(scratch, 'no-agent') },
   }), { mode: 0o600, flag: 'wx' });
   const inherited = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(SERVANT_|HERMES_|API_SERVER_KEY$)/.test(key)));
   const env = { ...inherited, SERVANT_DATA_DIR: instance.data, SERVANT_RUNTIME_DIR: instance.runtime,

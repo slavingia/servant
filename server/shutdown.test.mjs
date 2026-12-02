@@ -1,4 +1,3 @@
-import { restrictedTestCapabilities } from "./test-hermes-capabilities.mjs";
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -15,6 +14,7 @@ import { createStateStore } from './state-store.mjs';
 import { testFetch } from './encrypted-test-client.mjs';
 import { serverIdentity } from './secure-transport.mjs';
 import { sealRequest } from '../app/src/lib/tunnel-crypto.ts';
+import { fakeMote } from './fake-mote-control.mjs';
 
 async function until(check) {
   for (let i = 0; i < 250; i++) {
@@ -27,19 +27,10 @@ async function until(check) {
 
 async function fixture(t, { timeout = 5000, harness = false } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'servant-shutdown-'));
-  const turns = [];
-  const upstream = http.createServer(async (req, res) => {
-    if (req.method === "GET" && req.url === "/v1/capabilities") return res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(restrictedTestCapabilities));
-    for await (const _ of req) { /* consume body */ }
-    if (req.url.endsWith('/chat/stream')) {
-      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-      res.write('event: assistant.delta\ndata: {"delta":"Working"}\n\n');
-      turns.push(() => res.end('event: assistant.completed\ndata: {"content":"Finished safely"}\n\n'));
-    } else res.writeHead(200, { 'Content-Type': 'application/json' }).end(req.url.endsWith('/messages') ? '{"data":[]}' : '{}');
-  });
-  await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve));
-  const up = { url: `http://127.0.0.1:${upstream.address().port}`, key: 'fake-key' };
-  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ host: '127.0.0.1', port: 0, upstreams: { owner: up, member: up } }));
+  // Each reply waits until the test finishes it, so a shutdown can arrive while the agent is still working.
+  const agent = fakeMote(dir, { control: true });
+  const turns = { get length() { return agent.turns().length; }, 0: () => agent.finish(agent.turns()[0], 'Finished safely') };
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ host: '127.0.0.1', port: 0 }));
   fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({
     users: { u: { id: 'u', name: 'Test', role: 'owner' } },
     devices: { [crypto.createHash('sha256').update('test-token').digest('hex')]: { id: 'd', userId: 'u' } },
@@ -57,7 +48,7 @@ async function fixture(t, { timeout = 5000, harness = false } = {}) {
     });
   `] : [serverUrl.pathname];
   const child = spawn(process.execPath, args, {
-    env: { ...process.env, SERVANT_DATA_DIR: dir, SERVANT_PORT: '0', SERVANT_SHUTDOWN_TIMEOUT_MS: String(timeout) },
+    env: { ...process.env, ...agent.env, SERVANT_DATA_DIR: dir, SERVANT_PORT: '0', SERVANT_SHUTDOWN_TIMEOUT_MS: String(timeout) },
     stdio: ['ignore', 'pipe', 'pipe', ...(harness ? ['ipc'] : [])],
   });
   let output = '';
@@ -67,8 +58,6 @@ async function fixture(t, { timeout = 5000, harness = false } = {}) {
   t.after(async () => {
     if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
     await exited;
-    upstream.closeAllConnections();
-    await new Promise(resolve => upstream.close(resolve));
     fs.rmSync(dir, { recursive: true, force: true });
   });
   const base = await until(() => output.match(/listening on (http:\/\/127.0.0.1:\d+)/)?.[1]);

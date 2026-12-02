@@ -45,7 +45,7 @@ export async function startWorker({ directory, createServices, intervalMs = 250,
     const interrupted = services.messaging.recoverInterruptedJobs();
     if (interrupted) log.warn(`[servant] ${interrupted} interrupted agent job(s) require a new request; none were replayed`);
     const privateTurns = services.agentTurns?.recoverInterrupted();
-    if (privateTurns) log.warn(`[servant] recovered ${privateTurns} private turn(s); existing Hermes runs resume without replaying prompts`);
+    if (privateTurns) log.warn(`[servant] ${privateTurns} agent repl${privateTurns === 1 ? 'y was' : 'ies were'} cut short by the restart; what they had written is kept and marked interrupted`);
   } catch (error) {
     try { services?.push.close?.(); }
     finally {

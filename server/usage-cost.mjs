@@ -1,10 +1,9 @@
 // Roughly what a daily token limit comes to in dollars, for the owner's person sheet.
 //
-// A role's limit is a number of tokens; an owner thinks in money. Each role runs on one of the server's agents
-// (owner, member or researcher: `upstreams` in config.json), and each agent runs whatever model its own profile
-// names. The server cannot see that model, so the owner may say it here, with what it costs:
+// A role's limit is a number of tokens; an owner thinks in money. Every role's agent is mote with the model its home
+// names (docs/agent.md). The server does not read that home, so the owner may say the model here, with what it costs:
 //
-//   "upstreams": { "owner": { "url": "…", "key": "…", "model": "example-model", "usdPerMillion": { "input": 3, "output": 15 } } }
+//   "agent": { "model": "example-model", "usdPerMillion": { "input": 3, "output": 15 } }
 //
 // A model this file knows (KNOWN_MODELS) needs no `usdPerMillion`. A role whose agent has neither field is
 // taken to run DEFAULT_ROLE_MODEL. Anything else uses the same figures the usage report does and names no

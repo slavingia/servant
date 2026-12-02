@@ -10,7 +10,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
-import http from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -21,6 +20,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { testFetch } from '../server/encrypted-test-client.mjs';
 import { serverIdentity } from '../server/secure-transport.mjs';
 import { TERMS_VERSION, TERMS_ITEMS } from '../server/terms.mjs';
+import { fakeMote } from '../server/fake-mote-control.mjs';
 
 const repository = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const require = createRequire(path.join(repository, 'desktop/package.json'));
@@ -56,39 +56,16 @@ const stop = async child => {
   if (child.exitCode === null) child.kill('SIGKILL');
 };
 
-let browser, apiServer, webServer, page, hermes;
+let browser, apiServer, webServer, page;
 let serverOutput = '', webOutput = '';
 const pageErrors = [];
 const externalRequests = [];
 
 try {
-  // A local synthetic Agent speaks the same session/SSE protocol as Hermes.
-  // It completes only the fixture task; no real model or network service is used.
-  const sessions = new Map();
-  hermes = http.createServer(async (req, res) => {
-    const chunks = [];
-    for await (const chunk of req) chunks.push(chunk);
-    const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : {};
-    const json = (status, value) => res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(value));
-    if (req.method === 'POST' && req.url === '/api/sessions') {
-      sessions.set(body.id, []);
-      return json(201, { session: { id: body.id } });
-    }
-    const match = req.url.match(/^\/api\/sessions\/([^/]+)(\/.*)?$/);
-    const id = match && decodeURIComponent(match[1]);
-    if (!sessions.has(id)) return json(404, {});
-    if (req.method === 'GET') return json(200, match[2] === '/messages' ? { data: sessions.get(id) } : { session: { id } });
-    if (req.method !== 'POST' || match[2] !== '/chat/stream') return json(404, {});
-    const reply = 'Finished the example follow-up.\n<servant-todo-done/>';
-    sessions.get(id).push({ role: 'user', content: body.message }, { role: 'assistant', content: reply });
-    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-    const emit = (name, value) => res.write(`event: ${name}\ndata: ${JSON.stringify(value)}\n\n`);
-    emit('run.started', {});
-    emit('assistant.completed', { content: reply });
-    emit('run.completed', { usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } });
-    emit('done', {}); res.end();
-  });
-  await new Promise(resolve => hermes.listen(0, '127.0.0.1', resolve));
+  // A stand-in for the agent completes only the fixture task, on the full agent; no real model or network service
+  // is used. The agent with no tools (chat titles) has nothing to say here.
+  const agent = fakeMote(scratch, { script: `export default ({ home }) => (home.endsWith('/agent/home')
+  ? 'Finished the example follow-up.\\n<servant-todo-done/>' : { fail: 'No agent for this in the fixture' });\n` });
   const port = await freePort();
   const apiUrl = `http://127.0.0.1:${port}`;
   const pushConfig = path.join(scratch, 'push-disabled.json');
@@ -96,14 +73,13 @@ try {
   fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({
     host: '127.0.0.1', port, name: 'Saved messages test', publicUrl: apiUrl,
     discovery: 'off', discoveryUrl: '', defaultAgentTier: 3,
-    upstreams: { owner: { url: `http://127.0.0.1:${hermes.address().port}`, key: 'synthetic-local-key' } },
   }), { mode: 0o600 });
   const env = {
     ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(SERVANT_|HERMES_|API_SERVER_KEY$)/.test(key))),
     SERVANT_DATA_DIR: data, SERVANT_RUNTIME_DIR: runtime,
     SERVANT_HOST: '127.0.0.1', SERVANT_PORT: String(port), SERVANT_PUBLIC_URL: apiUrl,
     SERVANT_DISCOVERY_URL: '', SERVANT_PUSH_CONFIG: pushConfig,
-    SERVANT_WORKER_MODE: 'internal', SERVANT_SHUTDOWN_TIMEOUT_MS: '1000',
+    SERVANT_WORKER_MODE: 'internal', SERVANT_SHUTDOWN_TIMEOUT_MS: '1000', ...agent.env,
   };
   const serverEntry = path.join(repository, 'server/server.mjs');
   const startApi = async () => {
@@ -551,6 +527,5 @@ try {
   await browser?.close();
   await stop(webServer);
   await stop(apiServer);
-  if (hermes) await new Promise(resolve => hermes.close(resolve));
   fs.rmSync(scratch, { recursive: true, force: true });
 }

@@ -14,7 +14,7 @@ process.env.SERVANT_DATA_DIR = dir;
 process.env.SERVANT_PORT = "0";
 process.env.SERVANT_HOST = "127.0.0.1";
 let mod, server, base, owner, member, other, entry;
-const config = { port: 0, name: "Test server", discovery: "off", upstreams: {} };
+const config = { port: 0, name: "Test server", discovery: "off" };
 const saveConfig = () => fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify(config));
 const payload = { abbreviation: "omw", fullName: "On my way!" };
 async function api(method, route, person, body) {

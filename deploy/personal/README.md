@@ -59,9 +59,9 @@ Keep the personal service separate:
 
 Create its private `data/config.json` before first install. Set a personal `name`,
 `host` to `127.0.0.1`, `port` to `8790`, `publicUrl` and `joinUrl` to the public URL,
-`discovery` to `off`, and `upstreams` to `{}` until a separate personal agent is
-configured. Omitting `upstreams` would use the default localhost agent services;
-do not reuse another team’s agent keys, data, projects, or configuration.
+`discovery` to `off`, and `agent` to `{ "command": "/nonexistent" }` until a separate personal agent is
+configured. Omitting `agent` would start the `mote` on the `PATH` with a home in this data folder;
+do not reuse another team’s agent home, keys, data, projects, or configuration.
 
 Run the Mac installer with the isolated paths and label:
 
@@ -157,7 +157,7 @@ The initial backend is immutable release
 `20261111T192516Z-personal-0dbe44c584ef`, built from clean commit
 `0dbe44c584ef27d3c3b4f1d96b6aed17458c5377`. It uses the paths and labels above;
 all three launch agents load automatically at login. Personal APNs configuration
-is explicit on the supervisor and worker. No personal Hermes upstream or Android
+is explicit on the supervisor and worker. No personal agent or Android
 push provider is configured.
 
 The Vercel project is `servant-personal` in `sahil-lavingias-projects`.

@@ -9,7 +9,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import http from 'node:http';
 import net from 'node:net';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -20,6 +19,7 @@ import { serverIdentity } from '../server/secure-transport.mjs';
 import { testFetch } from '../server/encrypted-test-client.mjs';
 import { TERMS_VERSION, TERMS_ITEMS } from '../server/terms.mjs';
 import { ACCOUNTS_KEY, accountId, accountStorageKey } from '../app/src/lib/accounts-store.ts';
+import { fakeMote } from '../server/fake-mote-control.mjs';
 
 const repository = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const require = createRequire(path.join(repository, 'desktop/package.json'));
@@ -61,53 +61,29 @@ let serverOutput = '';
 let webOutput = '';
 const pageErrors = [];
 // Only the agent is a fixture: UI messages still cross the real encrypted API.
-// Keep the received body so submit assertions verify what reaches the agent.
-const sessions = new Map();
-const submissions = [];
-const upstreamRequests = [];
-const hermes = http.createServer(async (req, res) => {
-  upstreamRequests.push(`${req.method} ${req.url}`);
-  let raw = '';
-  for await (const part of req) raw += part;
-  const body = raw ? JSON.parse(raw) : {};
-  const route = req.url.match(/^\/api\/sessions(?:\/([^/]+))?(\/.*)?$/);
-  const id = route?.[1] && decodeURIComponent(route[1]);
-  res.setHeader('Content-Type', 'application/json');
-  if (req.method === 'POST' && req.url === '/api/sessions') {
-    sessions.set(body.id, []);
-    res.writeHead(201).end(JSON.stringify({ object: 'hermes.session', session: { id: body.id } }));
-  } else if (sessions.has(id) && req.method === 'GET' && !route[2]) {
-    res.end(JSON.stringify({ object: 'hermes.session', session: { id } }));
-  } else if (sessions.has(id) && req.method === 'GET' && route[2] === '/messages') {
-    res.end(JSON.stringify({ object: 'list', data: sessions.get(id) }));
-  } else if (sessions.has(id) && req.method === 'POST' && route[2] === '/chat/stream') {
-    submissions.push({ id, body });
-    const messages = sessions.get(id);
-    const reply = `Fixture reply ${submissions.length}.`;
-    messages.push({ id: messages.length + 1, role: 'user', content: body.message });
-    messages.push({ id: messages.length + 1, role: 'assistant', content: reply });
-    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-    const event = (name, payload) => res.write(`event: ${name}\ndata: ${JSON.stringify(payload)}\n\n`);
-    event('run.started', {});
-    event('assistant.delta', { delta: reply });
-    event('assistant.completed', { content: reply });
-    event('run.completed', { usage: { input_tokens: body.message.length, output_tokens: reply.length } });
-    event('done', {});
-    res.end();
-  } else { res.writeHead(404); res.end(JSON.stringify({ error: 'Fixture endpoint not implemented' })); }
-});
+// The stand-in answers "Fixture reply <n>." on the full agent, and keeps what it was sent so submit assertions verify
+// what reaches the agent. The agent with no tools (chat titles, abbreviation guesses) has nothing to say here.
+const agent = fakeMote(scratch, { script: `import fs from 'node:fs';
+export default ({ home, env }) => {
+  if (!home.endsWith('/agent/home')) return { fail: 'No agent for this in the fixture' };
+  const sent = fs.readFileSync(env.FAKE_MOTE_LOG, 'utf8').split('\\n').filter(Boolean).map(line => JSON.parse(line)).filter(turn => turn.home === home);
+  return 'Fixture reply ' + sent.length + '.';
+};
+` });
+// Each message as it reached the agent: the person's own words come after what Servant tells the agent first.
+const ownWords = text => (text.startsWith('(From Servant') ? text.slice(text.lastIndexOf(')\n\n') + 3) : text);
+const submitted = () => agent.sent().filter(turn => turn.home.endsWith('/agent/home')).map(turn => ({ id: turn.session, body: { message: ownWords(turn.text) } }));
+const submissions = new Proxy([], { get: (_, key) => submitted()[key] });
 
 try {
-  await new Promise(resolve => hermes.listen(0, '127.0.0.1', resolve));
   const port = await freePort();
   const apiUrl = `http://127.0.0.1:${port}`;
   fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({
     name: 'Glossary test server', publicUrl: apiUrl, discovery: 'off', discoveryUrl: '',
-    upstreams: { owner: { url: `http://127.0.0.1:${hermes.address().port}`, key: 'fixture-key' } },
   }));
   const env = {
     ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(SERVANT_|HERMES_|API_SERVER_KEY$)/.test(key))),
-    SERVANT_DATA_DIR: data, SERVANT_PORT: String(port), SERVANT_HOST: '127.0.0.1', SERVANT_PUBLIC_URL: apiUrl, SERVANT_DISCOVERY_URL: '',
+    SERVANT_DATA_DIR: data, SERVANT_PORT: String(port), SERVANT_HOST: '127.0.0.1', SERVANT_PUBLIC_URL: apiUrl, SERVANT_DISCOVERY_URL: '', ...agent.env,
   };
   const serverEntry = path.join(repository, 'server/server.mjs');
   apiServer = spawn(process.execPath, [serverEntry], { cwd: repository, env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -359,7 +335,7 @@ try {
     console.error('Composer:', JSON.stringify(await page.getByTestId('composer-input').inputValue().catch(() => 'unavailable')));
   }
   console.error(error);
-  console.error('Fixture upstream requests:', upstreamRequests);
+  console.error('What the stand-in agent was sent:', agent.sent().map(turn => turn.text));
   if (pageErrors.length) console.error('Browser errors:', pageErrors);
   console.error('Server output:', serverOutput.slice(-3000));
   if (webOutput) console.error('Expo output:', webOutput.slice(-3000));
@@ -368,7 +344,5 @@ try {
   await browser?.close();
   await stop(webServer);
   await stop(apiServer);
-  hermes.closeAllConnections();
-  await new Promise(resolve => hermes.close(resolve));
   fs.rmSync(scratch, { recursive: true, force: true });
 }

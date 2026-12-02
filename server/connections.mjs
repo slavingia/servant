@@ -5,7 +5,7 @@
 // person's agent commands. GitHub and Jira are built in; an owner adds others in config.json.
 //
 // A saved value is encrypted here and leaves this file one way only: into the environment of that person's own
-// agent commands (the bridge asks for it at the start of their turn). It is never returned by the API, never logged
+// agent commands (each reply is its own process, started with that person's values). It is never returned by the API, never logged
 // and never written to the history, which records only that something was saved, replaced, removed, asked for,
 // declined or used.
 import crypto from "node:crypto";
@@ -43,7 +43,7 @@ const fault = (status, code, message) => Object.assign(new Error(message), { sta
 const line = (value, max) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 const compiles = source => { try { new RegExp(source); return true; } catch { return false; } };
 // Variables a tool type may never set: they change how every command runs, or belong to Servant and the agent.
-const RESERVED_ENV = /^(PATH|HOME|SHELL|USER|LOGNAME|PWD|IFS|ENV|BASH_ENV|TMPDIR|NODE_OPTIONS|PYTHONPATH|PYTHONSTARTUP|(HTTPS?|ALL|NO)_PROXY|(LD|DYLD|HERMES|SERVANT|_HERMES)_.*)$/i;
+const RESERVED_ENV = /^(PATH|HOME|SHELL|USER|LOGNAME|PWD|IFS|ENV|BASH_ENV|TMPDIR|NODE_OPTIONS|PYTHONPATH|PYTHONSTARTUP|(HTTPS?|ALL|NO)_PROXY|(LD|DYLD|MOTE|SERVANT)_.*)$/i;
 
 /** One owner-defined tool type from config.json, cleaned; null when it can't be used (the reason goes to `problems`). */
 export function cleanTool(raw, problems = []) {

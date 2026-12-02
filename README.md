@@ -8,9 +8,9 @@ Servant is an independent open-source project and is not affiliated with any gov
 
 **Status:** early software, released into the public domain under [CC0 1.0](LICENSE). Expect rough edges. The encryption protocol has not had an independent audit. Read [SECURITY.md](SECURITY.md) before you put real work through it, and note that organizations handling regulated data need their own security review before putting it through Servant.
 
-| Agent chat with a photo | Approval before anything runs |
+| Agent chat with a photo | The reply, with an image |
 | --- | --- |
-| ![Agent conversation with a whiteboard photo attached and a request typed](docs/readme/01-agent-photo-draft.jpg) | ![Approval card asking to save files to the Desktop, showing the exact command, with Deny and Allow once](docs/readme/03-agent-approval.jpg) |
+| ![Agent conversation with a whiteboard photo attached and a request typed](docs/readme/01-agent-photo-draft.jpg) | ![Agent reply summarizing the whiteboard, with a clean timeline image](docs/readme/04-agent-image-reply.jpg) |
 
 More captures of channels, threads, direct messages and invites are in [docs/shots/](docs/shots/).
 
@@ -45,7 +45,7 @@ Two things to know about the project's phone builds:
 
 ## Quickstart
 
-You need a Mac or Linux computer, Node 22.13 or newer, and an agent that speaks the [Hermes](https://github.com/NousResearch/hermes-agent) API on `127.0.0.1:8642` (see [supported Hermes versions](docs/supported-hermes-versions.md)).
+You need a Mac or Linux computer, Node 22.13 or newer, and [mote](https://github.com/slavingia/mote), the agent Servant runs (see [the agent](docs/agent.md)).
 
 **1. Run the server.** It has no npm dependencies.
 
@@ -88,14 +88,14 @@ Open the invite link, or in the Mac app choose **Paste an invite link**. On a ph
    │
    ▼
  Server (server/, on the owner's Mac)        invites, device tokens, who can do what
-   │  localhost only, server key never leaves the Mac
+   │  a process on the same Mac; the server key never leaves it
    ▼
- Agent (Hermes API server)             one conversation history per person
+ Agent (mote, one process per reply)   one conversation per chat, started by the server
 ```
 
 - **App** (`app/`): an Expo app for iOS, Android and the web. Build and distribute it under your own Apple and Google accounts (TestFlight, Firebase App Distribution or the stores).
 - **Mac app** (`desktop/`): the same app packaged with Electron, with Keychain-backed storage. Phones approve its sign-in with **You → Link a computer**. See [desktop builds and distribution](desktop/README.md).
-- **Server** (`server/`): a Node server with no dependencies. It pairs devices from one-time invites, issues a token for each device, keeps each person's conversations separate, and passes messages to the agent. The agent's API key stays on the server's machine.
+- **Server** (`server/`): a Node server with no dependencies. It pairs devices from one-time invites, issues a token for each device, keeps each person's conversations separate, and starts the agent for each reply. The model's key stays on the server's machine.
 - **Relay** (`relay/`): the optional [stable relay](docs/relay-transport.md), a Cloudflare Worker, gives the server a fixed address and forwards encrypted traffic over an outbound connection. It needs no gist or GitHub login. Legacy quick tunnels remain supported.
 - **MCP** (`mcp/`): an MCP server and client library so other tools can sign in like the Mac app. See [MCP](docs/mcp.md).
 
@@ -110,10 +110,10 @@ Open the invite link, or in the Mac app choose **Paste an invite link**. On a ph
 - [Performance](docs/performance.md): what was measured in a browser, how to measure it again, and what is not known about phones.
 - [Public testing](docs/public-testing.md): a public TestFlight link and Play open testing, from the release scripts
 - [Email sign-in](docs/email-sign-in.md): work-email codes, allowed domains and the mailer command
-- [Encryption](docs/encryption.md) and [member security](docs/member-security.md): the protocol and the restricted member agent
+- [Encryption](docs/encryption.md) and [member security](docs/member-security.md): the protocol and the limited member agent
 - [Sharing a prototype with a business owner](docs/prototype-reviews.md): a link by email, a code to confirm, right-click to comment, comments arrive in the prototype's chat
 - [Entitlements](docs/entitlements.md) and the [agent's network gate](docs/agent-egress.md): who may have the agent work with what, and a sandbox that refuses everything else
-- [Claude on Google Vertex](docs/vertex-claude.md): turn on in the agent's config.yaml to reach Claude through your own Google Cloud project, with no API key
+- [The agent](docs/agent.md): setting up mote, what each person's agent can do, what it costs in tokens and how to check, and moving a server from Hermes
 - [The onboarding tour](docs/onboarding-tour.md): a new person chooses their role and sees their access level, their daily limit in dollars and where their data goes
 - [Access tokens](docs/access-tokens.md): use Servant from a script or a shell where nothing can be installed, with a token you make and can revoke
 - [Connections](docs/connections.md): each person's own GitHub or Jira token, so the agent works as them, with only their access
@@ -169,8 +169,7 @@ desktop/   Electron Mac app that packages the web build
 relay/     optional Cloudflare Worker relay (tests use Miniflare)
 mcp/       MCP server and client library: build your own client (docs/mcp.md)
 deploy/    Mac installer (deploy/mac) and Linux installer and systemd units (deploy/linux)
-config/    reproducible restricted member profile and supported Hermes versions
-scripts/   release helpers, Hermes compatibility tests and the scrub check
+scripts/   release helpers, the agent's sandbox wrapper and the scrub check
 docs/      design notes, operator guides and captures
 ```
 

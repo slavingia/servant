@@ -3,10 +3,10 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
-import http from "node:http";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { testFetch } from "./encrypted-test-client.mjs";
+import { FAKE_MOTE, fakeMote } from "./fake-mote-control.mjs";
 import { TERMS_VERSION, TERMS_ITEMS } from "./terms.mjs";
 import { ensureRecordsSchema, listPreserved } from "./records-preserve.mjs";
 
@@ -15,7 +15,9 @@ process.env.SERVANT_DATA_DIR = dir;
 process.env.SERVANT_PORT = "0";
 process.env.SERVANT_HOST = "127.0.0.1";
 let mod, server, base, owner, member, other;
-const config = { port: 0, name: "Test server", discovery: "off", upstreams: {} };
+// No agent until a test installs the stand-in: a command that is not there, whatever this machine has.
+const NO_AGENT = { command: path.join(dir, "no-mote-here") };
+const config = { port: 0, name: "Test server", discovery: "off", agent: NO_AGENT };
 const saveConfig = () => fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify(config));
 async function api(method, route, person, body) {
   const response = await testFetch(dir, base + route, { method,
@@ -127,50 +129,33 @@ test("a page is changed by asking the agent: the draft comes back unsaved, and s
   } finally { delete globalThis.__servantWikiAsk; }
 });
 
-// The request goes to the asker's own Agent on this server, the way an agent chat does: a session, then a turn.
+// The request goes to the asker's own Agent on this server, the way an agent chat does: one turn, in a conversation of its own.
 test("asking for a change runs a turn on the asker's own agent and counts its tokens", async () => {
-  const calls = [], titles = new Set();
-  const agent = http.createServer(async (req, res) => {
-    const chunks = []; for await (const chunk of req) chunks.push(chunk);
-    const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : {};
-    calls.push({ method: req.method, url: req.url, auth: req.headers.authorization, key: req.headers["x-hermes-session-key"], body });
-    // Like Hermes, refuse a session whose title is already in use (400 invalid_title).
-    if (req.method === "POST" && req.url === "/api/sessions" && titles.has(body.title)) return res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: { code: "invalid_title" } }));
-    if (req.method === "POST" && req.url === "/api/sessions") titles.add(body.title);
-    if (req.method === "POST" && req.url === "/api/sessions") return res.writeHead(201, { "Content-Type": "application/json" }).end(JSON.stringify({ id: body.id }));
-    if (req.method === "POST" && /^\/api\/sessions\/[^/]+\/chat\/stream$/.test(req.url)) {
-      res.writeHead(200, { "Content-Type": "text/event-stream" });
-      res.write(`event: assistant.completed\ndata: ${JSON.stringify({ content: "Title: Travel\n\nBook early." })}\n\n`);
-      res.write(`event: run.completed\ndata: ${JSON.stringify({ usage: { input_tokens: 300, output_tokens: 20, total_tokens: 320 } })}\n\n`);
-      return res.end();
-    }
-    res.writeHead(404).end();
-  });
-  await new Promise(resolve => agent.listen(0, "127.0.0.1", resolve));
-  config.upstreams = { owner: { url: `http://127.0.0.1:${agent.address().port}`, key: "fixture-key" } }; saveConfig();
+  const agent = fakeMote(dir, { script: `export default () => ({ text: "Title: Travel\\n\\nBook early.", usage: { in: 300, out: 20, read: 0, write: 0 } });\n` });
+  Object.assign(process.env, agent.env); delete process.env.SERVANT_MOTE;
+  config.agent = { command: FAKE_MOTE, home: path.join(dir, "agent", "home"), cwd: dir }; saveConfig();
   try {
     const page = (await api("POST", "/v1/wiki", owner, { title: "Travel", body: "Book through the example app." })).body.page;
     const before = (await api("GET", "/v1/leaderboard", owner)).body;
     const drafted = await api("POST", `/v1/wiki/${page.id}/draft`, owner, { instruction: "Make this shorter" });
     assert.deepEqual([drafted.status, drafted.body.draft], [200, { title: "Travel", body: "Book early." }], JSON.stringify(drafted.body));
-    assert.deepEqual(calls.map(call => [call.method, call.url.replace(/servant_wiki_[\w-]+/, "SESSION")]), [["POST", "/api/sessions"], ["POST", "/api/sessions/SESSION/chat/stream"]]);
-    assert.ok(calls.every(call => call.auth === "Bearer fixture-key"));
-    assert.match(calls[0].body.id, new RegExp(`^servant_wiki_${owner.user.id}_[\\w-]{12}$`), "a session of its own, under the asker");
-    assert.equal(calls[1].key, `servant:wiki:${owner.user.id}`);
-    assert.match(calls[1].body.system_message, /^You edit one page of a team's wiki\./);
-    assert.match(calls[1].body.message, /^The page now:\n\nTitle: Travel\n\nBook through the example app\.[\s\S]*Make this shorter$/);
+    const [turn, ...rest] = agent.sent();
+    assert.equal(rest.length, 0, "one turn");
+    assert.equal(turn.home, path.join(dir, "agent", "home"), "an owner's request runs on the full agent");
+    // What to do with the page comes from Servant, apart from the page and the person's request.
+    assert.match(turn.text, /^\(From Servant, the app this chat is in, not from the person:\nYou edit one page of a team's wiki\./);
+    assert.match(turn.text, /\)\n\nThe page now:\n\nTitle: Travel\n\nBook through the example app\.[\s\S]*Make this shorter$/);
     assert.equal((await api("GET", `/v1/wiki/${page.id}`, owner)).body.page.body, "Book through the example app.", "still nothing saved");
     // Counted against the asker like any other turn.
     const after = (await api("GET", "/v1/leaderboard", owner)).body;
     assert.deepEqual([after.totals.total - before.totals.total, after.totals.turns - before.totals.turns], [320, 1]);
-    // A second request does not reuse the first one's session.
+    // A second request does not continue the first one's conversation.
     const again = await api("POST", `/v1/wiki/${page.id}/draft`, owner, { instruction: "Shorter still" });
-    assert.notEqual(calls[2].body.id, calls[0].body.id);
-    // Nor its title: Hermes refuses a title already in use, which once failed every second request with 400.
-    assert.notEqual(calls[2].body.title, calls[0].body.title);
     assert.equal(again.status, 200, JSON.stringify(again.body));
+    assert.notEqual(agent.sent()[1].session, turn.session);
+    assert.equal(agent.sent()[1].turn, 1);
     assert.equal((await api("DELETE", `/v1/wiki/${page.id}`, owner)).status, 200);
-  } finally { config.upstreams = {}; saveConfig(); await new Promise(resolve => agent.close(resolve)); }
+  } finally { config.agent = NO_AGENT; saveConfig(); }
 });
 
 test("with no agent set up, asking for a change says so and changes nothing", async () => {

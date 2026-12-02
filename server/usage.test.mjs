@@ -3,14 +3,51 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { createUsageStore, normalizeUsage } from "./usage.mjs";
 
-test("normalizeUsage accepts Hermes and OpenAI shapes and ignores empty or junk values", () => {
-  assert.deepEqual(normalizeUsage({ input_tokens: 10, output_tokens: 5, total_tokens: 15 }), { input: 10, output: 5, total: 15 });
-  assert.deepEqual(normalizeUsage({ prompt_tokens: 3, completion_tokens: 4 }), { input: 3, output: 4, total: 7 });
+test("normalizeUsage takes the agent's counts with their cache split, OpenAI names too, and ignores empty or junk values", () => {
+  assert.deepEqual(normalizeUsage({ input_tokens: 10, output_tokens: 5, total_tokens: 15 }), { input: 10, output: 5, total: 15, cacheRead: 0, cacheWrite: 0 });
+  assert.deepEqual(normalizeUsage({ input_tokens: 3360, output_tokens: 69, total_tokens: 3429, cache_read_tokens: 1642, cache_write_tokens: 1712 }),
+    { input: 3360, output: 69, total: 3429, cacheRead: 1642, cacheWrite: 1712 });
+  assert.deepEqual(normalizeUsage({ prompt_tokens: 3, completion_tokens: 4 }), { input: 3, output: 4, total: 7, cacheRead: 0, cacheWrite: 0 });
   assert.equal(normalizeUsage({ input_tokens: 0, output_tokens: 0, total_tokens: 0 }), null);
   assert.equal(normalizeUsage(null), null);
-  assert.deepEqual(normalizeUsage({ input_tokens: -5, output_tokens: "7", total_tokens: "x" }), { input: 0, output: 7, total: 7 });
+  assert.deepEqual(normalizeUsage({ input_tokens: -5, output_tokens: "7", total_tokens: "x", cache_read_tokens: "junk" }), { input: 0, output: 7, total: 7, cacheRead: 0, cacheWrite: 0 });
+});
+
+test("replies are counted by the agent that ran them: rows from before mote are Hermes, and mote's keep the cache's part", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "servant-usage-"));
+  const file = path.join(dir, "usage.db");
+  try {
+    // A database from before the agent was recorded: its rows have no agent and no cache counts.
+    const old = new DatabaseSync(file);
+    old.exec(`CREATE TABLE token_usage (id INTEGER PRIMARY KEY, event_id TEXT UNIQUE, user_id TEXT NOT NULL, source TEXT NOT NULL,
+      input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL, total_tokens INTEGER NOT NULL, at INTEGER NOT NULL, chat_id TEXT)`);
+    const add = old.prepare("INSERT INTO token_usage(event_id,user_id,source,input_tokens,output_tokens,total_tokens,at) VALUES (?,?,?,?,?,?,?)");
+    add.run("chat:old1", "a", "chat", 37000, 100, 37100, 1000);
+    add.run("chat:old2", "a", "chat", 40000, 300, 40300, 2000);
+    add.run("chat:old3", "b", "channel", 900000, 5000, 905000, 3000);
+    old.close();
+    const store = createUsageStore(file);
+    try {
+      assert.equal(store.record({ eventId: "chat:new1", userId: "a", source: "chat", at: 5000,
+        usage: { input_tokens: 3360, output_tokens: 69, total_tokens: 3429, cache_read_tokens: 1642, cache_write_tokens: 1712 } }), true);
+      assert.equal(store.record({ eventId: "chat:new2", userId: "b", source: "chat", at: 6000,
+        usage: { input_tokens: 1735, output_tokens: 43, total_tokens: 1778, cache_read_tokens: 1700, cache_write_tokens: 31 } }), true);
+      const [before, after] = store.byAgent();
+      assert.deepEqual(before, { agent: "hermes", replies: 3, input: 977000, output: 5400, total: 982400, cacheRead: 0, cacheWrite: 0, first: 1000, last: 3000,
+        perReply: 327467, middleReply: 40300 });
+      assert.deepEqual(after, { agent: "mote", replies: 2, input: 5095, output: 112, total: 5207, cacheRead: 3342, cacheWrite: 1743, first: 5000, last: 6000,
+        perReply: 2604, middleReply: 1778 });
+      // A period keeps only what was counted in it, and one with nothing has no rows.
+      assert.deepEqual(store.byAgent({ since: 4000 }).map(r => [r.agent, r.replies]), [["mote", 2]]);
+      assert.deepEqual(store.byAgent({ since: 1500, until: 5500 }).map(r => [r.agent, r.replies, r.middleReply]), [["hermes", 2, 40300], ["mote", 1, 3429]]);
+      assert.deepEqual(store.byAgent({ since: 7000 }), []);
+      // The daily limit and the leaderboard still count every row, whichever agent ran it.
+      assert.equal(store.leaderboard().totals.total, 982400 + 5207);
+    } finally { store.close(); }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test("a turn counts once, and the leaderboard ranks people by total with period filters", () => {

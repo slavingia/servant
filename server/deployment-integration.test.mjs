@@ -1,4 +1,3 @@
-import { restrictedTestCapabilities } from "./test-hermes-capabilities.mjs";
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -8,13 +7,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { stageRelease, controlRequest } from './deploy.mjs';
 import { startSupervisor } from './supervisor.mjs';
 import { createStateStore } from './state-store.mjs';
 import { testFetch } from './encrypted-test-client.mjs';
+import { fakeMote } from './fake-mote-control.mjs';
 
 const sourceDir = path.dirname(fileURLToPath(import.meta.url));
 const token = 'isolated-deployment-owner-token';
@@ -46,35 +45,18 @@ async function fixture(t) {
   const dataDir = path.join(directory, 'data');
   const runtimeDir = path.join(directory, 'runtime');
   fs.mkdirSync(dataDir);
-  // Never use the workstation's push credentials, configuration, or real Hermes.
+  // Never use the workstation's push credentials, configuration, or real agent.
   const pushConfig = path.join(directory, 'push.json');
   fs.writeFileSync(pushConfig, '{}');
-  const turns = [];
-  const sessions = [];
-  const upstream = http.createServer(async (req, res) => {
-    if (req.method === "GET" && req.url === "/v1/capabilities") return res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(restrictedTestCapabilities));
-    const chunks = [];
-    for await (const chunk of req) chunks.push(chunk);
-    const body = JSON.parse(Buffer.concat(chunks).toString() || '{}');
-    if (req.method === 'POST' && req.url === '/api/sessions') {
-      sessions.push(body.id);
-      res.writeHead(201, { 'Content-Type': 'application/json' }).end('{}');
-    } else if (req.method === 'POST' && req.url.endsWith('/chat/stream')) {
-      const kind = body.message === 'direct request across deployment' ? 'direct' : 'channel';
-      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-      res.write('event: assistant.delta\ndata: {"delta":"Still working"}\n\n');
-      turns.push({ kind, finish: () => {
-        if (!res.writableEnded) res.end(`event: assistant.completed\ndata: ${JSON.stringify({ content: `Finished ${kind} safely` })}\n\n`);
-      } });
-    } else {
-      res.writeHead(200, { 'Content-Type': 'application/json' }).end(req.url.endsWith('/messages') ? '{"data":[]}' : '{}');
-    }
-  });
+  // Each reply waits until the test finishes it, so both stay in flight across the deploy and the rollback.
+  const agent = fakeMote(directory, { control: true });
+  const kind = turn => (turn.text.includes('direct request across deployment') ? 'direct' : 'channel');
+  const finish = () => { for (const turn of agent.turns()) if (!agent.ended(turn)) agent.finish(turn, `Finished ${kind(turn)} safely`); };
   let service, worker, workerDone;
   let workerOutput = '';
   const diagnostics = [];
   t.after(async () => {
-    for (const turn of turns) turn.finish();
+    finish();
     if (worker && worker.exitCode === null && worker.signalCode === null) worker.kill('SIGTERM');
     const force = setTimeout(() => {
       if (worker && worker.exitCode === null && worker.signalCode === null) worker.kill('SIGKILL');
@@ -84,16 +66,10 @@ async function fixture(t) {
       await service?.close();
     } finally {
       clearTimeout(force);
-      upstream.closeAllConnections();
-      await new Promise(resolve => upstream.close(resolve));
       removeFixture(directory);
     }
   });
-  await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve));
-  const up = { url: `http://127.0.0.1:${upstream.address().port}`, key: 'isolated-upstream-key' };
-  fs.writeFileSync(path.join(dataDir, 'config.json'), JSON.stringify({
-    host: '127.0.0.1', port: 0, name: 'Isolated deployment', upstreams: { owner: up, member: up },
-  }));
+  fs.writeFileSync(path.join(dataDir, 'config.json'), JSON.stringify({ host: '127.0.0.1', port: 0, name: 'Isolated deployment' }));
   const store = createStateStore({ directory: dataDir });
   store.mutate(state => {
     state.users.owner = { id: 'owner', name: 'Owner', role: 'owner' };
@@ -102,7 +78,7 @@ async function fixture(t) {
   store.close();
   const first = stageRelease({ sourceDir, runtimeDir, id: 'first' });
   stageRelease({ sourceDir, runtimeDir, id: 'second' });
-  const env = { SERVANT_PUSH_CONFIG: pushConfig };
+  const env = { ...agent.env, SERVANT_PUSH_CONFIG: pushConfig };
   try {
     service = await startSupervisor({
       runtimeDir, dataDir, port: 0, initialRelease: 'first', candidateTimeoutMs: 5000,
@@ -133,7 +109,7 @@ async function fixture(t) {
     assert.equal(response.status, status, JSON.stringify(body));
     return body;
   };
-  return { directory, dataDir, runtimeDir, base, service, worker, workerDone, turns, sessions, api, fetchApi, diagnostics };
+  return { directory, dataDir, runtimeDir, base, service, worker, workerDone, agent, kind, finish, api, fetchApi, diagnostics };
 }
 
 test('real encrypted APIs preserve reads, writes, direct streams and durable jobs through deploy and rollback', { timeout: 30000 }, async t => {
@@ -156,8 +132,8 @@ test('real encrypted APIs preserve reads, writes, direct streams and durable job
   const trigger = (await f.api(messagesRoute, {
     method: 'POST', body: { text: '@agent isolated durable job across deployment' },
   }, 201)).message;
-  await until(() => f.turns.length === 2, 'both upstream turns to start');
-  assert.deepEqual(f.turns.map(turn => turn.kind).sort(), ['channel', 'direct']);
+  await until(() => f.agent.turns().length === 2, 'both agent replies to start');
+  assert.deepEqual(f.agent.turns().map(f.kind).sort(), ['channel', 'direct']);
 
   let running = true, phase = 'before';
   const reads = [], writes = [], failures = [];
@@ -212,7 +188,7 @@ test('real encrypted APIs preserve reads, writes, direct streams and durable job
   } finally {
     running = false;
     await load;
-    for (const turn of f.turns) turn.finish();
+    f.finish();
   }
   assert.deepEqual(failures.map(error => error.message), []);
   for (const phase of ['before', 'deploy', 'second', 'rollback', 'after']) {
@@ -233,8 +209,8 @@ test('real encrypted APIs preserve reads, writes, direct streams and durable job
   assert.equal(thread.replies.length, 1);
   assert.equal(thread.replies[0].text, 'Finished channel safely');
   assert.equal(thread.root.replyCount, 1);
-  assert.equal(f.turns.length, 2, 'Neither deployment may repeat an upstream agent turn');
-  assert.equal(f.sessions.length, 2, 'Neither deployment may create duplicate upstream sessions');
+  assert.equal(f.agent.sent().length, 2, 'Neither deployment may send the agent a reply twice');
+  assert.equal(new Set(f.agent.sent().map(sent => sent.session)).size, 2, 'Each conversation keeps its one agent session');
 
   const retained = new Map();
   let before;

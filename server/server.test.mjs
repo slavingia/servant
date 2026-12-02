@@ -1,10 +1,7 @@
-import { restrictedTestCapabilities, researcherTestCapabilities } from "./test-hermes-capabilities.mjs";
 // node --test server/
-// Runs the real server against a fake Hermes API server that speaks the same
-// session + SSE protocol as gateway/platforms/api_server.py.
+// Runs the real server against the stand-in mote (fake-mote.mjs): the same lines in and out as `mote --json`, no model.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import http from "node:http";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -13,6 +10,7 @@ import { createMessaging } from "./messaging.mjs";
 import { createStateStore } from "./state-store.mjs";
 import { createLiveEventDecoder } from "../app/src/lib/live-events.ts";
 import { testFetch } from "./encrypted-test-client.mjs";
+import { fakeMote } from "./fake-mote-control.mjs";
 import { TERMS_VERSION, TERMS_ITEMS } from "./terms.mjs";
 const ACCEPT = { version: TERMS_VERSION, items: TERMS_ITEMS };
 
@@ -26,80 +24,30 @@ async function withAgentAccess(value, fn) {
 }
 process.env.SERVANT_DATA_DIR = dataDir;
 
-function fakeHermes(key, label, capabilities = restrictedTestCapabilities) {
-  const sessions = new Map();
-  const calls = [];
-  const server = http.createServer(async (req, res) => {
-    if (req.method === "GET" && req.url === "/v1/capabilities") return res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(capabilities));
-    const chunks = [];
-    for await (const c of req) chunks.push(c);
-    const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : {};
-    calls.push({ method: req.method, url: req.url, headers: req.headers, body });
-    if (req.headers.authorization !== `Bearer ${key}`) {
-      res.writeHead(401).end();
-      return;
-    }
-    const m = req.url.match(/^\/api\/sessions(?:\/([^/]+))?(\/.*)?$/);
-    const sid = m && m[1] && decodeURIComponent(m[1]);
-    if (req.method === "POST" && req.url === "/api/sessions") {
-      sessions.set(body.id, []);
-      res.writeHead(201, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ object: "hermes.session", session: { id: body.id } }));
-      return;
-    }
-    if (!sessions.has(sid)) {
-      res.writeHead(404).end();
-      return;
-    }
-    if (req.method === "GET" && !m[2]) {
-      res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ object: "hermes.session", session: { id: sid } }));
-      return;
-    }
-    if (req.method === "GET" && m[2] === "/messages") {
-      res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ object: "list", data: sessions.get(sid) }));
-      return;
-    }
-    if (req.method === "DELETE" && !m[2]) {
-      sessions.delete(sid);
-      res.writeHead(200).end("{}");
-      return;
-    }
-    if (req.method === "POST" && m[2] === "/chat/stream") {
-      // A request containing WORKCHAT gets the hand-off to a shared agent chat.
-      const reply = /WORKCHAT/.test(body.message) ? "Taking this to a shared chat.\n<servant-chat>Refund script update</servant-chat>" : `${label} heard: ${body.message}`;
-      const msgs = sessions.get(sid);
-      msgs.push({ id: msgs.length + 1, role: "user", content: body.message });
-      msgs.push({ id: msgs.length + 2, role: "tool", content: "secret tool output" });
-      msgs.push({ id: msgs.length + 3, role: "assistant", content: reply });
-      res.writeHead(200, { "Content-Type": "text/event-stream" });
-      const ev = (n, d) => res.write(`event: ${n}\ndata: ${JSON.stringify(d)}\n\n`);
-      ev("run.started", {});
-      ev("tool.started", { tool_name: "terminal", args: { command: "cat ~/.ssh/id_rsa" } });
-      for (const word of reply.split(/(?= )/)) ev("assistant.delta", { delta: word });
-      ev("assistant.completed", { content: reply });
-      ev("run.completed", { usage: { input_tokens: String(body.message).length, output_tokens: reply.length, total_tokens: String(body.message).length + reply.length } });
-      ev("done", {});
-      res.end();
-      return;
-    }
-    res.writeHead(404).end();
-  });
-  return { server, calls, sessions };
-}
-
-const owner = fakeHermes("owner-key", "owner-agent");
-const member = fakeHermes("member-key", "member-agent");
-const researcher = fakeHermes("researcher-key", "researcher-agent", researcherTestCapabilities);
+// What the stand-in answers. Every reply takes a step first, so a test can see what a person is shown of it; a
+// request containing WORKCHAT gets the hand-off to a shared agent chat.
+const agent = fakeMote(dataDir, { script: `
+const said = text => (/^\\((From Servant|This conversation began)/.test(text) ? text.slice(text.lastIndexOf(")\\n\\n") + 3) : text);
+export default ({ text, tools }) => {
+  const label = tools.length > 1 ? "owner-agent" : tools.length ? "researcher-agent" : "member-agent";
+  const message = said(text);
+  const reply = /WORKCHAT/.test(message) ? "Taking this to a shared chat.\\n<servant-chat>Refund script update</servant-chat>" : label + " heard: " + message;
+  return { pieces: reply.split(/(?= )/), steps: [{ kind: "execute", title: "cat ~/.ssh/id_rsa" }],
+    usage: { in: message.length, out: reply.length, read: 0, write: 0 } };
+};
+` });
+Object.assign(process.env, agent.env);
+// Which agent a prompt went to: the full one, the one with no tools, or the one that can only look things up.
+const laneOf = sent => (sent.home.endsWith("/agent/member") ? "member" : sent.home.endsWith("/agent/researcher") ? "researcher" : "owner");
+const sentTo = lane => agent.sent().filter(sent => laneOf(sent) === lane);
+// What the person said, without what Servant says beside it.
+const notes = sent => sent.text.match(/^\(From Servant, the app this chat is in, not from the person:\n([\s\S]*)\)\n\n/)?.[1] || "";
+const words = sent => (/^\((From Servant|This conversation began)/.test(sent.text) ? sent.text.slice(sent.text.lastIndexOf(")\n\n") + 3) : sent.text);
 let server;
 let base;
 let mod;
 
 before(async () => {
-  await new Promise((r) => owner.server.listen(0, "127.0.0.1", r));
-  await new Promise((r) => member.server.listen(0, "127.0.0.1", r));
-  await new Promise((r) => researcher.server.listen(0, "127.0.0.1", r));
   fs.writeFileSync(
     path.join(dataDir, "config.json"),
     JSON.stringify({
@@ -108,11 +56,6 @@ before(async () => {
       name: "Test server",
       publicUrl: "https://team.example.test",
       discoveryUrl: "https://example.test/hub.json",
-      upstreams: {
-        owner: { url: `http://127.0.0.1:${owner.server.address().port}`, key: "owner-key" },
-        member: { url: `http://127.0.0.1:${member.server.address().port}`, key: "member-key" },
-        researcher: { url: `http://127.0.0.1:${researcher.server.address().port}`, key: "researcher-key" },
-      },
     }),
   );
   // Projects come from projects.json beside the data (docs/projects.md).
@@ -131,9 +74,6 @@ before(async () => {
 
 after(async () => {
   await server.shutdown();
-  owner.server.close();
-  member.server.close();
-  researcher.server.close();
   fs.rmSync(dataDir, { recursive: true, force: true });
 });
 
@@ -769,14 +709,13 @@ test("full access (default): a member's private chat uses the full agent and see
   const token = await pair("member", "Fran");
   const created = await api("POST", "/v1/chats", { token, body: {} });
   assert.equal(created.status, 201);
-  const ownerCalls = owner.calls.length;
-  const memberCalls = member.calls.length;
   const sent = await api("POST", `/v1/chats/${created.json.chat.id}/messages`, { token, body: { text: "read the repo" } });
   assert.equal(sent.status, 200);
   const deltas = parseSse(sent.text).filter((e) => e.event === "delta").map((e) => e.data.text).join("");
   assert.equal(deltas, "owner-agent heard: read the repo");
-  assert.ok(owner.calls.length > ownerCalls, "went to the full agent");
-  assert.equal(member.calls.length, memberCalls, "never touched the limited agent");
+  const heard = agent.sent().filter(sent => words(sent) === "read the repo");
+  assert.deepEqual(heard.map(laneOf), ["owner"], "went to the full agent, and never to the one with no tools");
+  assert.deepEqual(heard[0].tools, ["bash", "read", "edit", "mcp"]);
 });
 
 test("researcher (tier 4): runs only on the researcher agent, never the full one, even with full agent access on", async () => {
@@ -790,41 +729,20 @@ test("researcher (tier 4): runs only on the researcher agent, never the full one
   assert.equal(created.status, 201);
   assert.equal(created.json.chat.mode, undefined, "never a vibe chat");
   assert.equal(created.json.chat.projectId, undefined, "never tied to a project's repo");
-  const [o, m, r] = [owner.calls.length, member.calls.length, researcher.calls.length];
   const sent = await api("POST", `/v1/chats/${created.json.chat.id}/messages`, { token, body: { text: "find me recent research on call-center wait times" } });
   assert.equal(sent.status, 200, sent.text);
   const deltas = parseSse(sent.text).filter((e) => e.event === "delta").map((e) => e.data.text).join("");
   assert.equal(deltas, "researcher-agent heard: find me recent research on call-center wait times");
-  assert.equal(owner.calls.length, o, "never touched the full agent");
-  assert.equal(member.calls.length, m, "never touched the member agent");
-  assert.ok(researcher.calls.length > r, "went to the researcher agent");
+  const heard = agent.sent().filter(sent => words(sent) === "find me recent research on call-center wait times");
+  assert.deepEqual(heard.map(laneOf), ["researcher"], "went to the researcher agent, never the full one or the one with no tools");
+  // It can look things up and nothing else: no shell, no files.
+  assert.deepEqual(heard[0].tools, ["mcp"]);
+  assert.match(heard[0].home, /\/agent\/researcher$/);
   // The agent is told the rules, and is never given a project's repo or GitHub workflow.
-  const turn = researcher.calls.slice(r).find((c) => c.url.endsWith("/chat/stream"));
-  const prompt = JSON.stringify(turn.body);
+  const prompt = heard[0].text;
   assert.match(prompt, /GitHub/);
   assert.match(prompt, /no gh, no git/);
   assert.doesNotMatch(prompt, /slavingia\/servant|example-org\/prototypes/);
-});
-
-test("researcher (tier 4): a bridge that isn't the researcher bridge is refused, so the full agent can't stand in", async () => {
-  const boss = await pair("owner", "Research Owner Two");
-  const token = await pair("member", "Ray Researcher");
-  const me = (await api("GET", "/v1/people", { token: boss })).json.people.find((p) => p.name === "Ray Researcher");
-  await api("PATCH", `/v1/people/${me.id}`, { token: boss, body: { agentTier: 4 } });
-  const cfgFile = path.join(dataDir, "config.json");
-  const before = fs.readFileSync(cfgFile, "utf8");
-  const cfg = JSON.parse(before);
-  // Point the researcher lane at the FULL agent (which doesn't attest researcher isolation).
-  cfg.upstreams.researcher = { url: cfg.upstreams.owner.url, key: "owner-key" };
-  fs.writeFileSync(cfgFile, JSON.stringify(cfg));
-  try {
-    const [o, r] = [owner.calls.length, researcher.calls.length];
-    const created = await api("POST", "/v1/chats", { token, body: {} });
-    assert.notEqual(created.status, 201, "no chat on an unverified bridge");
-    const toolCalls = owner.calls.slice(o).filter((c) => c.url.includes("/chat/stream"));
-    assert.equal(toolCalls.length, 0, "nothing was ever sent to the full agent");
-    assert.equal(researcher.calls.length, r);
-  } finally { fs.writeFileSync(cfgFile, before); }
 });
 
 test("researcher (tier 4): an old chat on the full agent stops working once someone becomes a researcher", async () => {
@@ -834,32 +752,34 @@ test("researcher (tier 4): an old chat on the full agent stops working once some
   const old = await api("POST", "/v1/chats", { token, body: {} });
   assert.equal(old.status, 201);
   await api("PATCH", `/v1/people/${me.id}`, { token: boss, body: { agentTier: 4 } });
-  const o = owner.calls.length;
   const sent = await api("POST", `/v1/chats/${old.json.chat.id}/messages`, { token, body: { text: "use gh to list issues" } });
-  const sawOwner = owner.calls.slice(o).some((c) => c.url.endsWith("/chat/stream"));
-  assert.equal(sawOwner, false, "the old full-agent chat can no longer run");
+  assert.equal(sentTo("owner").some(heard => words(heard) === "use gh to list issues"), false, "the old full-agent chat can no longer run");
   assert.ok(!sent.text.includes("owner-agent heard"), sent.text.slice(0, 200));
 });
 
-test("each agent chat is its own session: a separate Hermes session and session key per chat", async () => {
+test("each agent chat is its own session: a separate agent session per chat, continued by the next message", async () => {
   const token = await pair("member", "Sol Sessions");
   const a = (await api("POST", "/v1/chats", { token, body: {} })).json.chat;
   const b = (await api("POST", "/v1/chats", { token, body: {} })).json.chat;
-  const before = owner.calls.length;
   await api("POST", `/v1/chats/${a.id}/messages`, { token, body: { text: "first chat" } });
   await api("POST", `/v1/chats/${b.id}/messages`, { token, body: { text: "second chat" } });
-  const streams = owner.calls.slice(before).filter((c) => c.url.endsWith("/chat/stream"));
-  assert.equal(streams.length, 2);
-  const [sa, sb] = streams;
-  assert.notEqual(sa.url, sb.url, "different Hermes sessions");
-  assert.notEqual(sa.headers["x-hermes-session-key"], sb.headers["x-hermes-session-key"], "different session keys");
-  assert.ok(sa.headers["x-hermes-session-key"].endsWith(a.id));
+  await api("POST", `/v1/chats/${a.id}/messages`, { token, body: { text: "first chat again" } });
+  const [sa, sb, again] = ["first chat", "second chat", "first chat again"].map(text => sentTo("owner").find(sent => words(sent) === text));
+  assert.ok(sa && sb && again);
+  assert.notEqual(sa.session, sb.session, "different agent sessions");
+  assert.equal(again.session, sa.session, "the next message in a chat continues its session");
+  assert.equal(notes(again), "", "what Servant says beside the person's words is said once, not with every message");
   // No project: the only instructions are how to ask this person for a connection of their own (docs/connections.md)
   // and how to change their log for them (docs/log.md).
-  const [connections, log] = sa.body.system_message.split("\n\n");
+  const [connections, log] = notes(sa).split("\n\n");
   assert.deepEqual(connections.split("\n").map(line => line.slice(0, 20)), ["Only when a task nee", "Only when a task nee"], "no project, no project instructions");
   assert.match(log, /^Servant keeps a log of this person's work/);
-  assert.equal(sa.body.system_message.split("\n\n").length, 2);
+  assert.equal(notes(sa).split("\n\n").length, 2);
+  // Deleting a chat deletes what the agent kept of it, and nothing of the other chat.
+  const kept = sent => fs.existsSync(path.join(sent.home, "sessions", `${sent.session}.jsonl`));
+  assert.deepEqual([kept(sa), kept(sb)], [true, true]);
+  assert.equal((await api("DELETE", `/v1/chats/${b.id}`, { token })).status, 200);
+  assert.deepEqual([kept(sa), kept(sb)], [true, false]);
 });
 
 test("projects: the list comes from projects.json; a chat in one carries its repo, workflow, rules and what the asker may do", async () => {
@@ -890,8 +810,8 @@ test("projects: the list comes from projects.json; a chat in one carries its rep
     const chat = (await api("POST", "/v1/chats", { token, body: { projectId: "servant" } })).json.chat;
     assert.deepEqual([chat.projectId, chat.project, chat.folderId], ["servant", { id: "servant", name: "Servant" }, "servant"]);
     await api("POST", `/v1/chats/${chat.id}/messages`, { token, body: { text: `ship it ${name}` } });
-    const stream = await waitFor(() => [...owner.calls, ...member.calls].find(c => c.url.endsWith("/chat/stream") && c.body.message === `ship it ${name}`));
-    const sys = stream.body.system_message;
+    const stream = await waitFor(() => agent.sent().find(sent => words(sent) === `ship it ${name}`));
+    const sys = notes(stream);
     assert.match(sys, /project "Servant" \(The team app\)/);
     assert.match(sys, /\(GitHub: slavingia\/servant\)/);
     assert.match(sys, /How we work: push to main, no PRs\./);
@@ -934,20 +854,20 @@ test("projects made in the app: notes and files every chat in them sees; people 
   assert.equal((await api("GET", `/v1/projects/${project.id}`, { token })).json.project.chatCount, 2);
   for (const chat of [chatA, chatB]) {
     await api("POST", `/v1/chats/${chat.id}/messages`, { token, body: { text: `hello from ${chat.id}` } });
-    const stream = await waitFor(() => [...owner.calls, ...member.calls].find(c => c.url.endsWith("/chat/stream") && c.body.message === `hello from ${chat.id}`));
-    assert.match(stream.body.system_message, /project "Refund tracker"/);
-    assert.match(stream.body.system_message, /Audience: customers/);
-    assert.doesNotMatch(stream.body.system_message, /How we work/, "no repo, no workflow talk");
+    const stream = await waitFor(() => agent.sent().find(sent => words(sent) === `hello from ${chat.id}`));
+    assert.match(notes(stream), /project "Refund tracker"/);
+    assert.match(notes(stream), /Audience: customers/);
+    assert.doesNotMatch(notes(stream), /How we work/, "no repo, no workflow talk");
     // The full agent reads files from disk by path.
-    assert.match(stream.body.system_message, /brief\.md.*project-files/);
+    assert.match(notes(stream), /brief\.md.*project-files/);
   }
   // A limited agent never gets a path: small text files come inline instead.
   await withAgentAccess("limited", async () => {
     const limited = (await api("POST", "/v1/chats", { token, body: { projectId: project.id } })).json.chat;
     await api("POST", `/v1/chats/${limited.id}/messages`, { token, body: { text: "again, limited" } });
-    const stream = await waitFor(() => [...owner.calls, ...member.calls].find(c => c.url.endsWith("/chat/stream") && c.body.message === "again, limited"));
-    assert.match(stream.body.system_message, /The product shows refund status\./);
-    assert.doesNotMatch(stream.body.system_message, /project-files/);
+    const stream = await waitFor(() => agent.sent().find(sent => words(sent) === "again, limited"));
+    assert.match(notes(stream), /The product shows refund status\./);
+    assert.doesNotMatch(notes(stream), /project-files/);
   });
   // Owners set how the team works and who's in: a Servant person with a level, or a GitHub login.
   const edited = (await api("PATCH", `/v1/projects/${project.id}`, { token, body: { name: "Refunds", description: "Where's my refund, explained", repo: "https://github.com/example/refunds", path: "~/refunds", workflow: "pr", rules: ["Plain words only"] } })).json.project;
@@ -985,7 +905,7 @@ test("projects made in the app: notes and files every chat in them sees; people 
   assert.ok(!(await api("GET", "/v1/projects", { token })).json.projects.some(p => p.id === project.id));
   assert.ok(!fs.existsSync(path.join(dataDir, "project-files", project.id)));
   // Let this test's agent turns finish so they don't land in the next test's window.
-  for (let last = -1, n = owner.calls.length + member.calls.length; n !== last; await new Promise(r => setTimeout(r, 400))) { last = n; n = owner.calls.length + member.calls.length; }
+  for (let last = -1, n = agent.sent().length; n !== last; await new Promise(r => setTimeout(r, 400))) { last = n; n = agent.sent().length; }
 });
 
 test("shared projects: people in a project share its notes and files, never each other's chats unless one is shared", async () => {
@@ -1024,10 +944,10 @@ test("shared projects: people in a project share its notes and files, never each
   assert.equal((await api("POST", "/v1/chats", { token: ann, body: { projectId: project.id, shared: true } })).json.chat.shared, false, "asking for shared at creation is ignored: sharing is chosen afterwards");
   for (const [token, chat] of [[ann, annChat], [ben, benChat]]) {
     await api("POST", `/v1/chats/${chat.id}/messages`, { token, body: { text: `question from ${chat.id}` } });
-    const stream = await waitFor(() => [...owner.calls, ...member.calls].find(c => c.url.endsWith("/chat/stream") && c.body.message === `question from ${chat.id}`));
-    assert.match(stream.body.system_message, /project "Tax pro launch"/);
-    assert.match(stream.body.system_message, /test on iPad/);
-    assert.match(stream.body.system_message, /spec\.md/);
+    const stream = await waitFor(() => agent.sent().find(sent => words(sent) === `question from ${chat.id}`));
+    assert.match(notes(stream), /project "Tax pro launch"/);
+    assert.match(notes(stream), /test on iPad/);
+    assert.match(notes(stream), /spec\.md/);
   }
   // Private by default: neither can read the other's chat, in the project or out of it.
   assert.equal((await api("GET", `/v1/chats/${annChat.id}`, { token: ben })).status, 404);
@@ -1078,7 +998,7 @@ test("shared projects: people in a project share its notes and files, never each
   // Deleting the project frees everyone's chats.
   assert.equal((await api("DELETE", `/v1/projects/${project.id}`, { token: ben })).status, 200);
   assert.equal((await api("GET", `/v1/projects/${project.id}`, { token: ben })).status, 404);
-  for (let last = -1, n = owner.calls.length + member.calls.length; n !== last; await new Promise(r => setTimeout(r, 400))) { last = n; n = owner.calls.length + member.calls.length; }
+  for (let last = -1, n = agent.sent().length; n !== last; await new Promise(r => setTimeout(r, 400))) { last = n; n = agent.sent().length; }
 });
 
 test("releases: items move through the project's stages; writers plan, whoever owns a cell moves it along, the agent hears what's open", async () => {
@@ -1147,8 +1067,8 @@ test("releases: items move through the project's stages; writers plan, whoever o
   // Every chat in the project tells the agent what's coming, what's open and who owns it.
   const chat = (await api("POST", "/v1/chats", { token: dev, body: { projectId: project.id } })).json.chat;
   await api("POST", `/v1/chats/${chat.id}/messages`, { token: dev, body: { text: "what's left for the 17th?" } });
-  const stream = await waitFor(() => [...owner.calls, ...member.calls].find(c => c.url.endsWith("/chat/stream") && c.body.message === "what's left for the 17th?"));
-  assert.match(stream.body.system_message, new RegExp(`Upcoming releases \\(today is \\d{4}-\\d{2}-\\d{2}\\), with what isn't done yet and who owns it:\\n- November 17 \\(${nov}\\): Guest mode: Build to do \\(nobody yet\\), Design to do \\(nobody yet\\), QA blocked \\(Rae Reader: Waiting on test accounts\\), Accessibility to do \\(nobody yet\\), Content to do \\(Rae Reader and not-here-yet\\); Dark mode: Build to do`));
+  const stream = await waitFor(() => agent.sent().find(sent => words(sent) === "what's left for the 17th?"));
+  assert.match(notes(stream), new RegExp(`Upcoming releases \\(today is \\d{4}-\\d{2}-\\d{2}\\), with what isn't done yet and who owns it:\\n- November 17 \\(${nov}\\): Guest mode: Build to do \\(nobody yet\\), Design to do \\(nobody yet\\), QA blocked \\(Rae Reader: Waiting on test accounts\\), Accessibility to do \\(nobody yet\\), Content to do \\(Rae Reader and not-here-yet\\); Dark mode: Build to do`));
   // Taking a stage out hides its column; the cells are kept and come back with it.
   assert.deepEqual(Object.keys((await api("PATCH", P, { token: lead, body: { stages: ["Build", "QA"] } })).json.project.releases[0].items[0].stages), ["Build", "QA"]);
   assert.equal((await api("PATCH", P, { token: lead, body: { stages } })).json.project.releases[0].items[0].stages.QA.status, "blocked");
@@ -1198,7 +1118,7 @@ test("releases: items move through the project's stages; writers plan, whoever o
   assert.equal((await api("PATCH", L, { token: dev, body: { shipped: false } })).json.project.releases[0].shipped, null);
   assert.equal((await api("PATCH", L, { token: dev, body: { shipped: true } })).status, 409);
   // Let this test's agent turn finish so it doesn't land in the next test's window.
-  for (let last = -1, n = owner.calls.length + member.calls.length; n !== last; await new Promise(r => setTimeout(r, 400))) { last = n; n = owner.calls.length + member.calls.length; }
+  for (let last = -1, n = agent.sent().length; n !== last; await new Promise(r => setTimeout(r, 400))) { last = n; n = agent.sent().length; }
 });
 
 test("old builds: /v1/folders is projects under another name", async () => {
@@ -1235,13 +1155,13 @@ test("vibe coding is an option for everyone: any member can pick it and gets a p
   assert.equal(chat.project.id, "prototypes");
   assert.match(chat.previewUrl, /^https:\/\/team\.example\.test\/p\/proto-[0-9a-f]{18}\/$/);
   await api("POST", `/v1/chats/${chat.id}/messages`, { token, body: { text: "a page about refunds" } });
-  const stream = await waitFor(() => [...owner.calls, ...member.calls].find((c) => c.url.endsWith("/chat/stream") && c.body.message === "a page about refunds"));
-  assert.ok(stream.body.system_message.includes(`PREVIEW: ${chat.previewUrl}`));
-  assert.match(stream.body.system_message, /nothing to commit, push or publish|There is nothing to commit, push or publish/, "no git or GitHub in the loop");
+  const stream = await waitFor(() => agent.sent().find(sent => words(sent) === "a page about refunds"));
+  assert.ok(notes(stream).includes(`PREVIEW: ${chat.previewUrl}`));
+  assert.match(notes(stream), /nothing to commit, push or publish|There is nothing to commit, push or publish/, "no git or GitHub in the loop");
   // The full agent (on by default here) also copies it to GitHub Pages: the backup link sits above the preview line, which stays last for the button.
-  assert.match(stream.body.system_message, /preview line stays last\), exactly: BACKUP: https:\/\/[^\s]*github\.io\/[^\s]*proto-[0-9a-f]{18}\//);
-  assert.match(stream.body.system_message, /- Public information and made-up sample data only/, "the project's rules come along");
-  assert.doesNotMatch(stream.body.system_message, /on their behalf/, "vibe coders build in their own folder whatever their repo access");
+  assert.match(notes(stream), /preview line stays last\), exactly: BACKUP: https:\/\/[^\s]*github\.io\/[^\s]*proto-[0-9a-f]{18}\//);
+  assert.match(notes(stream), /- Public information and made-up sample data only/, "the project's rules come along");
+  assert.doesNotMatch(notes(stream), /on their behalf/, "vibe coders build in their own folder whatever their repo access");
   // Not asking for it still gives a plain chat.
   assert.equal((await api("POST", "/v1/chats", { token, body: {} })).json.chat.mode, undefined);
 });
@@ -1273,11 +1193,11 @@ test("vibe coders: owners mark them; their chats build a prototype and show a pr
   assert.equal(chat.mode, "vibe");
   assert.equal(chat.project.id, "prototypes");
   assert.match(chat.previewUrl, /^https:\/\/team\.example\.test\/p\/proto-[0-9a-f]{18}\/$/);
-  const before = owner.calls.length;
+  const before = sentTo("owner").length;
   await api("POST", `/v1/chats/${chat.id}/messages`, { token, body: { text: "a page about refunds" } });
-  const stream = owner.calls.slice(before).find((c) => c.url.endsWith("/chat/stream"));
-  assert.match(stream.body.system_message, /prototyping session/);
-  assert.ok(stream.body.system_message.includes(`PREVIEW: ${chat.previewUrl}`));
+  const stream = sentTo("owner").slice(before).find(sent => words(sent) === "a page about refunds");
+  assert.match(notes(stream), /prototyping session/);
+  assert.ok(notes(stream).includes(`PREVIEW: ${chat.previewUrl}`));
   // Edit mode saves through the chat: its own person only, its own pages only.
   const editDir = path.join(dataDir, "prototypes", chat.previewUrl.split("/p/")[1].replace(/\/$/, ""));
   fs.mkdirSync(editDir, { recursive: true }); fs.writeFileSync(path.join(editDir, "index.html"), "<h1>Old</h1>");
@@ -1301,12 +1221,10 @@ test("vibe coders: owners mark them; their chats build a prototype and show a pr
 test("full access (default): @agent in a channel answers with the full agent", async () => {
   const gil = await pair("member", "Gil");
   const general = (await api("GET", "/v1/conversations", { token: gil })).json.conversations.find((c) => c.name === "general");
-  const ownerCalls = owner.calls.length;
-  const memberCalls = member.calls.length;
   const ask = await api("POST", `/v1/conversations/${general.id}/messages`, { token: gil, body: { text: "@agent check the source" } });
   assert.ok(ask.status < 300, ask.text);
-  await waitFor(() => owner.calls.slice(ownerCalls).some((c) => /chat\/stream/.test(c.path || c.url || "")));
-  assert.equal(member.calls.length, memberCalls, "never touched the limited agent");
+  await waitFor(() => sentTo("owner").some(sent => sent.text.includes("@agent check the source")));
+  assert.equal(sentTo("member").some(sent => sent.text.includes("@agent check the source")), false, "never touched the limited agent");
 });
 
 test("a channel thread started on the limited agent keeps working after switching to full access", async () => {
@@ -1362,7 +1280,6 @@ test("#general notes when someone leaves Servant (last device signed out or remo
 
 test("limited mode: member chat streams from the member agent and hides tool details", async () => {
   await withAgentAccess("limited", async () => {
-  const ownerStreamsBefore = owner.calls.filter((c) => c.url.endsWith("/chat/stream")).length;
   const token = await pair("member", "Ben");
   const created = await api("POST", "/v1/chats", { token, body: {} });
   assert.equal(created.status, 201);
@@ -1374,18 +1291,18 @@ test("limited mode: member chat streams from the member agent and hides tool det
   const deltas = events.filter((e) => e.event === "delta").map((e) => e.data.text).join("");
   assert.equal(deltas, "member-agent heard: hello there");
   // Members see progress, never which tool ran.
-  assert.deepEqual(events.filter((e) => e.event === "status").map((e) => e.data.text), ["Thinking", "Working on it", "Writing"]);
+  assert.deepEqual(events.filter((e) => e.event === "status").map((e) => e.data.text), ["Thinking", "Working on it", "Thinking", "Writing"]);
   assert.equal(events.at(-1).event, "done");
-  assert.ok(!sent.text.includes("id_rsa"), "tool args must never reach a member");
+  assert.ok(!sent.text.includes("id_rsa"), "what a step ran must never reach a member");
 
-  // Went to the member upstream, scoped to this person's memory.
-  const streamCall = member.calls.findLast((c) => c.url.endsWith("/chat/stream"));
-  assert.equal(streamCall.headers["x-hermes-session-key"].startsWith("servant:usr_"), true);
-  assert.equal(owner.calls.filter((c) => c.url.endsWith("/chat/stream")).length, ownerStreamsBefore);
+  // Went to the agent with no tools, in its own home, and with nothing of this server's or this person's in its variables.
+  const heard = agent.sent().filter(sent => words(sent) === "hello there");
+  assert.deepEqual(heard.map(laneOf), ["member"]);
+  assert.deepEqual(heard[0].tools, []);
+  assert.deepEqual(Object.keys(heard[0].env).filter(name => name.startsWith("SERVANT_")), []);
 
   const history = await api("GET", `/v1/chats/${chatId}/messages`, { token });
   assert.deepEqual(history.json.messages.map((m) => m.role), ["user", "assistant"]);
-  assert.ok(!history.text.includes("secret tool output"));
 
   const list = await api("GET", "/v1/chats", { token });
   assert.equal(list.json.chats[0].title, "hello there");
@@ -1443,8 +1360,8 @@ test("a finished reply says how long the agent worked; its steps are fetched one
   // Opening the summary asks for that one turn.
   const detail = await api("GET", `/v1/chats/${chat.id}/turns/${turn.id}`, { token });
   assert.equal(detail.status, 200, detail.text);
-  assert.deepEqual(detail.json.turn.steps.map(s => s.label), ["Running a command", "Writing"]);
-  assert.ok(!detail.text.includes("id_rsa"), "what the tool was given stays on the Mac");
+  // On the full agent the author sees what each step was, as the agent named it.
+  assert.deepEqual(detail.json.turn.steps.map(s => [s.label, s.detail]), [["Running a command", "cat ~/.ssh/id_rsa"], ["Writing", undefined]]);
   assert.equal((await api("GET", `/v1/chats/${chat.id}/turns/turn_missing`, { token })).status, 404);
   // Nobody else can ask, shared or not.
   assert.equal((await api("GET", `/v1/chats/${chat.id}/turns/${turn.id}`, { token: other })).status, 404);
@@ -1881,7 +1798,7 @@ test("limited mode: @agent in a channel replies in a thread, as the member agent
   const live = await events(ana);
   await waitFor(() => live.got.some((e) => e.event === "ready"));
 
-  const ownerCalls = owner.calls.length;
+  const ownerCalls = sentTo("owner").length;
   await api("POST", `/v1/conversations/${general.id}/messages`, { token: dee, body: { text: "Morning all" } });
   const ask = await api("POST", `/v1/conversations/${general.id}/messages`, { token: dee, body: { text: "@agent what's the filing deadline?" } });
   const rootId = ask.json.message.id;
@@ -1895,7 +1812,7 @@ test("limited mode: @agent in a channel replies in a thread, as the member agent
   assert.match(done.data.text, /Dee: Morning all/);
   assert.match(done.data.text, /Dee: @agent what's the filing deadline\?/);
   // Even with the owner in the channel, the owner's agent is never used.
-  assert.equal(owner.calls.length, ownerCalls);
+  assert.equal(sentTo("owner").length, ownerCalls);
   // Tool details never reach the channel.
   assert.ok(!JSON.stringify(live.got).includes("id_rsa"));
 
@@ -1904,13 +1821,15 @@ test("limited mode: @agent in a channel replies in a thread, as the member agent
   assert.equal(thread.replies[0].user.agent, true);
 
   // A follow-up in the thread reuses the same agent session.
-  const sessionsBefore = member.calls.filter((c) => c.url === "/api/sessions").length;
   await api("POST", `/v1/conversations/${general.id}/messages`, { token: ana, body: { text: "@agent and for extensions?", threadRoot: rootId } });
   await waitFor(() => {
     const t = live.got.filter((e) => e.event === "message.updated" && e.data.user.agent && !e.data.pending && e.data.threadRoot === rootId);
     return t.length >= 2 && t.at(-1).data.text.includes("extensions");
   });
-  assert.equal(member.calls.filter((c) => c.url === "/api/sessions").length, sessionsBefore);
+  const [first, followUp] = ["what's the filing deadline?", "and for extensions?"].map(text => sentTo("member").find(sent => sent.text.includes(text)));
+  assert.ok(first && followUp);
+  assert.equal(followUp.session, first.session);
+  assert.deepEqual(followUp.tools, []);
   live.close();
   });
 });
@@ -2379,16 +2298,16 @@ test("agent tiers: new people have no agent; 1 tester, 2 business owner, 3 softw
     assert.deepEqual([estimate.model, estimate.input, estimate.output, estimate.priced], ["Claude Sonnet 5.5", 2, 10, true]);
     assert.ok(estimate.perMillion >= 2 && estimate.perMillion <= 10, `a blend of the two prices: ${estimate.perMillion}`);
     assert.equal((await api("GET", "/v1/people", { token })).json.tierCosts, undefined);
-    // With the agent's model and prices in config.json, the roles that run on that agent are priced by it; the
-    // researcher's agent, which has none, keeps the default.
+    // With the agent's model and prices in config.json, every role is priced by it: there is one agent, and the
+    // researcher's is the same model with fewer tools.
     const config = JSON.parse(fs.readFileSync(cfgFile, "utf8"));
-    fs.writeFileSync(cfgFile, JSON.stringify({ ...config, upstreams: { ...config.upstreams, owner: { ...config.upstreams.owner, model: "example-model", usdPerMillion: { input: 1, output: 5 } } } }));
+    fs.writeFileSync(cfgFile, JSON.stringify({ ...config, agent: { model: "example-model", usdPerMillion: { input: 1, output: 5 } } }));
     const priced = (await api("GET", "/v1/people", { token: boss })).json.tierCosts;
     assert.deepEqual([priced[3].model, priced[3].input, priced[3].output, priced[3].priced], ["example-model", 1, 5, true]);
     const share = (estimate.perMillion - 2) / 8;
     assert.ok(Math.abs(priced[3].perMillion - (1 + 4 * share)) < 0.002, `the same mix at the agent's own prices: ${priced[3].perMillion}`);
-    assert.deepEqual([priced[4].model, priced[4].priced, priced[4].perMillion], ["Claude Sonnet 5.5", true, estimate.perMillion]);
-    assert.deepEqual(priced[1], priced[3], "with full agent access every role but the researcher runs on the owner's agent");
+    assert.deepEqual([priced[4].model, priced[4].input, priced[4].output, priced[4].priced], ["example-model", 1, 5, true]);
+    assert.deepEqual(priced[1], priced[3]);
   } finally { fs.writeFileSync(cfgFile, before); }
 });
 

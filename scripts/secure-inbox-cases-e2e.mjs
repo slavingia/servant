@@ -79,7 +79,7 @@ try {
   const configPath = path.join(data, 'config.json');
   const cfg = {
     host: '127.0.0.1', port, name: 'Example secure inbox', publicUrl: apiUrl,
-    discovery: 'off', discoveryUrl: '', upstreams: {},
+    discovery: 'off', discoveryUrl: '', agent: { command: path.join(scratch, 'no-agent') },
     features: { secureInbox: true },
   };
   const configure = enabled => {

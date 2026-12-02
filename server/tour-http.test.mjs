@@ -16,7 +16,7 @@ process.env.SERVANT_DATA_DIR = directory;
 process.env.SERVANT_PUSH_CONFIG = path.join(directory, "push.json");
 fs.writeFileSync(process.env.SERVANT_PUSH_CONFIG, "{}");
 const config = { host: "127.0.0.1", port: 0, name: "Example team", agentName: "Agent", publicUrl: "", discoveryUrl: "", adminKey: "", defaultAgentTier: 3,
-  upstreams: { owner: { url: "http://127.0.0.1:9", key: "fixture-key", model: "example-model", usdPerMillion: { input: 2, output: 10 } } } };
+  agent: { command: process.execPath, model: "example-model", usdPerMillion: { input: 2, output: 10 } } };
 
 const people = {
   ana: { name: "Ana Ruiz", role: "owner" },

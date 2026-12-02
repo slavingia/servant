@@ -4,43 +4,37 @@ What Servant does once it is running, in the words of the people who built it. T
 
 ## Reliable agent conversations
 
-**Agent usage report** (You → Agent usage): agent tokens used across the server and by person, for today, the last 7 or 30 days, or all time. Each finished agent reply is credited to the person who asked, in their agent chats and in channels (@agent). Servant stores only the counts Hermes reports (input, output, total) in `usage.db`, never prompt text. Each person also shows an estimated dollar cost at list prices ($3 per million tokens in, $15 per million out), not a bill. Everyone on the server can see the agent usage report. The goal is productivity, meaning pull requests merged per million tokens, not raw token use. Usage before this feature was not recorded.
+**Agent usage report** (You → Agent usage): agent tokens used across the server and by person, for today, the last 7 or 30 days, or all time. Each finished agent reply is credited to the person who asked, in their agent chats and in channels (@agent). Servant stores only the counts the model reports (input, output, total, the cache's share, and which agent ran the reply) in `usage.db`, never prompt text. `node server/server.mjs usage` prints the same totals by agent ([agent.md](agent.md#what-it-costs-and-how-to-check)). Each person also shows an estimated dollar cost at list prices ($3 per million tokens in, $15 per million out), not a bill. Everyone on the server can see the agent usage report. The goal is productivity, meaning pull requests merged per million tokens, not raw token use. Usage before this feature was not recorded.
 
-**What a limit costs** (People → a person's ••• → their role or daily token limit, owners only): under each role, and beside each amount an owner can set, the sheet says about what a day of the limit costs if it is used in full. A role is priced by the agent it runs on. The server cannot see which model that agent's profile uses, so until you say otherwise every role is priced as Claude Sonnet 5.5 ($2 per million tokens in, $10 out). To price an agent differently, name its model, and what it costs, next to the agent's address in `config.json`:
+**What a limit costs** (People → a person's ••• → their role or daily token limit, owners only): under each role, and beside each amount an owner can set, the sheet says about what a day of the limit costs if it is used in full. Every role's agent runs the model the agent's home names. The server does not read that home, so until you say otherwise every role is priced as Claude Sonnet 5.5 ($2 per million tokens in, $10 out). To price it differently, name the model, and what it costs, under `agent` in `config.json`:
 
 ```json
 {
-  "upstreams": {
-    "owner": { "url": "http://127.0.0.1:8642", "key": "…", "model": "example-model", "usdPerMillion": { "input": 3, "output": 15 } }
-  }
+  "agent": { "model": "example-model", "usdPerMillion": { "input": 3, "output": 15 } }
 }
 ```
 
-Three models need no `usdPerMillion`, because their published prices are built in: `claude-sonnet-5-5` ($2 in, $10 out), `claude-opus-5-5` ($4, $20) and `claude-fable-5-2` ($8, $40). These are list prices with no discount; give your own `usdPerMillion` if you pay something else. Any other model named without a price uses the usage report's figures above. The owner has no daily limit, so the owner's own agent is never priced in the sheet. The split between tokens in and out is this server's own over the last 30 days, or one in ten out until there is enough use to go by. These two fields only price an estimate: they change neither a limit nor the model an agent runs, and it is not a bill.
+Three models need no `usdPerMillion`, because their published prices are built in: `claude-sonnet-5-5` ($2 in, $10 out), `claude-opus-5-5` ($4, $20) and `claude-fable-5-2` ($8, $40). These are list prices with no discount; give your own `usdPerMillion` if you pay something else. Any other model named without a price uses the usage report's figures above. The owner has no daily limit, so the owner's own use is never priced in the sheet. The split between tokens in and out is this server's own over the last 30 days, or one in ten out until there is enough use to go by. These two fields only price an estimate: they change neither a limit nor the model the agent runs, and it is not a bill.
 
-Agent chats start private, like ChatGPT: only you and the owner (admin) can read a new one. Open **•••** at the top of any chat and turn on **Share with** your server to let everyone read it and give feedback; turn it off to make it private again. Shared chats are read-only to everyone but their author: only the author can send, steer, stop, approve actions, change sharing or delete. Chats that quote a DM or private channel can never be shared. Shared chats appear on the Agent tab under **Shared by others** (**Everyone's conversations** for the owner). The owner can always read every chat.
+Agent chats start private, like ChatGPT: only you and the owner (admin) can read a new one. Open **•••** at the top of any chat and turn on **Share with** your server to let everyone read it and give feedback; turn it off to make it private again. Shared chats are read-only to everyone but their author: only the author can send, steer, stop, change sharing or delete. Chats that quote a DM or private channel can never be shared. Shared chats appear on the Agent tab under **Shared by others** (**Everyone's conversations** for the owner). The owner can always read every chat.
 
 Private agent requests and incremental replies are journaled on the Mac. The independent worker owns the turn, so locking the phone, leaving a conversation or restarting the API does not cancel it. Reopening the conversation catches up from saved history. Request IDs prevent retries of the same draft from starting duplicate work.
 
-Agent chats, channels, and threads show a working indicator while the agent prepares its reply. The finished text and attachments appear together, instead of word by word. In an agent chat the indicator is one plain line ("Thinking", "Reading a file", "Writing") that opens to the steps so far, and the finished reply keeps a short summary such as "Worked for 12 seconds". A message you send while the agent is replying joins that reply; touch and hold Send, or type `/queue`, to send it afterwards instead. With nothing typed, Send becomes Stop. Approvals remain available while the agent works.
+Agent chats, channels, and threads show a working indicator while the agent prepares its reply. The finished text and attachments appear together, instead of word by word. In an agent chat the indicator is one plain line ("Thinking", "Reading a file", "Writing") that opens to the steps so far, and the finished reply keeps a short summary such as "Worked for 12 seconds". A message you send while the agent is replying joins that reply; touch and hold Send, or type `/queue`, to send it afterwards instead. With nothing typed, Send becomes Stop.
 
-The repository-owned Hermes bridge adds real **Stop** and owner **Allow once / Deny** controls while preserving image output. Pending requests appear in the Agent tab and their conversation. Approvals are bound to the exact request, apply once, and use Hermes's action-approval mechanism; this is not a blanket approval layer for every possible tool. A worker restart reconnects to an identified upstream run. An ambiguous start is marked interrupted and is never automatically submitted again. See [agent turns](agent-turns.md) and [supported Hermes versions](supported-hermes-versions.md).
+**Stop** ends the agent itself: the worker runs mote for each reply ([the agent](agent.md)) and tells it to stop. The agent does not pause to ask before a command; what it may do for a person is their [entitlements](entitlements.md), asked about before every command when the server checks them. A reply that was running when the worker restarted is marked interrupted, keeps what it had written, and is never sent again by itself. See [agent turns](agent-turns.md).
 
 Agent replies render headings, lists, bold text, quotations and code. Native notifications show who sent the message and what they said (channels, DMs and agent chats); You → Notifications → Show sender and message turns that off. See [notifications](notifications.md) for what Apple and Google can see.
 
-### Working with the agent: images and approvals
+### Working with the agent: images
 
-Send the agent a photo, it asks before it touches your Mac, and its reply comes back with an image.
+Send the agent a photo, and its reply can come back with an image.
 
-| 1. Send a photo with a request | 2. The Agent tab shows what needs you |
+| 1. Send a photo with a request | 2. The reply, with an image |
 | --- | --- |
-| ![Agent conversation with a whiteboard photo attached and a request typed](readme/01-agent-photo-draft.jpg) | ![Agent tab with a Needs your approval card for the request](readme/02-agent-approval-inbox.jpg) |
-| **3. Allow once or Deny** | **4. The reply, with an image** |
-| ![Approval card asking to save files to the Desktop, showing the exact command, with Deny and Allow once](readme/03-agent-approval.jpg) | ![Agent reply summarizing the whiteboard, with a clean timeline image](readme/04-agent-image-reply.jpg) |
+| ![Agent conversation with a whiteboard photo attached and a request typed](readme/01-agent-photo-draft.jpg) | ![Agent reply summarizing the whiteboard, with a clean timeline image](readme/04-agent-image-reply.jpg) |
 
-The card shows the exact command before anything runs. **Allow once** covers that one request; the next action asks again. Only the owner sees approvals.
-
-These are the Servant web build (`3c56025`) at 1280 by 860 against a throwaway local server, with made-up people and sample images. The agent is a scripted stand-in that speaks the Hermes bridge protocol, so the screens are real but the agent's reply is staged.
+These are the Servant web build (`3c56025`) at 1280 by 860 against a throwaway local server, with made-up people and sample images. The agent is a scripted stand-in, so the screens are real but the agent's reply is staged.
 
 ## Last seen and read receipts
 
@@ -134,14 +128,14 @@ Attachments are stored with messages in the server database and require the same
 
 The server reads each picture's width and height from the file's own header when it is stored (PNG, JPEG, GIF, WebP and HEIC; a photo saved on its side is measured the way it is shown) and sends them with the message. The app draws the picture's place at that shape before the picture arrives, so the conversation does not jump when it loads. A picture stored before the server kept sizes starts in a 4:3 place as before; the app remembers its size once it has loaded.
 
-Agent images and videos delivered as inline data URLs are saved for later viewing. The current Hermes API accepts image inputs but cannot inspect video inputs; videos remain in the conversation and Hermes receives an explicit attachment notice instead. Its current media resolver also only converts image paths to inline data. Older history entries that contain only a local `MEDIA:` path cannot be recovered through its history API; the server does not fetch arbitrary paths or external media URLs.
+Pictures and videos in the agent's replies are saved with the conversation for later viewing. The full agent sends one by naming the file it saved (a picture up to 5 MB, a video up to 25 MB; never a file from a folder that holds credentials); a limited agent's replies attach nothing by path. The agent is sent pictures as pictures. It cannot look at a video: the video stays in the conversation and the agent is told one was attached. The server does not fetch external media URLs.
 
 The attachment picker and sharing modules require a new native app build for existing installations.
 
 ## Roles
 
 - **Owner**: the person whose computer runs the agent. Full agent.
-- **Member**: anyone invited with the team's join link. Every member can share that link from People; only an owner can replace it. The checked-in member bridge allows text and inline-image reasoning, with an empty host-tool allowlist, no local context files and no persistent memory. The server refuses an unverified member upstream. See the [reproducible member policy](member-security.md), including its intentionally restricted capabilities.
+- **Member**: anyone invited with the team's join link. Every member can share that link from People; only an owner can replace it. With `agentAccess` set to `limited`, a member's agent can work with text and pictures and nothing else: no tools, no files and no memory. See [member security](member-security.md).
 
 Each person can sign in on multiple devices without an account-wide device cap.
 QR linking and existing-user invites add separate credentials to the same account;

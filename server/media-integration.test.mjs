@@ -1,15 +1,12 @@
-import { restrictedTestCapabilities } from "./test-hermes-capabilities.mjs";
-// Exercise the encrypted API, real SQLite stores, and Hermes multimodal/SSE
-// contract together. The fake upstream deliberately returns unresolved MEDIA
-// paths in history, matching Hermes's current history endpoint.
+// Exercise the encrypted API, the real SQLite stores and a reply from the agent together. The agent is the stand-in
+// mote (fake-mote.mjs): it answers with a picture or a video written inline, as mote's replies reach Servant.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import http from "node:http";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fakeMote, FAKE_MOTE } from "./fake-mote-control.mjs";
 import { testFetch } from "./encrypted-test-client.mjs";
-import { createStateStore } from "./state-store.mjs";
 import { TERMS_VERSION, TERMS_ITEMS } from "./terms.mjs";
 const ACCEPT = { version: TERMS_VERSION, items: TERMS_ITEMS };
 
@@ -21,71 +18,36 @@ const videoUri = `data:video/mp4;base64,${mp4}`;
 const videoUpload = { name: "Trip.mp4", data: mp4 };
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "servant-media-api-"));
 process.env.SERVANT_DATA_DIR = dataDir;
-const sessions = new Map();
-const turns = [];
-let mode = "normal", historyGate;
-const upstream = http.createServer(async (req, res) => {
-    if (req.method === "GET" && req.url === "/v1/capabilities") return res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(restrictedTestCapabilities));
-  const chunks = [];
-  for await (const chunk of req) chunks.push(chunk);
-  const body = chunks.length ? JSON.parse(Buffer.concat(chunks)) : {};
-  if (req.headers.authorization !== "Bearer test-key") return res.writeHead(401).end();
-  if (req.method === "POST" && req.url === "/api/sessions") {
-    sessions.set(body.id, []);
-    return res.writeHead(201, { "Content-Type": "application/json" }).end("{}");
+// What the stand-in does next is read from a file, so a test can change it while the server runs.
+const modeFile = path.join(dataDir, "agent-mode");
+const setMode = value => fs.writeFileSync(modeFile, value);
+const agent = fakeMote(dataDir, { script: `
+import fs from "node:fs";
+const png = ${JSON.stringify(png)}, mp4 = ${JSON.stringify(mp4)};
+export default async () => {
+  let mode = "normal";
+  try { mode = fs.readFileSync(${JSON.stringify(modeFile)}, "utf8"); } catch {}
+  if (mode === "fail-after-accept") return { fail: "private agent details" };
+  if (mode === "truncated") {
+    // The agent's process dies part-way through a picture.
+    await new Promise(resolve => process.stdout.write(JSON.stringify({ type: "text", text: "Partial text ![Broken](data:image/png;base64," + png.slice(0, 12) }) + "\\n", resolve));
+    process.exit(1);
   }
-  const route = req.url.match(/^\/api\/sessions\/([^/]+)(\/.*)?$/);
-  const messages = sessions.get(route?.[1]);
-  if (!messages) return res.writeHead(404).end();
-  if (req.method === "DELETE") {
-    sessions.delete(route[1]);
-    return res.writeHead(200).end("{}");
-  }
-  if (req.method === "GET" && route[2] === "/messages") {
-    if (historyGate) { const gate = historyGate; historyGate = null; gate.started(); await gate.promise; }
-    if (mode === "bad-history") return res.writeHead(200, { "Content-Type": "application/json" }).end("{}");
-    return res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ messages }));
-  }
-  if (req.method === "POST" && route[2] === "/chat/stream") {
-    turns.push(body.message);
-    if (mode === "reject") return res.writeHead(422).end("rejected");
-    res.writeHead(200, { "Content-Type": "text/event-stream" });
-    const emit = (event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-    emit("run.started", {});
-    if (mode === "truncated") {
-      emit("assistant.delta", { delta: `Partial text ![Broken](data:image/png;base64,${png.slice(0, 12)}` });
-      return res.end();
-    }
-    if (mode === "fail-after-accept") {
-      emit("error", { message: "private upstream details" });
-      return res.end();
-    }
-    const content = Array.isArray(body.message) && body.message.every(p => p.type === "text") ? body.message.map(p => p.text).join("\n") : body.message;
-    messages.push({ id: `m${messages.length}`, role: "user", content });
-    if (mode === "video") {
-      messages.push({ id: `m${messages.length}`, role: "assistant", content: "A clip for you.\n\nMEDIA: /private/generated/clip.mp4" });
-      for (const delta of ["A clip for you.\n\n[Clip](data:vi", "deo/mp4;base64,", mp4, ")"]) emit("assistant.delta", { delta });
-      emit("assistant.completed", { content: [{ type: "text", text: "A clip for you." }, { type: "video_url", video_url: { url: videoUri }, name: "Clip.mp4" }] });
-      emit("run.completed", { messages: [messages.at(-1)] });
-      emit("done", {});
-      return res.end();
-    }
-    messages.push({ id: `m${messages.length}`, role: "assistant", content: "Here you go.\n\nMEDIA: /private/generated/picture.png" });
-    for (const delta of ["Here you go.\n\n!", "[Picture](data:", `image/png;base64,${png}`, ")"]) emit("assistant.delta", { delta });
-    emit("assistant.completed", { content: `Here you go.\n\n![Picture](${uri})` });
-    emit("run.completed", { messages: [messages.at(-1)] });
-    emit("done", {});
-    return res.end();
-  }
-  res.writeHead(404).end();
-});
+  if (mode === "video") return { pieces: ["A clip for you.\\n\\n[Clip](data:vi", "deo/mp4;base64,", mp4, ")"] };
+  return { pieces: ["Here you go.\\n\\n!", "[Picture](data:", "image/png;base64," + png, ")"] };
+};
+` });
+// A mote that cannot start (not signed in, a broken install): it ends before it takes anything.
+const command = path.join(dataDir, "mote-or-not");
+fs.writeFileSync(command, `#!/bin/sh
+if [ "$(cat ${JSON.stringify(modeFile)} 2>/dev/null)" = "cannot-start" ]; then echo "mote: no model is set up" >&2; exit 1; fi
+exec ${JSON.stringify(process.execPath)} ${JSON.stringify(FAKE_MOTE)} "$@"
+`, { mode: 0o755 });
+Object.assign(process.env, agent.env, { SERVANT_MOTE: command });
+const turns = () => agent.sent();
 let server, base, mod;
 before(async () => {
-  await new Promise(resolve => upstream.listen(0, "127.0.0.1", resolve));
-  const cfg = { port: 0, name: "Media test", agentName: "Hermes", upstreams: {
-    owner: { url: `http://127.0.0.1:${upstream.address().port}`, key: "test-key" },
-    member: { url: `http://127.0.0.1:${upstream.address().port}`, key: "test-key" },
-  } };
+  const cfg = { port: 0, name: "Media test", agentName: "Agent" };
   fs.writeFileSync(path.join(dataDir, "config.json"), JSON.stringify({ defaultAgentTier: 3, ...cfg }));
   mod = await import("./server.mjs");
   server = await mod.startServer();
@@ -93,7 +55,6 @@ before(async () => {
 });
 after(async () => {
   await server.shutdown();
-  upstream.close();
   fs.rmSync(dataDir, { recursive: true, force: true });
 });
 async function api(method, route, token, body) {
@@ -117,7 +78,7 @@ const events = text => text.split("\n\n").filter(block => block.startsWith("even
 // Shared chats (the default) are covered in server.test.mjs.
 const chat = async token => (await api("POST", "/v1/chats", token, { shared: false })).json.chat;
 
-test("image-only private sends acknowledge stable media and Hermes images survive history reload securely", async () => {
+test("image-only private sends acknowledge stable media and the agent's images survive history reload securely", async () => {
   const token = await pair("Image author"), outsider = await pair("Image outsider");
   const c = await chat(token), route = `/v1/chats/${c.id}`;
   const response = await api("POST", route + "/messages", token, { attachments: [upload] });
@@ -133,7 +94,9 @@ test("image-only private sends acknowledge stable media and Hermes images surviv
   const deltas = streamed.filter(e => e.event === "delta").map(e => e.data.text).join("");
   assert.equal(deltas, "Here you go.\n\n");
   assert.ok(Number.isFinite(accepted.at));
-  assert.deepEqual(turns.at(-1), [{ type: "image_url", image_url: { url: uri } }]);
+  // The agent got the picture itself, beside the words and not in them.
+  assert.deepEqual(turns().at(-1).images, [uri]);
+  assert.ok(!turns().at(-1).text.includes(png));
   for (const message of [accepted, assistant]) {
     assert.equal(message.attachments.length, 1);
     const a = message.attachments[0];
@@ -146,7 +109,6 @@ test("image-only private sends acknowledge stable media and Hermes images surviv
   for (let i = 0; i < 2; i++) {
     const history = await api("GET", route + "/messages", token);
     assert.deepEqual(history.json.messages, [accepted, assistant]);
-    assert.ok(!history.text.includes("/private/"));
     assert.ok(!history.text.includes(png));
   }
   const first = await api("GET", route + "/media?limit=1", token);
@@ -154,7 +116,7 @@ test("image-only private sends acknowledge stable media and Hermes images surviv
   assert.equal(first.json.items[0].sender.name, "Image author");
   const second = await api("GET", route + `/media?limit=1&after=${first.json.nextCursor}`, token);
   assert.equal(second.json.items[0].messageId, assistant.id);
-  assert.equal(second.json.items[0].sender.name, "Hermes");
+  assert.equal(second.json.items[0].sender.name, "Agent");
   assert.equal(second.json.items[0].sender.agent, true);
   assert.equal(second.json.nextCursor, null);
   assert.equal((await api("GET", route + "/media", outsider)).status, 404);
@@ -164,24 +126,25 @@ test("image-only private sends acknowledge stable media and Hermes images surviv
   assert.equal((await api("GET", `/v1/attachments/${accepted.attachments[0].id}`, token)).status, 404);
 });
 
-test("rejected uploads never acknowledge; accepted images remain durable if Hermes subsequently fails", async () => {
+test("rejected uploads and an agent that cannot start never acknowledge; accepted images remain durable if the agent then fails", async () => {
   const token = await pair("Delivery states"), c = await chat(token), route = `/v1/chats/${c.id}`;
-  const before = turns.length;
+  const before = turns().length;
   assert.equal((await api("POST", route + "/messages", token, { attachments: [{ name: "pretend.png", data: "not base64!" }] })).status, 400);
-  assert.equal(turns.length, before);
+  assert.equal(turns().length, before);
   try {
-    mode = "reject";
+    setMode("cannot-start");
     const rejected = events((await api("POST", route + "/messages", token, { attachments: [upload] })).text);
     assert.ok(rejected.some(e => e.event === "error"));
     assert.ok(!rejected.some(e => e.event === "sent"));
     assert.deepEqual((await api("GET", route + "/messages", token)).json.messages, []);
-    mode = "fail-after-accept";
+    assert.equal(turns().length, before);
+    setMode("fail-after-accept");
     const failed = events((await api("POST", route + "/messages", token, { attachments: [upload] })).text);
     const accepted = failed.find(e => e.event === "sent").data.message;
     assert.ok(failed.some(e => e.event === "error"));
     assert.deepEqual((await api("GET", route + "/messages", token)).json.messages, [accepted]);
     assert.equal((await api("GET", `/v1/attachments/${accepted.attachments[0].id}`, token)).json.data, png);
-  } finally { mode = "normal"; }
+  } finally { setMode("normal"); }
 });
 
 test("gallery includes all threaded files in order and excludes deleted messages and unauthorized viewers", async () => {
@@ -211,59 +174,28 @@ test("gallery includes all threaded files in order and excludes deleted messages
 test("truncated assistant streams never become completed messages or expose partial image payloads", async () => {
   const token = await pair("Interrupted image"), c = await chat(token), route = `/v1/chats/${c.id}`;
   try {
-    mode = "truncated";
+    setMode("truncated");
     const response = await api("POST", route + "/messages", token, { attachments: [upload] });
     const stream = events(response.text);
     const accepted = stream.find(e => e.event === "sent").data.message;
     assert.ok(stream.some(e => e.event === "error"));
     assert.ok(!stream.some(e => e.event === "message"));
     assert.ok(!response.text.includes("data:image"));
-    mode = "normal";
+    setMode("normal");
     const history = (await api("GET", route + "/messages", token)).json.messages;
     assert.deepEqual(history[0], accepted);
-    assert.equal(history[1].text, "Partial text ");
+    assert.equal(history[1].text, "Partial text");
     assert.equal(history[1].interrupted, true);
     assert.equal(history[1].pending, false);
     assert.deepEqual(history[1].attachments, []);
-  } finally { mode = "normal"; }
-});
-
-test("malformed upstream history cannot purge previously confirmed media", async () => {
-  const token = await pair("Bad upstream history"), c = await chat(token), route = `/v1/chats/${c.id}`;
-  await api("POST", route + "/messages", token, { attachments: [upload] });
-  const history = (await api("GET", route + "/messages", token)).json.messages;
-  try {
-    mode = "bad-history";
-    assert.equal((await api("GET", route + "/media", token)).status, 502);
-    assert.equal((await api("GET", `/v1/attachments/${history[0].attachments[0].id}`, token)).json.data, png);
-  } finally { mode = "normal"; }
-  assert.deepEqual((await api("GET", route + "/messages", token)).json.messages, history);
-});
-
-test("private history/gallery rechecks revoked authorization after upstream awaits", async () => {
-  const token = await pair("Revoked during history"), c = await chat(token);
-  await api("POST", `/v1/chats/${c.id}/messages`, token, { attachments: [upload] });
-  let release, started;
-  const promise = new Promise(resolve => { release = resolve; });
-  const waiting = new Promise(resolve => { started = resolve; });
-  historyGate = { promise, started };
-  const response = api("GET", `/v1/chats/${c.id}/media`, token);
-  await waiting;
-  const state = createStateStore({ directory: dataDir });
-  try {
-    state.mutate(s => {
-      const user = Object.values(s.users).find(u => u.name === "Revoked during history");
-      for (const d of Object.values(s.devices)) if (d.userId === user.id) d.revokedAt = Date.now();
-    });
-  } finally { state.close(); release(); }
-  assert.equal((await response).status, 401);
+  } finally { setMode("normal"); }
 });
 
 test("private video-only sends and inline agent videos retain bytes, ownership, gallery order and stable reload IDs", async () => {
   const token = await pair("Video author"), outsider = await pair("Video outsider");
   const c = await chat(token), route = `/v1/chats/${c.id}`;
   try {
-    mode = "video";
+    setMode("video");
     const response = await api("POST", route + "/messages", token, { attachments: [videoUpload] });
     assert.equal(response.status, 200, response.text);
     const stream = events(response.text);
@@ -271,8 +203,9 @@ test("private video-only sends and inline agent videos retain bytes, ownership, 
     const assistant = stream.find(e => e.event === "message").data;
     assert.equal(accepted.text, "");
     assert.equal(assistant.text, "A clip for you.");
-    assert.match(turns.at(-1)[0].text, /have not received the video bytes/);
-    assert.ok(!JSON.stringify(turns.at(-1)).includes(mp4));
+    assert.match(turns().at(-1).text, /have not received the video bytes/);
+    assert.deepEqual(turns().at(-1).images, []);
+    assert.ok(!JSON.stringify(turns().at(-1)).includes(mp4));
     assert.equal(stream.filter(e => e.event === "delta").map(e => e.data.text).join(""), "A clip for you.\n\n");
     for (const message of [accepted, assistant]) {
       const file = message.attachments[0];
@@ -286,7 +219,7 @@ test("private video-only sends and inline agent videos retain bytes, ownership, 
     assert.deepEqual(media.map(file => file.sender.agent || false), [false, true]);
     await api("DELETE", route, token);
     assert.equal((await api("GET", `/v1/attachments/${assistant.attachments[0].id}`, token)).status, 404);
-  } finally { mode = "normal"; }
+  } finally { setMode("normal"); }
 });
 
 test("pictures come with their width and height: a channel message, its gallery and an agent chat", async () => {
@@ -303,7 +236,7 @@ test("pictures come with their width and height: a channel message, its gallery 
   assert.deepEqual(shapes(post.attachments), [[3, 2], [1920, 1080], [undefined, undefined]]);
   assert.deepEqual((await api("GET", route + "/messages", token)).json.messages.find(message => message.id === post.id).attachments, post.attachments);
   assert.deepEqual(shapes((await api("GET", route + "/media", token)).json.items), [[3, 2], [1920, 1080], [undefined, undefined]]);
-  mode = "normal";
+  setMode("normal");
   const chatRoute = `/v1/chats/${(await chat(token)).id}`;
   const streamed = events((await api("POST", chatRoute + "/messages", token, { attachments: [wide] })).text);
   assert.deepEqual(shapes(streamed.find(e => e.event === "sent").data.message.attachments), [[3, 2]], "the picture just sent");

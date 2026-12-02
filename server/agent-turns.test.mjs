@@ -50,50 +50,43 @@ test('persisted request IDs replay one turn, reject different input and serializ
   } finally { finish.resolve(); await worker.whenIdle(); api.close(); worker.close(); }
 });
 
-test('uncertain starts become interrupted; checkpointed runs resume without another submission', async t => {
+test('a reply that was running when its worker stopped is marked interrupted, keeps what it wrote, and is never run again', async t => {
   const file = fixture(t);
   const seed = createAgentTurns({ file });
-  const uncertain = seed.enqueue(input('uncertain'));
-  const known = seed.enqueue(input('known'));
+  const early = seed.enqueue(input('early')), late = seed.enqueue(input('late')), stopping = seed.enqueue(input('stopping')), old = seed.enqueue(input('old'));
+  const waiting = seed.enqueue(input('waiting'));
   seed.close();
   const db = new DatabaseSync(file);
-  db.prepare("UPDATE private_turns SET status='running',accepted=1,assistant_text='Partial' WHERE id=?").run(uncertain.id);
-  db.prepare("UPDATE private_turns SET status='running',accepted=1,run_id='existing_run' WHERE id=?").run(known.id);
+  db.prepare("UPDATE private_turns SET status='running',accepted=1,assistant_text='Partial' WHERE id=?").run(early.id);
+  db.prepare("UPDATE private_turns SET status='running',accepted=1,run_id='mote:123' WHERE id=?").run(late.id);
+  db.prepare("UPDATE private_turns SET status='stopping',accepted=1,stop_requested=1 WHERE id=?").run(stopping.id);
+  // A state only versions before mote wrote: a reply waiting for an OK on a command.
+  db.prepare("UPDATE private_turns SET status='waiting_for_approval',accepted=1,run_id='run_1',approval='{\"id\":\"ap1\"}' WHERE id=?").run(old.id);
   db.close();
-  const resumed = [];
-  const replacement = createAgentTurns({ file, execute: async turn => { resumed.push(turn.run_id); return {}; } });
+  const started = [];
+  const replacement = createAgentTurns({ file, execute: async turn => { started.push(turn.text); return {}; } });
   try {
-    assert.equal(replacement.recoverInterrupted(), 2);
-    assert.equal(replacement.get(uncertain.id).status, 'interrupted');
-    assert.equal(replacement.get(uncertain.id).assistantText, 'Partial');
+    assert.equal(replacement.recoverInterrupted(), 4);
+    for (const turn of [early, late, stopping, old]) assert.equal(replacement.get(turn.id).status, 'interrupted');
+    assert.equal(replacement.get(early.id).assistantText, 'Partial');
+    assert.equal(replacement.get(early.id).canStop, false);
+    // What was only waiting its turn still runs, once.
     await replacement.processNext();
-    assert.deepEqual(resumed, ['existing_run']);
+    assert.deepEqual(started, [replacement.get(waiting.id).text]);
     assert.equal(await replacement.processNext(), false);
   } finally { replacement.close(); }
 });
 
-test('one approval never stalls another chat; exact approval ID is consumed only once', async t => {
+test('a long reply in one chat never holds up another chat', async t => {
   const file = fixture(t), waiting = deferred(), answer = deferred();
-  const turns = createAgentTurns({ file, concurrency: 2, execute: async (turn, hooks) => {
-    if (turn.chat_id === 'first') {
-      hooks.checkpoint('run_1');
-      hooks.emit('approval', { approval: { id: 'approval_1', command: 'fixture', choices: ['once', 'deny'] } });
-      waiting.resolve(); await answer.promise;
-      assert.equal(hooks.controls().choice, 'once');
-    }
-    return {};
-  } });
+  const turns = createAgentTurns({ file, concurrency: 2, execute: async turn => { if (turn.chat_id === 'first') { waiting.resolve(); await answer.promise; } return {}; } });
   try {
     const first = turns.enqueue(input('first'));
     const running = turns.processNext(); await waiting.promise;
-    assert.equal(turns.get(first.id).status, 'waiting_for_approval');
+    assert.equal(turns.get(first.id).status, 'running');
     const other = turns.enqueue(input('other'));
     await turns.processNext();
     assert.equal(turns.get(other.id).status, 'completed');
-    assert.throws(() => turns.requestApproval(first.id, 'old_id', 'once'), { code: 'approval_stale' });
-    assert.throws(() => turns.requestApproval(first.id, 'approval_1', 'always'), { code: 'invalid_choice' });
-    turns.requestApproval(first.id, 'approval_1', 'once');
-    assert.throws(() => turns.requestApproval(first.id, 'approval_1', 'once'), { code: 'approval_stale' });
     let idle = false; const drain = turns.whenIdle().then(() => { idle = true; });
     await Promise.resolve(); assert.equal(idle, false);
     answer.resolve(); await running; await drain;
@@ -101,19 +94,22 @@ test('one approval never stalls another chat; exact approval ID is consumed only
   } finally { answer.resolve(); await turns.whenIdle(); turns.close(); }
 });
 
-test('queued stop cancels without executing and unsupported active transport cannot pretend to stop', async t => {
+test('Stop cancels a waiting message without running it, and reaches a reply from the moment it starts', async t => {
   const file = fixture(t), waiting = deferred(), finish = deferred();
-  let executed = 0;
-  const turns = createAgentTurns({ file, execute: async () => { executed++; waiting.resolve(); await finish.promise; } });
+  let executed = 0, sawStop;
+  const turns = createAgentTurns({ file, execute: async (_turn, hooks) => { executed++; waiting.resolve(); await finish.promise; sawStop = hooks.controls().stop; return { status: sawStop ? 'cancelled' : 'completed' }; } });
   try {
     const queued = turns.enqueue(input('queued'));
     assert.equal(turns.requestStop(queued.id).status, 'cancelled');
     assert.equal(await turns.processNext(), false);
     const running = turns.enqueue(input('running'));
     const task = turns.processNext(); await waiting.promise;
-    assert.throws(() => turns.requestStop(running.id), { code: 'stop_unavailable' });
+    // The agent has not said anything yet. Stop is still there to press, and the worker sees it.
+    assert.equal(turns.get(running.id).canStop, true);
+    assert.equal(turns.requestStop(running.id).status, 'stopping');
     finish.resolve(); await task;
-    assert.equal(turns.requestStop(running.id).status, 'completed');
+    assert.equal(sawStop, true);
+    assert.equal(turns.requestStop(running.id).status, 'cancelled');
     assert.equal(executed, 1);
   } finally { finish.resolve(); await turns.whenIdle(); turns.close(); }
 });
@@ -146,7 +142,7 @@ test('steer folds a waiting message into the running turn exactly once', async t
   const seen = [];
   const worker = createAgentTurns({ file, execute: async (_t, hooks) => {
     hooks.steerable(true); started.resolve();
-    // The run loop polls controls; deliver each steer once, like hermes-runs.
+    // The run loop polls controls; deliver each steer once, as the agent's own loop does.
     while (true) {
       const { steers } = hooks.controls();
       for (const s of steers) { if (!seen.includes(s.id)) { seen.push(s.id); hooks.steered(s.id); } }
@@ -370,92 +366,6 @@ test("an estimate is built only from the same person's own replies on the same a
   } finally { await worker.whenIdle(); worker.close(); }
 });
 
-test('waiting for an OK is timed apart from the work: while it waits, when it is answered and in the history', async t => {
-  let now = 1_000_000;
-  const work = [...minutes(4, 6, 8, 10, 12)];
-  // Two replies ask for an OK, in this order. Each is held at the ask, and again after the answer.
-  const waits = [1, 2].map(n => ({ n, asked: deferred(), answered: deferred(), resumed: deferred(), finish: deferred() }));
-  let asks = 0;
-  const file = fixture(t);
-  const worker = createAgentTurns({ file, clock: () => now, execute: async (turn, hooks) => {
-    if (work.length) { now += work.shift(); return {}; }
-    if (!turn.text.startsWith('Approve')) return {};
-    const wait = waits[asks++];
-    wait.hooks = hooks;
-    hooks.checkpoint(`run_${wait.n}`);
-    now += 2 * MIN;
-    hooks.emit('approval', { approval: { id: `approval_${wait.n}`, command: 'fixture', choices: ['once', 'deny'] } });
-    wait.asked.resolve(); await wait.answered.promise;
-    if (hooks.controls().stop) return { status: 'cancelled' };
-    hooks.emit('approval_resolved', {});
-    wait.resumed.resolve(); await wait.finish.promise; return {};
-  } });
-  const times = id => { const { status, usualMs, pausedMs, pausedAt } = worker.get(id); return { status, usualMs, pausedMs, pausedAt }; };
-  try {
-    for (let i = 0; i < 5; i++) { worker.enqueue(ask('chat', i)); await worker.processNext(); }
-    const turn = worker.enqueue(ask('chat', 'approve', { text: 'Approve this' }));
-    const run = worker.processNext(); await waits[0].asked.promise;
-    const asked = now;
-    // Two minutes in, it asks. The clock on the wall moves on; the wait is counted from the ask.
-    assert.deepEqual(times(turn.id), { status: 'waiting_for_approval', usualMs: 10 * MIN, pausedMs: 0, pausedAt: asked });
-    now += 3 * MIN;
-    // A stream that reconnects repeats the ask. It is the same wait.
-    waits[0].hooks.emit('approval', { approval: { id: 'approval_1', command: 'fixture', choices: ['once', 'deny'] } });
-    assert.equal(times(turn.id).pausedAt, asked);
-    now += 15 * MIN;
-    waits[0].answered.resolve(); await waits[0].resumed.promise;
-    assert.deepEqual(times(turn.id), { status: 'running', usualMs: 10 * MIN, pausedMs: 18 * MIN, pausedAt: null });
-    now += 3 * MIN;
-    waits[0].finish.resolve(); await run;
-    // 23 minutes passed on the wall and it worked for five of them. The history has the five: with 4, 5, 6, 8, 10
-    // and 12 minutes the usual time is 9.5; had the wait counted it would be 11.5.
-    const next = worker.enqueue(ask('chat', 'after'));
-    await worker.processNext();
-    assert.equal(began(worker, next.id).usualMs, 9.5 * MIN);
-
-    // A reply stopped while it waits closes that wait too.
-    const stopped = worker.enqueue(ask('chat', 'stopped', { text: 'Approve and stop' }));
-    const second = worker.processNext(); await waits[1].asked.promise;
-    now += 7 * MIN;
-    assert.equal(worker.requestStop(stopped.id).status, 'stopping');
-    waits[1].answered.resolve(); await second;
-    assert.equal(worker.get(stopped.id).status, 'cancelled');
-    const db = new DatabaseSync(file);
-    t.after(() => db.close());
-    assert.deepEqual({ ...db.prepare('SELECT waited_ms, waiting_since FROM private_turns WHERE id=?').get(stopped.id) }, { waited_ms: 7 * MIN, waiting_since: null });
-  } finally { for (const wait of waits) { wait.answered.resolve(); wait.finish.resolve(); } await worker.whenIdle(); worker.close(); }
-});
-
-test('a reply picked up again after a restart keeps the start and the estimate it had, or the lack of one', async t => {
-  const file = fixture(t);
-  let now = 1_000_000;
-  const work = [...minutes(4, 6, 8, 10, 12)];
-  const seed = createAgentTurns({ file, clock: () => now, execute: async () => { now += work.shift() ?? 0; return {}; } });
-  for (let i = 0; i < 5; i++) { seed.enqueue(ask('prototype', i)); await seed.processNext(); }
-  const estimated = seed.enqueue(ask('estimated', 0)), unestimated = seed.enqueue(ask('unestimated', 0));
-  await seed.whenIdle(); seed.close();
-  // As a stopped worker leaves them: both running since three minutes ago with a known run. One began with an
-  // estimate of seven minutes; the other began when there was nothing to go on.
-  const startedAt = now - 3 * MIN;
-  const db = new DatabaseSync(file);
-  db.prepare("UPDATE private_turns SET status='running',accepted=1,run_id='run_estimated',started_at=?,usual_ms=? WHERE id=?").run(startedAt, 7 * MIN, estimated.id);
-  db.prepare("UPDATE private_turns SET status='running',accepted=1,run_id='run_unestimated',started_at=? WHERE id=?").run(startedAt, unestimated.id);
-  db.close();
-  const resumed = [], finish = deferred();
-  const replacement = createAgentTurns({ file, clock: () => now, execute: async turn => { resumed.push(turn.run_id); await finish.promise; return {}; } });
-  try {
-    assert.equal(replacement.recoverInterrupted(), 2);
-    const runs = [replacement.processNext(), replacement.processNext()];
-    for (let i = 0; i < 50 && resumed.length < 2; i++) await new Promise(r => setTimeout(r, 5));
-    assert.deepEqual(resumed.sort(), ['run_estimated', 'run_unestimated']);
-    // The history now says ten minutes. A reply already under way is not measured again halfway through.
-    assert.deepEqual([replacement.get(estimated.id).startedAt, replacement.get(estimated.id).usualMs], [startedAt, 7 * MIN]);
-    assert.equal(replacement.get(unestimated.id).startedAt, startedAt);
-    assert.equal('usualMs' in replacement.get(unestimated.id), false);
-    finish.resolve(); await Promise.all(runs);
-  } finally { finish.resolve(); await replacement.whenIdle(); replacement.close(); }
-});
-
 test('a journal from before replies were estimated opens unchanged, and the replies it timed count', async t => {
   const file = fixture(t);
   let now = 1_000_000;
@@ -545,36 +455,30 @@ test('deleting a chat while its answer is still being written does not crash the
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM private_turn_events WHERE turn_id=?').get(turn.id).n, 0);
 });
 
-test('with records preservation on, the approval decision and what was attached survive the turn ending; off, they are blanked as before', async t => {
+test('with records preservation on, what was attached survives the turn ending; off, it is blanked as before', async t => {
   for (const keepRecords of [true, false]) {
-    const file = fixture(t), approvalShown = deferred(), decided = deferred();
-    const worker = createAgentTurns({ file, keepRecords, execute: async (_t, { emit, controls }) => {
-      emit('sent', { message: { id: 'u' } });
-      emit('approval', { approval: { id: 'ap1', command: 'rm -rf build/', description: 'Delete the build folder' } });
-      approvalShown.resolve(); await decided.promise;
-      emit('approval_resolved', {});
-      emit('message', { id: 'a', text: 'Done' }); return {};
-    } });
+    const file = fixture(t);
+    const worker = createAgentTurns({ file, keepRecords, execute: async (_t, { emit }) => { emit('sent', { message: { id: 'u' } }); emit('message', { id: 'a', text: 'Done' }); return {}; } });
     const api = createAgentTurns({ file, keepRecords });
     t.after(() => { worker.close(); api.close(); });
     const turn = api.enqueue({ ...input(`chat-${keepRecords}`), attachments: [{ name: 'quote.pdf', mime: 'application/pdf', data: Buffer.from('PDFDATA') }] });
-    const running = worker.processNext(); await approvalShown.promise;
-    api.requestApproval(turn.id, 'ap1', 'once');
-    decided.resolve(); await running; await worker.whenIdle();
+    // A reply from before mote, cut short while it waited for an OK on a command: that record is kept too.
+    const old = api.enqueue(input(`old-${keepRecords}`));
     const db = new DatabaseSync(file);
-    const events = db.prepare("SELECT event, payload FROM private_turn_events WHERE turn_id = ?").all(turn.id);
+    db.prepare("UPDATE private_turns SET status='waiting_for_approval',accepted=1,approval=?,approval_choice='once' WHERE id=?").run(JSON.stringify({ id: 'ap1', command: 'rm -rf build/' }), old.id);
+    assert.equal(worker.recoverInterrupted(), 1);
+    await worker.processNext(); await worker.whenIdle();
+    const events = id => db.prepare("SELECT event, payload FROM private_turn_events WHERE turn_id = ?").all(id);
     const row = db.prepare("SELECT payload, approval FROM private_turns WHERE id = ?").get(turn.id);
-    db.close();
     assert.equal(row.payload, '{}', 'the working copy is blanked either way');
-    assert.equal(row.approval, null);
-    const snap = events.find(e => e.event === 'record_snapshot');
-    const decision = events.find(e => e.event === 'approval_decision');
+    assert.equal(db.prepare("SELECT approval FROM private_turns WHERE id = ?").get(old.id).approval, null);
+    const snap = events(turn.id).find(e => e.event === 'record_snapshot'), oldSnap = events(old.id).find(e => e.event === 'record_snapshot');
+    db.close();
     if (keepRecords) {
-      assert.ok(decision, 'the allow/deny decision is kept');
-      assert.deepEqual([JSON.parse(decision.payload).choice, JSON.parse(decision.payload).approvalId], ['once', 'ap1']);
       assert.deepEqual(JSON.parse(snap.payload).attachments, [{ name: 'quote.pdf', mime: 'application/pdf', bytes: 7 }], 'what was attached is kept');
+      assert.deepEqual([JSON.parse(oldSnap.payload).approval, JSON.parse(oldSnap.payload).approvalChoice], [{ id: 'ap1', command: 'rm -rf build/' }, 'once']);
     } else {
-      assert.equal(snap, undefined); assert.equal(decision, undefined);
+      assert.equal(snap, undefined); assert.equal(oldSnap, undefined);
     }
   }
 });

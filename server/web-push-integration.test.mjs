@@ -17,7 +17,7 @@ process.env.SERVANT_DATA_DIR = directory;
 process.env.SERVANT_PUSH_CONFIG = path.join(directory, 'push.json');
 fs.writeFileSync(process.env.SERVANT_PUSH_CONFIG, '{}');
 fs.writeFileSync(path.join(directory, 'config.json'), JSON.stringify({ name: 'Example team', contactEmail: 'team@example.gov' }));
-const config = { host: '127.0.0.1', port: 0, name: 'Example team', publicUrl: '', discoveryUrl: '', adminKey: '', upstreams: {}, contactEmail: 'team@example.gov' };
+const config = { host: '127.0.0.1', port: 0, name: 'Example team', publicUrl: '', discoveryUrl: '', adminKey: '', contactEmail: 'team@example.gov' };
 const owner = crypto.randomBytes(32).toString('base64url'), member = crypto.randomBytes(32).toString('base64url');
 
 // The push service.

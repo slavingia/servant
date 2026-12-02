@@ -20,10 +20,10 @@ let server, base, state;
 const ALL_ON = { channels: true, directMessages: true, secureInbox: true };
 const ALL_OFF = { channels: false, directMessages: false, secureInbox: false };
 function configure(features) {
-  // Upstreams point at a closed port: only agent routes that never call the agent are exercised.
+  // The agent is a command that exists and is never started: only agent routes that never call it are exercised.
   fs.writeFileSync(path.join(directory, 'config.json'), JSON.stringify({
     host: '127.0.0.1', port: 0, name: 'Features test', publicUrl: 'https://features.example.test',
-    upstreams: { owner: { url: 'http://127.0.0.1:1', key: 'k' }, member: { url: 'http://127.0.0.1:1', key: 'k' }, researcher: { url: 'http://127.0.0.1:1', key: 'k' } },
+    agent: { command: process.execPath },
     ...(features ? { features } : {}),
   }));
 }

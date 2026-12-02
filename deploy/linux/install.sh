@@ -17,8 +17,9 @@
 #                       the client address and strip any client copy; see docs/linux.md)
 #   --tunnel            Also run a Cloudflare quick tunnel (needs cloudflared)
 #   --name NAME         Server name shown in the app (first install only)
-#   --owner-url URL --owner-key KEY
-#                       Hermes API server for the agent (first install only)
+#   --mote PATH         The mote command the agent runs with (first install only;
+#                       default: the mote on your PATH). Without mote the
+#                       server still runs; the agent says it isn't set up.
 #   --node PATH         Use this Node 22.13+ instead of installing one
 set -euo pipefail
 
@@ -32,7 +33,7 @@ command -v systemctl >/dev/null || die "systemd is required"
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 [[ -f "$REPO/server/server.mjs" ]] || die "run from a Servant checkout"
 
-PUBLIC_URL="" DOMAIN="" HTTPS_PORT=8443 PROXY=caddy TUNNEL=0 NAME="Servant" OWNER_URL="" OWNER_KEY="" NODE_BIN=""
+PUBLIC_URL="" DOMAIN="" HTTPS_PORT=8443 PROXY=caddy TUNNEL=0 NAME="Servant" MOTE_BIN="" NODE_BIN=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --public-url) PUBLIC_URL="$2"; shift 2 ;;
@@ -41,8 +42,7 @@ while [[ $# -gt 0 ]]; do
     --proxy) PROXY="$2"; shift 2 ;;
     --tunnel) TUNNEL=1; shift ;;
     --name) NAME="$2"; shift 2 ;;
-    --owner-url) OWNER_URL="$2"; shift 2 ;;
-    --owner-key) OWNER_KEY="$2"; shift 2 ;;
+    --mote) MOTE_BIN="$2"; shift 2 ;;
     --node) NODE_BIN="$2"; shift 2 ;;
     -h|--help) sed -n 2,26p "$0"; exit 0 ;;
     *) die "unknown option $1" ;;
@@ -123,11 +123,12 @@ fi
 if [[ ! -f $DATA/config.json ]]; then
   say "Writing $DATA/config.json"
   as_servant "$NODE_BIN" -e '
-    const [file, name, publicUrl, ownerUrl, ownerKey] = process.argv.slice(1);
+    const [file, name, publicUrl, mote] = process.argv.slice(1);
     const cfg = { name, agentName: "Agent", publicUrl, discovery: "off", discoveryUrl: "" };
-    if (ownerUrl) cfg.upstreams = { owner: { url: ownerUrl, key: ownerKey }, member: { url: ownerUrl, key: ownerKey } };
+    // The full path: a service does not start with your PATH.
+    if (mote) cfg.agent = { command: mote };
     require("fs").writeFileSync(file, JSON.stringify(cfg, null, 2) + "\n", { mode: 0o600 });
-  ' $DATA/config.json "$NAME" "$PUBLIC_URL" "$OWNER_URL" "$OWNER_KEY"
+  ' $DATA/config.json "$NAME" "$PUBLIC_URL" "${MOTE_BIN:-$(command -v mote || true)}"
 fi
 
 # ---------- environment files read by the units ----------

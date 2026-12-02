@@ -228,7 +228,7 @@ export function createEgressProxy({ store, settings, allowed, active, known, blo
   const target = async host => allowInternal ? host : publicAddress(host, resolve);
 
   const server = http.createServer(async (req, res) => {
-    // A request to this listener itself, not through it: the agent's bridge asking the server a question (`local`).
+    // A request to this listener itself, not through it: the agent's shell asking the server a question (`local`).
     if (local && typeof req.url === "string" && req.url.startsWith("/")) {
       try { return await local(req, res); }
       catch (error) { log("[egress] local request failed:", error.message); if (!res.headersSent) res.writeHead(500, { "Content-Type": "application/json" }); return res.end('{"verdict":"deny","message":"Servant could not check this. Try again"}'); }

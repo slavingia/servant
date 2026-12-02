@@ -6,11 +6,11 @@ Seven diagrams of how Servant works, written for an ATO or cyber reviewer. Each 
 
 Known gaps, stated up front:
 
-- Agent access is currently set to **full**, by owner decision on October 31, 2026. Anyone who can message the agent gets the owner's Hermes tools on the owner's Mac. See diagram 4 and [member-security.md](../../member-security.md).
+- Agent access is currently set to **full**, by owner decision on October 31, 2026. Anyone who can message the agent gets the full agent's tools on the owner's Mac. See diagram 4 and [member-security.md](../../member-security.md).
 - Servant does not encrypt data at rest. Plaintext sits in the data directory on the owner's Mac, so protection relies on the Mac itself (FileVault, account security).
 - The Cloudflare Worker relay is built and tested but **not deployed**. Today's path is a cloudflared quick tunnel, which uses a GitHub Gist for discovery.
 - Plaintext leaves the trusted boundary in four cases:
-  - Prompts go to the model provider(s) configured in Hermes.
+  - Prompts go to the model provider named in the agent's home.
   - Push previews go to Apple and Google: sender, title, and up to 240 characters of body.
   - Crash diagnostics go to Firebase Crashlytics.
   - Email sign-in codes go to the mail command.
@@ -57,7 +57,7 @@ When `recordsPreservation` is on, edits and deletes first copy the earlier versi
 
 ![Deployment environment](06-deployment-environment.png)
 
-The reference deployment runs the server and Hermes on one agency-issued Mac. The Mac sits on the office's guest Wi-Fi, not the agency's internal network, so it cannot reach internal systems. Hermes uses the agency's own Claude endpoint as its only model provider. Plaintext exists only on that Mac.
+The reference deployment runs the server and the agent on one agency-issued Mac. The Mac sits on the office's guest Wi-Fi, not the agency's internal network, so it cannot reach internal systems. The agent uses the agency's own Claude endpoint as its only model provider. Plaintext exists only on that Mac.
 
 ## 7. Agent and model gating
 
@@ -65,8 +65,8 @@ The reference deployment runs the server and Hermes on one agency-issued Mac. Th
 
 Two concerns reviewers raise, and how they're handled:
 
-- **Hermes might cause an issue.** Every new member starts at tier 0: no agent. An `@agent` from them is refused before any model call (`no_agent`), and only an owner can grant a tier, one person at a time. When a tier is granted, the `agentAccess` setting decides what the agent can do. `limited` gives members an agent with no tools; the researcher tier gets web and read-only skills but no shell or files. Both are checked before every turn. `full`, the current setting, gives granted members the owner's Hermes on the owner's Mac, so set `"agentAccess": "limited"` for a review deployment.
-- **Unfettered model access.** Hermes has one configured model provider, and only the server can reach Hermes, since its API listens on localhost. Each tier has a daily token cap (1M, 5M or 20M), and `usage.db` records token counts per person but never prompt text. The owner can raise or lift a person's cap, and that exemption is the thing to audit.
+- **The agent might cause an issue.** Every new member starts at tier 0: no agent. An `@agent` from them is refused before any model call (`no_agent`), and only an owner can grant a tier, one person at a time. When a tier is granted, the `agentAccess` setting decides what the agent can do. `limited` gives members an agent with no tools; the researcher tier gets connectors only, with no shell or files. Servant writes both agents' settings before every start. `full`, the current setting, gives granted members the full agent on the owner's Mac, so set `"agentAccess": "limited"` for a review deployment.
+- **Unfettered model access.** The agent has one configured model provider, and only the server can start it: the agent is a process the server runs for one reply, with no API of its own. Each tier has a daily token cap (1M, 5M or 20M), and `usage.db` records token counts per person but never prompt text. The owner can raise or lift a person's cap, and that exemption is the thing to audit.
 
 ## 8. Entitlements, approvals and the network gate
 

@@ -31,7 +31,7 @@ On the server, from a checkout of this repository:
 
 ```sh
 sudo deploy/linux/install.sh --domain servant.example.gov \
-  --owner-url http://127.0.0.1:8642 --owner-key <Hermes API key>
+  --mote /opt/servant/mote/bin/mote
 ```
 
 The installer:
@@ -71,12 +71,23 @@ sudo servant logs                    # follow all Servant services
 
 ## The agent
 
-Servant needs a Hermes API server for the agent (`upstreams` in
-`/var/lib/servant/data/config.json`). On the Mac that is the owner's own Hermes.
-On a server you have two options:
+The agent is mote, a command the worker starts for each reply ([agent.md](agent.md)).
+There is no agent service to run. The worker's unit can't see home directories, so
+install mote where the `servant` user can run it, and pass that path to the
+installer (`--mote`, first install) or set it later as `agent.command` in
+`/var/lib/servant/data/config.json`:
 
-- Run Hermes on the same host and set `--owner-url http://127.0.0.1:<port>`.
-- Point Servant at a Hermes on a private network address. Keep that traffic off the public internet; the key is a bearer secret.
+```sh
+sudo python3 -m venv /opt/servant/mote
+sudo /opt/servant/mote/bin/pip install git+https://github.com/slavingia/mote
+```
+
+- The agent's home is `/var/lib/servant/data/agent/home` unless `agent.home` says
+  otherwise. Put its model settings in that home's `config.json`.
+- The model's key goes in `/etc/servant/worker.env` (`ANTHROPIC_API_KEY=...`), which
+  only the worker reads.
+- The worker can write only under `/var/lib/servant`, and so can the agent. Set
+  `agent.cwd` to a folder there for it to work in.
 
 Without an agent, messaging, channels and DMs still work, and agent chats answer
 "The agent isn't set up on this server yet".

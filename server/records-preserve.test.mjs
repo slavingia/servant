@@ -141,27 +141,19 @@ test("the hash chain notices an altered, removed or reordered entry, and an alte
   db.close();
 });
 
-test("a dropped-upstream agent chat message is archived before the mirror removes it", t => {
+test("an agent chat's messages are Servant's own record: sending more never removes one, and only deleting the chat does", t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "servant-records-media-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const kept = [];
-  const store = createChatMediaStore(path.join(dir, "m.db"), { keepDropped: (chat, id) => kept.push([chat, id, store.preservableOne(id)?.text]) });
+  const store = createChatMediaStore(path.join(dir, "m.db"));
   t.after(() => store.close());
-  store.sync("chat1", [{ id: "u1", role: "user", content: "first" }, { id: "a1", role: "assistant", content: "answer" }]);
-  assert.equal(store.history("chat1").length, 2);
-  store.sync("chat1", [{ id: "a1", role: "assistant", content: "answer" }]); // Hermes no longer returns u1
-  assert.equal(store.history("chat1").length, 1, "it leaves the view");
-  assert.deepEqual(kept.map(k => k[2]), ["first"], "but it was archived first, with its text intact");
-});
-
-test("if archiving a dropped message fails, the mirror keeps it rather than destroy it", t => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "servant-records-media2-"));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const store = createChatMediaStore(path.join(dir, "m.db"), { keepDropped: () => { throw new Error("archive unavailable"); } });
-  t.after(() => store.close());
-  store.sync("chat1", [{ id: "u1", role: "user", content: "first" }, { id: "a1", role: "assistant", content: "answer" }]);
-  store.sync("chat1", [{ id: "a1", role: "assistant", content: "answer" }]);
-  assert.equal(store.history("chat1").length, 2, "nothing was deleted because nothing could be preserved");
+  store.accept("chat1", "user", "first", [], "turn_1");
+  store.accept("chat1", "assistant", "answer", [], "turn_1");
+  store.accept("chat1", "user", "second", [], "turn_2");
+  // The agent keeps its own copy of the conversation, and losing that copy takes nothing from this one.
+  assert.deepEqual(store.history("chat1").map(m => m.text), ["first", "answer", "second"]);
+  assert.deepEqual(store.preservable("chat1").map(m => m.text), ["first", "answer", "second"], "everything is there to archive before a delete");
+  store.deleteChat("chat1");
+  assert.deepEqual(store.history("chat1"), []);
 });
 
 // What the documentation promises must be true of the code. These read the destructive statements the audit found and check that each
@@ -176,8 +168,13 @@ test("every destructive path the records audit found is guarded by the preservat
   for (const m of messaging.matchAll(/st\.deleteConv\.run\(/g)) assert.ok(messaging.slice(m.index - 500, m.index).includes("keepConversation("), "each conversation delete is preceded by keepConversation");
   const server = read("./server.mjs");
   check(server, 'mutateAuthenticated(req, (state, current) => { requireChat(state, current.user.id, chat.id).deletedAt = now(); });', "preserveAgentChat(", "agent chat delete");
+  // An agent chat's messages are removed in one place only, when the chat is deleted, and that follows the archive step.
   const media = read("./chat-media.mjs");
-  check(media, 'db.prepare("DELETE FROM chat_messages WHERE id=?").run(row.id);', "keepDropped(", "mirror drop");
+  assert.deepEqual([...media.matchAll(/DELETE FROM chat_messages[^"]*/g)].map(m => m[0]), ["DELETE FROM chat_messages WHERE chat_id=?"], "the only removal of agent chat messages is the whole chat");
+  assert.doesNotMatch(media, /UPDATE chat_messages SET (text|content)/, "nothing rewrites what was said in an agent chat");
+  assert.equal([...server.matchAll(/chatMediaStore\(\)\.deleteChat\(/g)].length, 1, "exactly one place deletes an agent chat's messages");
+  const removal = server.indexOf("chatMediaStore().deleteChat(");
+  assert.ok(server.slice(removal - 1200, removal).includes("preserveAgentChat("), "the chat is archived before its messages are removed");
   assert.match(read("./recordings.mjs"), /recordsPreservation\) \{ st\.hide\.run/, "personal recording delete hides instead");
   assert.match(read("./projects.mjs"), /if \(keep\(\)\) return void quarantine/, "project file removal is gated");
   assert.match(read("./documents.mjs"), /if \(keep\(\) && fs\.existsSync\(from\)\)/, "chat documents are set aside");

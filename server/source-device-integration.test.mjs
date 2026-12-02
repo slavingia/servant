@@ -25,7 +25,7 @@ state.mutate(current => {
     label: { owner: 'Mac', phone: 'iPhone', mac: 'Mac', browser: 'Browser', unknown: 'private workstation asset secret', outsider: 'Phone' }[name],
   };
 });
-const config = { host: '127.0.0.1', port: 0, name: 'Isolated device source', upstreams: {} };
+const config = { host: '127.0.0.1', port: 0, name: 'Isolated device source' };
 let server, base, mod;
 const streams = [];
 before(async () => { mod = await import('./server.mjs'); server = await mod.startServer(config); base = `http://127.0.0.1:${server.address().port}`; });

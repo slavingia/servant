@@ -294,7 +294,7 @@ const maybeHidden = text => { const start = text.trim(); return !!start && ("<se
  * @param {string} o.file          sqlite file
  * @param {() => Record<string, {id:string,name:string,role:string}>} o.users  current people
  * @param {() => string} o.agentName
- * @param {(o:{sessionId:string, sessionKey:string, text:string, attachments:Array, onDelta:(t:string)=>void, onStatus:(t:string)=>void}) => Promise<string|{text:string,attachments:Array}>} o.askAgent
+ * @param {(o:{sessionId:string, text:string, attachments:Array, onDelta:(t:string)=>void, onStatus:(t:string)=>void}) => Promise<string|{text:string,attachments:Array}>} o.askAgent
  */
 export function createMessaging({ file, users, agentName, managerOf = () => null, emailChecks = () => false, askAgent, onMessage = () => {}, externalWorker = false, onUsage = () => {}, features = () => ({ channels: true, directMessages: true }), linkPreview = null, startWorkChat = null, piiWarning = () => false, refuseText = () => null, reportFalseAlarm = null, recordsPreservation = () => false, tierCosts = () => null }) {
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
@@ -1107,7 +1107,6 @@ export function createMessaging({ file, users, agentName, managerOf = () => null
         onUsage: usage => { try { onUsage({ eventId: `channel:${trigger.seq}`, userId: trigger.user_id, source: "channel", text: trigger.text, usage }); } catch { /* never fail a reply over stats */ } },
         sessionId,
         userId: trigger.user_id,
-        sessionKey: `servant:${conv.id}`,
         fresh: !thread,
         text: prompt,
         restartText: restartPrompt,
@@ -1128,7 +1127,7 @@ export function createMessaging({ file, users, agentName, managerOf = () => null
         const earlier = unseen.slice(0, -recent.length).map((m) => `${m.user_id === AGENT_ID ? "You" : person(m.user_id).name}: ${m.text}`).join("\n");
         answer = read(await askAgent({
           onUsage: usage => { try { onUsage({ eventId: `channel:${trigger.seq}:more`, userId: trigger.user_id, source: "channel", text: trigger.text, usage }); } catch { /* stats only */ } },
-          sessionId, userId: trigger.user_id, sessionKey: `servant:${conv.id}`, fresh: false,
+          sessionId, userId: trigger.user_id, fresh: false,
           text: `[Earlier messages, oldest first. Now answer the message that mentioned you; don't ask again.]\n\n${earlier}`,
           attachments: [], onDelta: (d) => { text += d; saveReply(false); }, onStatus: () => {},
         }));
@@ -1140,7 +1139,7 @@ export function createMessaging({ file, users, agentName, managerOf = () => null
         text = "";
         answer = read(await askAgent({
           onUsage: usage => { try { onUsage({ eventId: `channel:${trigger.seq}:search`, userId: trigger.user_id, source: "channel", text: trigger.text, usage }); } catch { /* stats only */ } },
-          sessionId, userId: trigger.user_id, sessionKey: `servant:${conv.id}`, fresh: false,
+          sessionId, userId: trigger.user_id, fresh: false,
           text: searchForAgent(trigger.user_id, wanted[1], conv, direct),
           attachments: [], onDelta: (d) => { text += d; if (!maybeHidden(text)) saveReply(false); }, onStatus: () => {},
         }));
@@ -1212,8 +1211,8 @@ export function createMessaging({ file, users, agentName, managerOf = () => null
     return true;
   }
 
-  // Only call after acquiring exclusive worker ownership. A lost stream may
-  // still run inside Hermes, so recovery never blindly replays a claimed job.
+  // Only call after acquiring exclusive worker ownership. A claimed job may have
+  // posted part of its answer, so recovery never blindly replays it.
   function recoverInterruptedJobs() {
     return transaction(() => {
       const rows = db.prepare("SELECT * FROM agent_jobs WHERE status = 'working'").all();

@@ -11,11 +11,11 @@ flowchart LR
   end
   subgraph OM["Owner's Mac - trusted boundary (plaintext lives here)"]
     S["Servant server<br/>(Node, no npm deps)"]
-    H["Claude Code agent API<br/>localhost only"]
+    H["Agent (mote)<br/>a process the server starts per reply"]
     W["Local transcription<br/>ffmpeg + whisper model"]
   end
   subgraph EXT["Third-party services"]
-    LLM["Model provider(s)<br/>configured in Claude Code"]
+    LLM["Model provider<br/>named in the agent's home"]
     PUSH["Apple APNs / Google FCM"]
     CR["Firebase Crashlytics"]
     GH["GitHub Gist<br/>(legacy discovery)"]

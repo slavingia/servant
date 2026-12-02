@@ -15,7 +15,7 @@ const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'servant-inbox-push-'));
 process.env.SERVANT_DATA_DIR = directory;
 process.env.SERVANT_PUSH_CONFIG = path.join(directory, 'push.json');
 fs.writeFileSync(process.env.SERVANT_PUSH_CONFIG, '{}');
-const config = { host: '127.0.0.1', port: 0, name: 'Example team', publicUrl: '', discoveryUrl: '', adminKey: '', upstreams: {} };
+const config = { host: '127.0.0.1', port: 0, name: 'Example team', publicUrl: '', discoveryUrl: '', adminKey: '' };
 const owner = crypto.randomBytes(32).toString('base64url'), member = crypto.randomBytes(32).toString('base64url');
 const sent = [];
 globalThis.__servantPushSend = async (target, notification) => { sent.push({ token: target.token, notification }); return { ok: true }; };

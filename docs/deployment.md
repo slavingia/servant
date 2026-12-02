@@ -74,7 +74,7 @@ with `tunnel.mjs`, and follow [relay provisioning](relay-transport.md) before se
 continues to work when that environment variable is absent.
 
 1. Run `node --test server/` and the app's applicable checks against the code to
-   stage. Tests use temporary data and fake upstreams; do not substitute the
+   stage. Tests use temporary data and a stand-in for the agent; do not substitute the
    production data directory for a test fixture.
 2. Customize `server/com.example.servant.supervisor.plist.example`,
    `server/com.example.servant.worker.plist.example`, and
@@ -322,8 +322,8 @@ selected release ID, authenticated messaging and attachment behavior, worker job
 completion, and event catch-up. For a deployment-under-load check, confirm old
 requests finish and new requests reach the new release; record any observed
 failures rather than inferring success from readiness alone. Keep release and
-worker IDs in the deployment receipt. Mac sleep/restarts, disk failure, upstream
-agent availability, and internet loss require a separate availability design.
+worker IDs in the deployment receipt. Mac sleep/restarts, disk failure, the model's
+availability, and internet loss require a separate availability design.
 
 ## Installed deployment: October 30, 2026
 
@@ -351,7 +351,7 @@ These measurements cover that verification run, not a general availability SLA.
 
 The isolated real-server integration test also held direct and channel-agent
 responses across deployment and rollback, checked exactly one completion per
-accepted turn, and retained all 33 concurrent writes. Agent upstreams were fake
+accepted turn, and retained all 33 concurrent writes. The agent was a stand-in
 in that test; live verification did not send agent prompts or messages to users.
 The full server suite passed 94 tests. The app passed 14 tests and TypeScript;
 lint reported four warnings and zero errors. No mobile binary was distributed.

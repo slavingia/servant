@@ -15,7 +15,7 @@ process.env.SERVANT_DATA_DIR = directory;
 process.env.SERVANT_WORKER_MODE = 'external';
 process.env.SERVANT_PUSH_CONFIG = path.join(directory, 'push.json');
 fs.writeFileSync(process.env.SERVANT_PUSH_CONFIG, '{}');
-const config = { host: '127.0.0.1', port: 0, name: 'Isolated QR test', agentName: 'Test agent', agentAccess: 'limited', publicUrl: '', discoveryUrl: '', adminKey: '', upstreams: {} };
+const config = { host: '127.0.0.1', port: 0, name: 'Isolated QR test', agentName: 'Test agent', agentAccess: 'limited', publicUrl: '', discoveryUrl: '', adminKey: '' };
 let server, base, mod;
 before(async () => { mod = await import('./server.mjs'); server = await mod.startServer(config); base = `http://127.0.0.1:${server.address().port}`; });
 after(async () => { await server?.shutdown(); fs.rmSync(directory, { recursive: true, force: true }); });

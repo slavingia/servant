@@ -15,7 +15,7 @@ Read this first: **most of these controls ship turned off.** A server keeps work
 | A prompt injection steers the agent | The same three controls bound what a steered agent can do; nothing detects the injection itself | as above | Partly | Off |
 | Local files, credentials, configuration and databases | The sandbox closes the server's keys and databases to the agent | `SERVANT_SANDBOX_DENY_PATHS` | Yes (Mac) | Off |
 | | Not encrypted at rest | | No | |
-| Prompts and content go to an outside model provider | One configured provider; the network gate can hold the agent to it | Hermes configuration; `agentEgress.always` | Yes | Deployment's choice |
+| Prompts and content go to an outside model provider | One configured provider; the network gate can hold the agent to it | The model named in the agent's home; `agentEgress.always` | Yes | Deployment's choice |
 | Device enrollment, tokens, revocation, replay | Pinned key, tokens inside the ciphertext, replay window, revocation, optional 12-hour re-entry | `sessionMaxHours` for re-entry | Yes | Re-entry off |
 | Records can be deleted without a trace | Edits and deletes are copied to an append-only archive first | `"recordsPreservation": { "enabled": true }` | Yes | Off |
 | Audit logging | Entitlement history, agent action log, refused hosts, token use per person | with the settings above | Yes | With those settings |
@@ -41,36 +41,36 @@ Evidence: `server/usage.mjs` (`agentTierOf`), `server/server.mjs` (`noAgent`); d
 
 ### 1b. Members get an agent with no tools
 
-`"agentAccess": "limited"` in `config.json` puts everyone but owners on a separate agent with an empty tool allowlist: no terminal, files, browser, connected services or memory. The server checks that agent's own statement of what it can do before every turn and refuses the turn if it has gained a tool. Researchers are never promoted to the full agent whatever the setting.
+`"agentAccess": "limited"` in `config.json` puts everyone but owners on a separate agent that is given no tools: no terminal, files, connected services or memory. It runs in a home of its own, and Servant writes that home's settings before every start, so a tool edited into it does not last. Researchers are never promoted to the full agent whatever the setting.
 
 This is the strongest answer to the concern and the simplest: it removes the capability instead of governing it. Its cost is that members can no longer have the agent do work on the server's computer.
 
-Evidence: [member-security.md](../../member-security.md); `server/member-policy.mjs`, `server/member-policy.json`; `server/member-policy.test.mjs` ("member turns require explicit bridge attestation, not ordinary Hermes tool listing"); `scripts/test-hermes-compat.py` builds two real member agents and asserts neither has tools or memory.
+Evidence: [member-security.md](../../member-security.md); `server/mote.mjs`; `server/mote.test.mjs` ("the member agent has no tools and no memory, whatever the full home says"); `server/mote-contract.test.mjs` runs the real mote against a stand-in model ("the limited agent is a model that can only answer: no tools are offered to it").
 
 ### 1c. The full agent asks before it reads or changes files or GitHub
 
 For people who do need the agent to work on the server's computer, `"agentCapabilities": { "mode": "ask" }` puts an approval in front of every such action:
 
 - Four entitlements are built in: Filesystem read, Filesystem write, GitHub read, GitHub write.
-- Before a tool call that needs one, the agent's bridge asks the server. If the person holds it, the call goes ahead. If not, the person's manager is told, sees the action the agent was about to take, and answers **Allow once**, **Allow always** or **Decline**.
+- A checked person's reply on the full agent has a shell and none of the agent's own file tools, so every file it touches is a command. Before each shell command, the agent's shell sends the command to the server, which reads what it needs. If the person holds it, the command goes ahead. If not, the person's manager is told, sees the action the agent was about to take, and answers **Allow once**, **Allow always** or **Decline**.
 - A manager can only allow what they hold themselves, so every allowance traces back, person by person, to an owner.
-- It fails closed. If the bridge can't reach the server, the call is stopped. A bridge that can't ask at all is not handed a turn.
+- It fails closed. If the shell can't reach the server, the command does not start.
 - A shell command is read one-sidedly: it counts as "read" only when every part of it is on a short list of commands known to only read. Anything else needs Filesystem write. A wrong guess asks for more approval than was needed, never less.
 
-Evidence: [entitlements.md](../../entitlements.md) ("Built-in entitlements"); `server/entitlements.mjs`, `server/hermes_guard.py`, `server/hermes_capabilities.py`; `server/entitlements-http.test.mjs` ("built-in entitlements: the first use asks the manager, who allows once or always, and it is recorded"); `scripts/test-agent-capabilities.py` (what each command needs; unreachable and malformed answers are refusals); `scripts/test-hermes-compat.py` (`EntitlementCheckTest`: a real Hermes stops the tool call until the server allows it).
+Evidence: [entitlements.md](../../entitlements.md) ("Built-in entitlements"); `server/entitlements.mjs`, `server/agent-guard.mjs`, `server/agent-capabilities.mjs`; `server/entitlements-http.test.mjs` ("built-in entitlements: the first use asks the manager, who allows once or always, and it is recorded"); `server/agent-capabilities.test.mjs` (what each command needs); `server/agent-guard.test.mjs` ("a question that cannot be asked or answered is a no"); `server/mote-contract.test.mjs` (the real mote: "a command the person may not run never starts, and the agent reads what Servant said").
 
 What it does not do:
 
-- It is a check made inside the agent, not a wall around the computer. A program the agent was allowed to run can do more than its command line shows. **Filesystem write should be granted as "this person's agent may run arbitrary commands on the server's computer".**
+- It is a check made in the agent's shell, not a wall around the computer. A program the agent was allowed to run can do more than its command line shows. **Filesystem write should be granted as "this person's agent may run arbitrary commands on the server's computer".**
 - Owners' own agents are logged but not held for approval by default; `"owners": "ask"` holds them too, with another owner deciding (section 2 below).
 - Read and write cover everything the server's user and credentials can reach, not one folder or repository.
-- It has been tested piece by piece and through Hermes's own hook, but not yet watched stopping and resuming a live model's turn.
+- It has been tested piece by piece and against the real mote with a stand-in model, but not yet watched refusing a live model's command.
 
 ### 1d. The agent reaches only the hosts a person was granted
 
 `"agentEgress": { "mode": "ask" }`, with the agent started through `scripts/run-agent-sandboxed.sh`, leaves the agent one way out to the network: a gate inside the server that refuses every host not on the server's `always` list or covered by an entitlement the person holds. Each chat's commands present a signed token, so they are judged for that person alone. The gate never connects to the server's own computer or a private network.
 
-Evidence: [agent-egress.md](../../agent-egress.md); `server/egress.mjs`, `server/hermes_egress.py`, `scripts/run-agent-sandboxed.sh`; `server/egress.test.mjs`; `server/entitlements-http.test.mjs` ("ask, confirm, be granted: the agent reaches a host only for the person who holds the entitlement"); the wrapper was run on a Mac: a command that ignores the proxy has no network, and a raw socket is refused by the system.
+Evidence: [agent-egress.md](../../agent-egress.md); `server/egress.mjs`, `turnEnv` in `server/server.mjs`, `scripts/run-agent-sandboxed.sh`; `server/egress.test.mjs`; `server/entitlements-http.test.mjs` ("ask, confirm, be granted: the agent reaches a host only for the person who holds the entitlement"); the wrapper was run on a Mac: a command that ignores the proxy has no network, and a raw socket is refused by the system.
 
 What it does not do: it sees host names, not content, so an allowed host can receive anything; web and browser tools that go through a gateway appear as the gateway's host; the token keeps a command honest about whose it is but commands still run as one user on one computer. The Linux path of the wrapper has not been run.
 
@@ -109,7 +109,7 @@ Still open, and the review is right to press on it:
 
 ## 4. Prompts and content sent to an outside model provider
 
-Whatever is typed to the agent, and whatever the agent reads while working, goes to the model provider configured in Hermes. Servant does not filter it.
+Whatever is typed to the agent, and whatever the agent reads while working, goes to the model provider named in the agent's home. Servant does not filter it.
 
 What limits it:
 

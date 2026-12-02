@@ -216,11 +216,11 @@ Labels: bug</code></pre>
   <!-- DEVELOPER -->
   <div role="tabpanel" id="role-developer" aria-labelledby="tab-developer" tabindex="0" hidden>
     <h3>Developers</h3>
-    <p>Servant has three parts: an Expo app, a small Node server on the owner's Mac, and the Hermes agent behind it. The phone talks to the server through an encrypted relay.</p>
+    <p>Servant has three parts: an Expo app, a small Node server on the owner's Mac, and the agent (mote) the server starts for each reply. The phone talks to the server through an encrypted relay.</p>
 <pre><code>Phone (Servant app)
   │  app-to-Mac encryption inside HTTPS
   ▼
-Relay or tunnel  ──▶  Server (server/, on the Mac)  ──▶  Agent (Hermes, localhost only)</code></pre>
+Relay or tunnel  ──▶  Server (server/, on the Mac)  ──▶  Agent (mote, started by the server)</code></pre>
     <h4>Get the code running</h4>
 <pre><code>git clone https://github.com/slavingia/servant.git
 cd servant

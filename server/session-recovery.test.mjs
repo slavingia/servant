@@ -19,7 +19,7 @@ process.env.SERVANT_WORKER_MODE = 'external';
 process.env.SERVANT_PUSH_CONFIG = path.join(directory, 'push.json');
 fs.writeFileSync(process.env.SERVANT_PUSH_CONFIG, '{}');
 const HOUR = 3_600_000;
-const config = { host: '127.0.0.1', port: 0, name: 'Recovery team', agentName: 'Test agent', agentAccess: 'limited', publicUrl: '', discoveryUrl: '', adminKey: '', upstreams: {},
+const config = { host: '127.0.0.1', port: 0, name: 'Recovery team', agentName: 'Test agent', agentAccess: 'limited', publicUrl: '', discoveryUrl: '', adminKey: '',
   emailVerification: { enabled: true, domains: ['example.gov'], mailer: { command: 'true' } }, sessionMaxHours: 12, sessionGraceHours: 0 };
 // The CLI runs as its own process and reads config.json, so it must see the same policy.
 fs.writeFileSync(path.join(directory, 'config.json'), JSON.stringify(config));

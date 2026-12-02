@@ -18,7 +18,7 @@ process.env.SERVANT_PORT = "0";
 process.env.SERVANT_HOST = "127.0.0.1";
 delete process.env.SERVANT_FILE_DROP_DIR;
 let mod, server, base, owner, member;
-const config = { port: 0, name: "Test server", discovery: "off", upstreams: {} };
+const config = { port: 0, name: "Test server", discovery: "off" };
 const saveConfig = () => fs.writeFileSync(path.join(process.env.SERVANT_DATA_DIR, "config.json"), JSON.stringify(config));
 async function api(method, route, person, body) {
   const response = await testFetch(process.env.SERVANT_DATA_DIR, base + route, { method,

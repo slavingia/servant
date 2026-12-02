@@ -14,7 +14,7 @@ process.env.SERVANT_DATA_DIR = dir;
 process.env.SERVANT_PORT = "0";
 process.env.SERVANT_HOST = "127.0.0.1";
 let mod, server, base, owner, writer, reader, outsider, project;
-const config = { port: 0, name: "Test server", upstreams: {} };
+const config = { port: 0, name: "Test server" };
 const saveConfig = () => fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify(config));
 const payload = { abbreviation: "QA", fullName: "Quality assurance", description: "Checks that the app works", history: "Added for the first release", wikiUrl: "https://example.gov/wiki/qa", repo: "example-org/example-app" };
 async function api(method, route, person, body) {

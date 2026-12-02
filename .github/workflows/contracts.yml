@@ -1,0 +1,80 @@
+name: Servant contracts
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '17 9 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          # Exercise API rollouts against the pinned, older worker source.
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --prefix app --ignore-scripts
+      - run: npm test --prefix server
+
+  app:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --prefix app --ignore-scripts
+      - run: npm test --prefix app
+      - run: node --test deploy/cloudflare/*.test.mjs
+      - run: python3 scripts/test-ios-share-release.py
+      - run: npx --prefix app tsc --noEmit --project app/tsconfig.json
+      - run: npm run lint --prefix app
+
+  relay:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --prefix app --ignore-scripts
+      - run: npm ci --prefix relay
+      - run: npm test --prefix relay
+
+  # The real mote, with a stand-in for the model's API: the lines Servant reads from `mote --json`, a home with no
+  # tools, and the shell guard that asks Servant before each command. Run daily too, so a change in mote shows here.
+  mote:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: slavingia/mote
+          path: vendor/mote
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install ./vendor/mote
+      - name: Servant against the real mote
+        run: SERVANT_REAL_MOTE="$(command -v mote)" node --test server/mote-contract.test.mjs

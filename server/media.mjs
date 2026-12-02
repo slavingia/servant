@@ -1,6 +1,6 @@
 // Media crosses the same authenticated transport as messages. Never resolve an
-// agent-emitted local path or fetch a URL here: Hermes supplies inline data URLs
-// after applying its own media-delivery policy.
+// agent-emitted local path or fetch a URL here: a reply arrives with its pictures
+// already inline (mote.mjs inlineMedia, for the full agent only).
 import crypto from "node:crypto";
 import { stripCloseMarker } from "./close-marker.mjs";
 import { documentNotice } from "./documents.mjs";
@@ -92,42 +92,19 @@ export function validateUploads(input = [], { imagesOnly = false, mediaOnly = fa
   });
 }
 
-// The legacy session-chat endpoint caps each text part at 64K and joins
-// text-only parts with a newline. Split only at existing newlines: inserting
-// one into a long JSON string, URL, or source line changes the user's input.
-export const TEXT_PART_CHARS = 60000;
-export function splitText(text, size = TEXT_PART_CHARS) {
-  const parts = [];
-  let rest = String(text || "");
-  while (rest.length > size) {
-    // Empty text parts are discarded by Hermes, so do not split at either end.
-    const newline = rest.lastIndexOf("\n", Math.min(size, rest.length - 2));
-    if (newline <= 0) throw Object.assign(new Error("This agent cannot receive a text line this long without changing it. Use the durable agent bridge."), { status: 413, code: "agent_text_too_long" });
-    parts.push(rest.slice(0, newline)); rest = rest.slice(newline + 1);
-  }
-  if (rest || !parts.length) parts.push(rest);
-  return parts;
-}
-
-export function hermesInput(text, attachments = [], { durable = false, full = false } = {}) {
-  // Runs accept the original content without the legacy per-part truncation.
-  const textParts = text ? (durable ? [text] : splitText(text)) : [];
-  if (!attachments.length) return textParts.length > 1 ? textParts.map(part => ({ type: "text", text: part })) : text;
-  // With images Hermes retains the blocks instead of newline-joining them.
-  // Keep those separators explicitly (still below its 64K per-part limit).
-  // Documents never become image parts, whatever their type: the model
-  // rejects big images, and the bytes stay on disk for the agent's tools.
+// What the agent is sent for one message: the words, and the pictures as data URLs. Documents never become pictures,
+// whatever their type: the model rejects big images, and the bytes stay on disk for the agent's tools. A video's
+// bytes are not sent either; the agent is told it was shared.
+export function agentInput(text, attachments = [], { full = false } = {}) {
   const documents = attachments.filter(a => a.file);
   const images = attachments.filter(a => !a.file && a.mime.startsWith("image/"));
   const videos = attachments.filter(a => !a.file && a.mime.startsWith("video/"));
   const docNotice = documentNotice(documents, { full });
-  const notice = videos.length ? `[Servant shared video attachments: ${videos.map(a => `${JSON.stringify(a.name)} (${a.mime}, ${a.data.length} bytes, SHA-256 ${crypto.createHash("sha256").update(a.data).digest("hex")})`).join("; ")}]. The videos are available to people in this conversation. This Hermes API accepts images and text only, so you have not received the video bytes and cannot inspect or describe their contents. Ask for a description or still frames if needed.` : "";
-  return [
-    ...textParts.map((part, index) => ({ type: "text", text: part + (!durable && images.length && index < textParts.length - 1 ? "\n" : "") })),
-    ...(notice ? [{ type: "text", text: notice }] : []),
-    ...(docNotice ? [{ type: "text", text: docNotice }] : []),
-    ...images.map(a => ({ type: "image_url", image_url: { url: `data:${a.mime};base64,${Buffer.from(a.data).toString("base64")}` } })),
-  ];
+  const notice = videos.length ? `[Servant shared video attachments: ${videos.map(a => `${JSON.stringify(a.name)} (${a.mime}, ${a.data.length} bytes, SHA-256 ${crypto.createHash("sha256").update(a.data).digest("hex")})`).join("; ")}]. The videos are available to people in this conversation. You have not received the video bytes and cannot inspect or describe their contents. Ask for a description or still frames if needed.` : "";
+  return {
+    text: [text, notice, docNotice].filter(Boolean).join("\n\n"),
+    images: images.map(a => `data:${a.mime};base64,${Buffer.from(a.data).toString("base64")}`),
+  };
 }
 
 // Withhold transport markup without retaining an entire inline video payload.

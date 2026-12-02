@@ -10,7 +10,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
-import http from 'node:http';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { spawn, execFile } from 'node:child_process';
@@ -19,6 +18,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { testFetch } from '../server/encrypted-test-client.mjs';
 import { serverIdentity } from '../server/secure-transport.mjs';
 import { TERMS_VERSION, TERMS_ITEMS } from '../server/terms.mjs';
+import { FAKE_MOTE } from '../server/fake-mote-control.mjs';
 
 const repository = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const require = createRequire(path.join(repository, 'desktop/package.json'));
@@ -50,18 +50,16 @@ const stop = async child => {
   if (child.exitCode === null) child.kill('SIGKILL');
 };
 
-let browser, apiServer, webServer, hermes;
+let browser, apiServer, webServer;
 let serverOutput = '', webOutput = '';
 const pageErrors = [];
 try {
-  hermes = http.createServer((req, res) => res.writeHead(404).end('{}'));
-  await new Promise(r => hermes.listen(0, '127.0.0.1', r));
   const port = await freePort();
   const apiUrl = `http://127.0.0.1:${port}`;
   const pushConfig = path.join(scratch, 'push-disabled.json');
   fs.writeFileSync(pushConfig, '{}\n', { mode: 0o600 });
   fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ host: '127.0.0.1', port, name: 'Code test', publicUrl: apiUrl, discovery: 'off', discoveryUrl: '', defaultAgentTier: 3,
-    upstreams: { owner: { url: `http://127.0.0.1:${hermes.address().port}`, key: 'synthetic-local-key' } } }), { mode: 0o600 });
+    agent: { command: FAKE_MOTE } }), { mode: 0o600 });
   const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(SERVANT_|HERMES_|API_SERVER_KEY$)/.test(k))),
     SERVANT_DATA_DIR: data, SERVANT_RUNTIME_DIR: runtime, SERVANT_HOST: '127.0.0.1', SERVANT_PORT: String(port), SERVANT_PUBLIC_URL: apiUrl,
     SERVANT_DISCOVERY_URL: '', SERVANT_PUSH_CONFIG: pushConfig, SERVANT_WORKER_MODE: 'internal', SERVANT_SHUTDOWN_TIMEOUT_MS: '1000' };
@@ -123,6 +121,5 @@ try {
 } finally {
   await browser?.close().catch(() => {});
   await stop(webServer); await stop(apiServer);
-  hermes?.close();
   fs.rmSync(scratch, { recursive: true, force: true });
 }

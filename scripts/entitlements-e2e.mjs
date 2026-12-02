@@ -62,7 +62,7 @@ try {
   const apiUrl = `http://127.0.0.1:${port}`;
   const door = await freePort();
   // Built-in entitlements are checked; the network gate stays off. The agent's bridge asks at this local port.
-  fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ name: 'Example team', publicUrl: apiUrl, discovery: 'off', discoveryUrl: '', upstreams: {},
+  fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ name: 'Example team', publicUrl: apiUrl, discovery: 'off', discoveryUrl: '', agent: { command: path.join(scratch, 'no-agent') },
     agentCapabilities: { mode: 'ask', waitSeconds: 0 }, agentEgress: { port: door },
     ...(process.env.SERVANT_ENT_E2E_GRANT_DAYS ? { entitlementGrantDays: Number(process.env.SERVANT_ENT_E2E_GRANT_DAYS) } : {}) }));
   const env = {

@@ -1,7 +1,6 @@
 // Full encrypted API + the separate agent worker, using synthetic local services.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import http from "node:http";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -9,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 import { testFetch } from "./encrypted-test-client.mjs";
+import { fakeMote } from "./fake-mote-control.mjs";
 import { TERMS_VERSION, TERMS_ITEMS } from "./terms.mjs";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "servant-work-log-api-"));
@@ -16,33 +16,17 @@ Object.assign(process.env, { SERVANT_DATA_DIR: dir, SERVANT_PORT: "0", SERVANT_H
 fs.writeFileSync(process.env.SERVANT_PUSH_CONFIG, "{}");
 let server, worker, base, owner, member, mod;
 let workerOutput = "";
-const sessions = new Map();
-const hermes = http.createServer(async (req, res) => {
-  const chunks = [];
-  for await (const chunk of req) chunks.push(chunk);
-  const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : {};
-  const json = (status, value) => res.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(value));
-  if (req.method === "POST" && req.url === "/api/sessions") {
-    sessions.set(body.id, []);
-    return json(201, { session: { id: body.id } });
-  }
-  const match = req.url.match(/^\/api\/sessions\/([^/]+)(\/.*)?$/);
-  const id = match && decodeURIComponent(match[1]);
-  if (!sessions.has(id)) return json(404, {});
-  if (req.method === "GET") return json(200, match[2] === "/messages" ? { data: sessions.get(id) } : { session: { id } });
-  if (req.method !== "POST" || match[2] !== "/chat/stream") return json(404, {});
-  const reply = /leave-open/.test(body.message) ? "I still need the example file." : "Finished the example follow-up.\n<servant-todo-done/>";
-  sessions.get(id).push({ role: "user", content: body.message }, { role: "assistant", content: reply });
-  res.writeHead(200, { "Content-Type": "text/event-stream" });
-  const emit = (name, data) => res.write(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`);
-  emit("run.started", {});
-  emit("assistant.completed", { content: reply });
+// The stand-in agent: what it answers follows the todo's text, which comes after what Servant tells it about the log.
+const agent = fakeMote(dir, { script: `export default ({ text }) => {
+  text = text.slice(text.lastIndexOf("Do the work here."));
+  if (/leave-open/.test(text)) return "I still need the example file.";
+  const done = "Finished the example follow-up.\\n<servant-todo-done/>";
   // A final-looking message followed by a failed run must not count as completed work.
-  if (/fail-after-reply/.test(body.message)) emit("error", { message: "Synthetic failed run" });
-  else emit("run.completed", { usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } });
-  emit("done", {}); res.end();
-});
-const config = { port: 0, name: "Example server", discovery: "off", defaultAgentTier: 3, upstreams: {} };
+  return /fail-after-reply/.test(text) ? { text: done, stop: "error" } : done;
+};
+` });
+Object.assign(process.env, agent.env);
+const config = { port: 0, name: "Example server", discovery: "off", defaultAgentTier: 3 };
 const saveConfig = () => fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify(config));
 async function api(method, route, person, body) {
   const response = await testFetch(dir, base + route, { method,
@@ -61,8 +45,6 @@ async function waitFor(check) {
 }
 const log = async person => (await api("GET", "/v1/work-log", person)).body.items;
 before(async () => {
-  await new Promise(resolve => hermes.listen(0, "127.0.0.1", resolve));
-  config.upstreams.owner = { url: `http://127.0.0.1:${hermes.address().port}`, key: "test-key" };
   saveConfig();
   mod = await import("./server.mjs");
   server = await mod.startServer();
@@ -80,7 +62,6 @@ after(async () => {
     if (worker.exitCode === null) worker.kill("SIGKILL");
   }
   await server?.shutdown();
-  await new Promise(resolve => hermes.close(resolve));
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
