@@ -34,3 +34,18 @@ test('an alert this build cannot route still belongs to its account, so it is st
   assert.equal(notificationAccount({}, registrations), null);
   assert.equal(notificationAccount({ userId: 'u', deviceId: 'a' }, [...registrations, { id: 'copy', userId: 'u', deviceId: 'a' }]), null, 'never a guess between two accounts');
 });
+
+// servant#87: on Android, reading the push token also hands it to the token listener. Re-registering on that
+// looped about 30 times a second, registrations never settled and a tap on a notification opened only Home.
+test("only a push token that differs from the registered one triggers another registration", async () => {
+  const { isNewPushToken } = await import("./notification-accounts.ts");
+  assert.equal(isNewPushToken("tok-a", "tok-a"), false);
+  assert.equal(isNewPushToken("tok-a", "tok-b"), true);
+  assert.equal(isNewPushToken(null, "tok-a"), true);
+  assert.equal(isNewPushToken("tok-a", ""), false);
+  assert.equal(isNewPushToken("tok-a", { token: "x" }), false);
+  const { readFileSync } = await import("node:fs");
+  const provider = readFileSync(new URL("./notifications.native.tsx", import.meta.url), "utf8");
+  assert.match(provider, /addPushTokenListener\(token => \{ if \(isNewPushToken\(lastToken\.current, token\.data\)\) void sync\(false\); \}\)/);
+  assert.match(provider, /getDevicePushTokenAsync\(\)\)\.data\) : null;\s*lastToken\.current = token;/);
+});

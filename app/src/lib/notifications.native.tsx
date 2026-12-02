@@ -8,7 +8,7 @@ import { useSession } from './session';
 import { accountId, ServerError } from './server';
 import { normalizeFeatures } from './features.ts';
 import { notificationApi, defaultNotifications, type NotificationSettings, type NotificationPreferences } from './notifications-api';
-import { notificationAccount, notificationAccountRoute } from './notification-accounts';
+import { isNewPushToken, notificationAccount, notificationAccountRoute } from './notification-accounts';
 import type { NotificationRoute } from './notification-route';
 import type { NotificationState } from './notifications';
 import { useIconBadge } from './use-icon-badge';
@@ -35,6 +35,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   const lastOpened = useRef('');
   const syncVersion = useRef(0);
   const registrationsQueue = useRef<Promise<unknown>>(Promise.resolve());
+  const lastToken = useRef<string | null>(null);
   const preferences = account ? settings[accountId(account)]?.preferences ?? defaultNotifications : defaultNotifications;
   const registrations = useMemo(() => accounts.flatMap(a => settings[accountId(a)]?.deviceId ? [{ id: accountId(a), userId: a.user.id, deviceId: settings[accountId(a)].deviceId, features: normalizeFeatures(a.features) }] : []), [accounts, settings]);
 
@@ -49,6 +50,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
       if (ask && !permission.granted && permission.canAskAgain) permission = await Notifications.requestPermissionsAsync({ ios: { allowAlert: true, allowBadge: true, allowSound: true } });
       const allowed = permission.granted || permission.ios?.status === IosAuthorizationStatus.PROVISIONAL;
       const token = allowed ? String((await Notifications.getDevicePushTokenAsync()).data) : null;
+      lastToken.current = token;
       // Serialize registrations so an older one-server sync cannot finish
       // after a newer two-server sync and restore per-server badge writes.
       const work = registrationsQueue.current.catch(() => {}).then(async () => {
@@ -98,7 +100,10 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   }, [accounts, sync]);
 
   useEffect(() => {
-    const tokenSub = Notifications.addPushTokenListener(() => { void sync(false); });
+    // Android hands every token it reads to these listeners too, including the one sync() itself just asked for.
+    // Re-syncing on that looped forever (servant#87): registrations never settled, so a notification tap was
+    // dropped. Only a token that differs from the one last registered is news.
+    const tokenSub = Notifications.addPushTokenListener(token => { if (isNewPushToken(lastToken.current, token.data)) void sync(false); });
     const stateSub = AppState.addEventListener('change', state => { if (state === 'active') void sync(false); });
     return () => { tokenSub.remove(); stateSub.remove(); };
   }, [sync]);

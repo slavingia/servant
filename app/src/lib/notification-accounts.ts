@@ -22,6 +22,11 @@ export function notificationAccount(data: Record<string, unknown>, registrations
   return matches.length === 1 ? { accountId: matches[0]!.id } : null;
 }
 
+/** A push token worth registering again: one this device has not just registered. */
+export function isNewPushToken(registered: string | null, token: unknown): boolean {
+  return typeof token === 'string' && token.length > 0 && token !== registered;
+}
+
 // An incomplete snapshot must not clear unread items on an unreachable server.
 export async function loadAccountsBadge<T>(accounts: readonly T[], load: (account: T) => Promise<number>): Promise<number> {
   const counts = await Promise.all(accounts.map(load));
