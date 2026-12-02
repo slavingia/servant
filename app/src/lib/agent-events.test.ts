@@ -62,23 +62,21 @@ test("invalid attachment acknowledgements never clear an unsent image draft", ()
   assert.deepEqual(result?.type === "message" && result.attachments, [photo]);
 });
 
-test("completed replies arrive once while acknowledgements, work, and approvals remain live", () => {
+test("completed replies arrive once while acknowledgements and work remain live", () => {
   const received: StreamEvent[] = [];
   const decoder = createAgentEventDecoder(bufferAgentReply(event => received.push(event)));
   const push = (wire: string) => {
     const bytes = new TextEncoder().encode(wire);
     for (let i = 0; i < bytes.length; i += 7) decoder.push(bytes.slice(i, i + 7));
   };
-  const turn = { id: "turn_1", chatId: "chat_1", status: "waiting_for_approval", accepted: true, text: "Draw", assistantText: "Draft", canStop: true, createdAt: 10, updatedAt: 11 };
-  const approval = { id: "approval_1", command: "draw", description: "Draw the image", choices: ["once", "deny"] };
+  const turn = { id: "turn_1", chatId: "chat_1", status: "running", accepted: true, text: "Draw", assistantText: "Draft", canStop: true, createdAt: 10, updatedAt: 11 };
   push(frame("sent", { message: { id: "user_1", role: "user", text: "Draw", at: 10 } })
     + frame("delta", { text: "Draft 湖" })
     + frame("status", { text: "Working" })
     + frame("turn", { turn })
-    + frame("approval", { approval })
     + frame("message", { id: "reply_1", text: "Superseded caption", at: 12 })
     + frame("message", { id: "reply_1", text: "", at: 12, attachments: [photo] }));
-  assert.deepEqual(received.map(event => event.type), ["sent", "status", "turn", "approval"]);
+  assert.deepEqual(received.map(event => event.type), ["sent", "status", "turn"]);
   push(frame("turn", { turn: { ...turn, status: "completed", updatedAt: 12 } }) + frame("done", {}));
   decoder.finish();
   assert.deepEqual(received.slice(-2), [

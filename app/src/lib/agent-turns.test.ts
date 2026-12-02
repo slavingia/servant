@@ -3,17 +3,18 @@ import assert from 'node:assert/strict';
 import { activeAgentTurn, inOrder, joinsReply, liveAgentLine, patientLine, queuedBelow, parseAgentTurn, readableSteps, replyTime, splitTurns, shortDuration, spokenDuration, withRead, workByMessage, workedFor, workingFor, type AgentTurn } from './agent-turns.ts';
 import { createAgentEventDecoder, type StreamEvent } from './agent-events.ts';
 
-const turn = { id: 'turn_1', chatId: 'chat_1', status: 'waiting_for_approval', accepted: true, text: 'Prepare notes', assistantText: 'Ready', canStop: true, createdAt: 10, updatedAt: 20 };
-const approval = { id: 'approval_exact', command: 'publish draft', description: 'Publish the reviewed draft', choices: ['once', 'deny'] };
+const turn = { id: 'turn_1', chatId: 'chat_1', status: 'running', accepted: true, text: 'Prepare notes', assistantText: 'Ready', canStop: true, createdAt: 10, updatedAt: 20 };
 
-test('approval and durable turn survive fragmented encrypted-stream payloads', () => {
+test('a durable turn survives fragmented encrypted-stream payloads, and an approval from an earlier server is not an event', () => {
   const events: StreamEvent[] = [];
   const decoder = createAgentEventDecoder(event => events.push(event));
-  const wire = new TextEncoder().encode(`event: turn\ndata: ${JSON.stringify({ turn })}\n\nevent: approval\ndata: ${JSON.stringify({ approval })}\n\nevent: done\ndata: {}\n\n`);
+  const wire = new TextEncoder().encode(`event: turn\ndata: ${JSON.stringify({ turn })}\n\nevent: approval\ndata: ${JSON.stringify({ approval: { id: 'approval_1', command: 'publish draft' } })}\n\nevent: done\ndata: {}\n\n`);
   for (let i = 0; i < wire.length; i += 3) decoder.push(wire.slice(i, i + 3));
   decoder.finish();
   assert.equal(events[0].type, 'turn');
-  assert.deepEqual(events[1], { type: 'approval', approval });
+  assert.deepEqual(events.map(event => event.type), ['turn', 'done']);
+  // A server on an earlier version may say a reply waits for an OK. Nothing answers one now, so it reads as running.
+  assert.equal(parseAgentTurn({ ...turn, status: 'waiting_for_approval' })?.status, 'running');
 });
 
 test('unknown turn states cannot enable controls; stopped turns are terminal', () => {
@@ -41,7 +42,6 @@ test("with nothing running, the latest finished turn is current and steered turn
 test("a message sent while a reply runs joins it: text only, a reply that can take one, and never one that is stopping", () => {
   const running = queuedTurn("a", "running", 1, { canSteer: true });
   assert.equal(joinsReply(running, "Use the blue one"), true);
-  assert.equal(joinsReply({ ...running, status: "waiting_for_approval" }, "Use the blue one"), true);
   assert.equal(joinsReply(running, "   "), false, "nothing to say");
   assert.equal(joinsReply(running, "See this", 1), false, "files wait and are sent after");
   assert.equal(joinsReply({ ...running, status: "stopping" }, "Use the blue one"), false);
@@ -68,7 +68,6 @@ test("the in-progress line follows the agent: stream first, then the saved activ
   assert.equal(liveAgentLine(running, null), "Reading a file");
   assert.equal(liveAgentLine(queuedTurn("a", "running", 1), null), "Thinking");
   assert.equal(liveAgentLine(null, null), "Thinking");
-  assert.equal(liveAgentLine({ ...running, status: "waiting_for_approval" }, "Running a command"), "Waiting for your OK");
   assert.equal(parseAgentTurn({ ...running, activity: 5 })?.activity, null);
 });
 
@@ -133,19 +132,19 @@ test('the live line stays quiet for the first minute, then says how long in whol
 // How long is left (docs/agent-turns.md). The server says how long replies like this one usually work; the app
 // counts the work against it. A reply that started at `start`, usually 18 minutes:
 const start = 1_000_000, min = 60_000;
-const estimated = queuedTurn('a', 'running', 1, { startedAt: start, usualMs: 18 * min, pausedMs: 0, pausedAt: null });
-const nothingYet = { text: '', spoken: '', progress: null, paused: false, estimated: true };
+const estimated = queuedTurn('a', 'running', 1, { startedAt: start, usualMs: 18 * min, pausedMs: 0 });
+const nothingYet = { text: '', spoken: '', progress: null, estimated: true };
 
 test('with an estimate it says about how long is left: whole minutes, rounded up, after a quiet first minute', () => {
   // The first minute says nothing about time, estimate or not.
   assert.deepEqual(replyTime(estimated, start + 59_000), nothingYet);
-  assert.deepEqual(replyTime(estimated, start + min), { text: 'about 17 min left', spoken: 'about 17 minutes left', progress: 1 / 18, paused: false, estimated: true });
+  assert.deepEqual(replyTime(estimated, start + min), { text: 'about 17 min left', spoken: 'about 17 minutes left', progress: 1 / 18, estimated: true });
   assert.equal(replyTime(estimated, start + min + 1).text, 'about 17 min left', 'never rounded down: it does not promise less than it knows');
-  assert.deepEqual(replyTime(estimated, start + 9 * min), { text: 'about 9 min left', spoken: 'about nine minutes left', progress: 0.5, paused: false, estimated: true });
+  assert.deepEqual(replyTime(estimated, start + 9 * min), { text: 'about 9 min left', spoken: 'about nine minutes left', progress: 0.5, estimated: true });
   assert.equal(replyTime(estimated, start + 16 * min + 1).text, 'about 2 min left');
   // The last minute of the usual time reads one minute, not zero and not seconds.
   assert.equal(replyTime(estimated, start + 17 * min).text, 'about 1 min left');
-  assert.deepEqual(replyTime(estimated, start + 18 * min - 1_000), { text: 'about 1 min left', spoken: 'about one minute left', progress: (18 * min - 1_000) / (18 * min), paused: false, estimated: true });
+  assert.deepEqual(replyTime(estimated, start + 18 * min - 1_000), { text: 'about 1 min left', spoken: 'about one minute left', progress: (18 * min - 1_000) / (18 * min), estimated: true });
   // A long one reads like every other length of time in the app.
   const long = { ...estimated, usualMs: 66 * min };
   assert.equal(replyTime(long, start + min).text, 'about 1 hr 5 min left');
@@ -154,8 +153,8 @@ test('with an estimate it says about how long is left: whole minutes, rounded up
 });
 
 test('past the usual time nothing counts down: it says how long it has been and that this is longer than usual', () => {
-  assert.deepEqual(replyTime(estimated, start + 18 * min), { text: '18 min, longer than usual', spoken: '18 minutes so far, longer than usual', progress: null, paused: false, estimated: true });
-  assert.deepEqual(replyTime(estimated, start + 21 * min + 40_000), { text: '21 min, longer than usual', spoken: '21 minutes so far, longer than usual', progress: null, paused: false, estimated: true });
+  assert.deepEqual(replyTime(estimated, start + 18 * min), { text: '18 min, longer than usual', spoken: '18 minutes so far, longer than usual', progress: null, estimated: true });
+  assert.deepEqual(replyTime(estimated, start + 21 * min + 40_000), { text: '21 min, longer than usual', spoken: '21 minutes so far, longer than usual', progress: null, estimated: true });
   assert.equal(replyTime(estimated, start + 95 * min).text, '1 hr 35 min, longer than usual');
   // From the first second to long past the estimate: never "0 min", never a negative, never seconds, never a full bar.
   for (let at = 0; at <= 40 * min; at += 7_000) {
@@ -166,26 +165,17 @@ test('past the usual time nothing counts down: it says how long it has been and 
   }
 });
 
-test('waiting for an OK stops the clock: the bar stands where it was, and the wait is left out afterwards', () => {
-  // Six minutes in, it asks. However long the answer takes, it is a third of the way and nothing counts down.
-  const waiting: AgentTurn = { ...estimated, status: 'waiting_for_approval', pausedAt: start + 6 * min };
-  const held = { text: 'paused', spoken: 'paused', progress: 6 / 18, paused: true, estimated: true };
-  assert.deepEqual(replyTime(waiting, start + 6 * min), held);
-  assert.deepEqual(replyTime(waiting, start + 50 * min), held);
-  // Answered after 20 minutes: it picks up from the same third, with the same 12 minutes left.
-  const answered = { ...estimated, pausedMs: 20 * min, pausedAt: null };
-  assert.deepEqual(replyTime(answered, start + 26 * min), { text: 'about 12 min left', spoken: 'about 12 minutes left', progress: 6 / 18, paused: false, estimated: true });
+test('time an earlier reply spent waiting for an OK is left out of the count', () => {
+  // It waited 20 minutes after six of work: it is a third of the way, with the same 12 minutes left.
+  const answered = { ...estimated, pausedMs: 20 * min };
+  assert.deepEqual(replyTime(answered, start + 26 * min), { text: 'about 12 min left', spoken: 'about 12 minutes left', progress: 6 / 18, estimated: true });
   assert.equal(replyTime(answered, start + 38 * min).text, '38 min, longer than usual', 'the time so far is the time on the wall');
-  // Asked within the first minute of work: there was no bar yet, so there is none to hold, however long the wait.
-  assert.deepEqual(replyTime({ ...waiting, pausedAt: start + 30_000 }, start + 30 * min), { ...nothingYet, paused: true });
   assert.deepEqual(replyTime({ ...estimated, pausedMs: 30 * min }, start + 30 * min + 40_000), nothingYet);
-  // Asked when the usual time was already spent: no bar to hold either, and nothing to say but the wait itself.
-  assert.deepEqual(replyTime({ ...waiting, pausedAt: start + 19 * min }, start + 25 * min), { ...nothingYet, paused: true });
 });
 
 test('without an estimate the time is what it was: how long so far, beside the line, after the first minute', () => {
   const plain = queuedTurn('a', 'running', 1, { startedAt: start });
-  const soFar = (text: string, spoken: string) => ({ text, spoken, progress: null, paused: false, estimated: false });
+  const soFar = (text: string, spoken: string) => ({ text, spoken, progress: null, estimated: false });
   assert.deepEqual(replyTime(plain, start + 59_000), soFar('', ''));
   assert.deepEqual(replyTime(plain, start + 179_000), soFar('2 min', 'two minutes so far'));
   assert.deepEqual(replyTime(null, start), soFar('', ''));
@@ -203,13 +193,13 @@ test('without an estimate the time is what it was: how long so far, beside the l
 
 test('the estimate rides on a turn only as numbers', () => {
   const live = { id: 't', chatId: 'c', status: 'running', createdAt: 1, updatedAt: 2, startedAt: start };
-  assert.deepEqual([parseAgentTurn({ ...live, usualMs: 18 * min, pausedMs: 5_000, pausedAt: 7_000 })].map(t => [t?.usualMs, t?.pausedMs, t?.pausedAt]), [[18 * min, 5_000, 7_000]]);
-  assert.deepEqual([parseAgentTurn({ ...live, usualMs: 18 * min })].map(t => [t?.usualMs, t?.pausedMs, t?.pausedAt]), [[18 * min, 0, null]]);
-  assert.deepEqual([parseAgentTurn({ ...live, usualMs: 18 * min, pausedMs: 'x', pausedAt: 'y' })].map(t => [t?.usualMs, t?.pausedMs, t?.pausedAt]), [[18 * min, 0, null]]);
+  assert.deepEqual([parseAgentTurn({ ...live, usualMs: 18 * min, pausedMs: 5_000 })].map(t => [t?.usualMs, t?.pausedMs]), [[18 * min, 5_000]]);
+  assert.deepEqual([parseAgentTurn({ ...live, usualMs: 18 * min })].map(t => [t?.usualMs, t?.pausedMs]), [[18 * min, 0]]);
+  assert.deepEqual([parseAgentTurn({ ...live, usualMs: 18 * min, pausedMs: 'x' })].map(t => [t?.usualMs, t?.pausedMs]), [[18 * min, 0]]);
   // A server that sends none (an older one, or one with too little to go on) leaves the turn as it always was.
   for (const none of [{}, { usualMs: 'soon', pausedMs: 5_000 }, { usualMs: 0 }, { usualMs: -1 }]) {
     const parsed = parseAgentTurn({ ...live, ...none });
-    assert.equal(parsed && ('usualMs' in parsed || 'pausedMs' in parsed || 'pausedAt' in parsed), false);
+    assert.equal(parsed && ('usualMs' in parsed || 'pausedMs' in parsed), false);
   }
 });
 

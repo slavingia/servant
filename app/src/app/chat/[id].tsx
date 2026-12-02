@@ -25,7 +25,6 @@ import { TweetEmbed } from "../../components/TweetEmbed";
 import { MediaEmbed } from "../../components/MediaEmbed";
 import { mediaEmbeds } from "../../lib/media-embed";
 import { tweetIds } from "../../lib/tweet-embed";
-import { AgentApprovalCard } from "../../components/AgentApprovalCard";
 import { MessageConnectCard } from "../../components/ConnectionCard";
 import { refusedByServer } from "../../lib/send-refusal";
 import { activeAgentTurn, agentTurnLabel, inOrder, joinsReply, liveAgentLine, queuedBelow, splitTurns, withRead, workByMessage, workedFor, type AgentStep, type AgentTurn } from "../../lib/agent-turns";
@@ -578,7 +577,7 @@ function ChatConversation({ account }: { account: Account }) {
         const split = splitTurns(turns);
         setTurn(split.current); setWaiting(split.waiting); setWorked(workByMessage(turns));
         readSteers.current = new Set(turns.filter(t => t.status === "steered").map(t => t.id));
-        replying.current = turns.find(t => ['running', 'waiting_for_approval', 'stopping'].includes(t.status))?.id ?? null;
+        replying.current = turns.find(t => ['running', 'stopping'].includes(t.status))?.id ?? null;
         lastTurnUpdate.current = Math.max(0, ...turns.map(t => t.updatedAt));
         setLoadError(null);
       }
@@ -625,7 +624,7 @@ function ChatConversation({ account }: { account: Account }) {
         const read = turns.filter(t => t.status === 'steered' && !readSteers.current.has(t.id));
         // The reply that was being worked on has ended. Its working line stays until the conversation has the
         // reply, so one takes the other's place in a single step instead of leaving a gap between them.
-        const running = turns.find(t => ['running', 'waiting_for_approval', 'stopping'].includes(t.status))?.id ?? null;
+        const running = turns.find(t => ['running', 'stopping'].includes(t.status))?.id ?? null;
         const ended = !!replying.current && replying.current !== running;
         replying.current = running;
         const reload = !turnsOnly && (foregroundRefresh || newest !== lastTurnUpdate.current) && !abort.current;
@@ -884,8 +883,6 @@ function ChatConversation({ account }: { account: Account }) {
             // Up next (the agent is busy with something else): the server holds this message, so the box
             // frees now. Whatever is typed next joins the waiting messages and goes together.
             else if (e.turn.status === 'queued') onAccepted();
-          } else if (e.type === 'approval') {
-            setTurn(current => current ? { ...current, approval: e.approval, status: 'waiting_for_approval' } : current);
           } else if (e.type === "sent") {
             accept();
             canonicalMineId = e.message.id;
@@ -957,15 +954,6 @@ function ChatConversation({ account }: { account: Account }) {
     void refreshTurns();
   };
 
-  const answer = async (choice: 'once' | 'deny') => {
-    if (!turn?.approval || actionBusy) return;
-    setActionBusy(true); setActionError(null);
-    try {
-      await api.answerApproval(account, String(id), turn.id, turn.approval.id, choice);
-      await refreshTurns();
-    } catch (e) { if (mounted.current) setActionError(e instanceof Error ? e.message : 'Could not send your decision. Try again.'); }
-    finally { if (mounted.current) setActionBusy(false); }
-  };
   const stop = async () => {
     if (!turn?.canStop || actionBusy) return;
     setActionBusy(true); setActionError(null);
@@ -986,7 +974,7 @@ function ChatConversation({ account }: { account: Account }) {
   // stream already has a pending reply row; otherwise (reopened, other device)
   // show one from the turn.
   const streaming = !!messages?.some(m => m.role === "assistant" && m.pending);
-  const workingTurnId = turn && !streaming && unstarted?.id !== turn.id && ['running', 'waiting_for_approval', 'stopping'].includes(turn.status) ? turn.id : null;
+  const workingTurnId = turn && !streaming && unstarted?.id !== turn.id && ['running', 'stopping'].includes(turn.status) ? turn.id : null;
   const workingRow = useMemo<Row | null>(() => workingTurnId ? { id: `working_${workingTurnId}`, role: "assistant", text: "", at: undefined as unknown as Message["at"], pending: true, agentWorking: true } : null, [workingTurnId]);
   // Messages sent meanwhile: the ones on their way into this reply sit just above it, as good as said; the
   // ones held for after it sit below.
@@ -1144,10 +1132,8 @@ function ChatConversation({ account }: { account: Account }) {
         {forwarding ? <ForwardSheet target={forwarding} onClose={() => setForwarding(null)} /> : null}
         {chatUsage?.total ? <Text accessibilityLabel={`This conversation has used ${formatTokens(chatUsage.total)} tokens, about ${formatCost(estimateCost(chatUsage.input, chatUsage.output))} estimated`} style={styles.usageLine}>{formatTokens(chatUsage.total)} tokens · about {formatCost(estimateCost(chatUsage.input, chatUsage.output))}</Text> : null}
         {sendError ? <Text accessibilityRole="alert" style={styles.sendError}>{sendError}</Text> : null}
-        {turn?.approval && turn.status === 'waiting_for_approval' && account.user.role === 'owner'
-          ? <AgentApprovalCard approval={turn.approval} busy={actionBusy} error={actionError} onAnswer={choice => { void answer(choice); }} /> : null}
         {turn && ['cancelled', 'interrupted', 'failed'].includes(turn.status) ? <View style={styles.turnStatus}><Text accessibilityLiveRegion="polite" style={styles.turnLabel}>{agentTurnLabel(turn)}</Text></View> : null}
-        {actionError && !turn?.approval ? <Text accessibilityRole="alert" style={styles.sendError}>{actionError}</Text> : null}
+        {actionError ? <Text accessibilityRole="alert" style={styles.sendError}>{actionError}</Text> : null}
         {commandNote ? <Text accessibilityLiveRegion="polite" selectable style={styles.commandNote} onPress={() => setCommandNote(null)}>{commandNote}</Text> : null}
         {pendingForward && messages !== null && !loadError ? <View testID="forward-draft" style={styles.forwardDraft}>
           <View style={styles.forwardDraftCopy}>

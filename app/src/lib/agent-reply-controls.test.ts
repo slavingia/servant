@@ -81,8 +81,8 @@ test("how long is left is words and a bar with no number on it: a slow tick, sti
   assert.match(steps, /const time = replyTime\(turn, now\);/);
   assert.match(tab, /return children\(estimated \? replyTime\(turn, now\) : null\);/);
   // The bar is there only while an estimate has time left on it: never before, and never sitting full afterwards.
-  assert.match(steps, /const bar = time\.progress === null \? null : <ReplyBar progress=\{time\.progress\} paused=\{time\.paused\}/);
-  assert.match(tab, /\{time && time\.progress !== null \? <ReplyBar progress=\{time\.progress\} paused=\{time\.paused\}/);
+  assert.match(steps, /const bar = time\.progress === null \? null : <ReplyBar progress=\{time\.progress\} style/);
+  assert.match(tab, /\{time && time\.progress !== null \? <ReplyBar progress=\{time\.progress\} style/);
   // Nobody measured a percentage, so none is drawn or read out: a screen reader hears the words.
   assert.match(bar, /aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants"/);
   assert.doesNotMatch(bar, /progressbar|accessibilityValue|accessibilityLabel|<Text/);

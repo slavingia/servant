@@ -1,10 +1,9 @@
 // One thing the agent did. detail is what it worked on (a command, a search,
 // a file, its reasoning); the server only sends it to the owner.
 export type AgentStep = { label: string; detail?: string; at: number };
-export type AgentApproval = { id: string; command: string; description: string; choices: ('once' | 'deny')[] };
 export type AgentTurn = {
-  id: string; chatId: string; status: 'queued' | 'running' | 'waiting_for_approval' | 'stopping' | 'completed' | 'cancelled' | 'failed' | 'interrupted' | 'steered';
-  accepted: boolean; text: string; assistantText: string; canStop: boolean; approval?: AgentApproval | null;
+  id: string; chatId: string; status: 'queued' | 'running' | 'stopping' | 'completed' | 'cancelled' | 'failed' | 'interrupted' | 'steered';
+  accepted: boolean; text: string; assistantText: string; canStop: boolean;
   // Whether a message sent now can join this reply. Missing when the server is too old to say.
   canSteer?: boolean;
   steerRequested?: boolean;
@@ -15,55 +14,48 @@ export type AgentTurn = {
   // When it started running and when it ended, for "Worked for 12 seconds".
   startedAt?: number | null; finishedAt?: number | null;
   // While it runs: how long replies like it usually work, when the server has enough of this person's finished
-  // replies to say. Waiting for an OK is not work: pausedMs is how long it has waited so far, pausedAt when the
-  // wait it is in now began.
-  usualMs?: number; pausedMs?: number; pausedAt?: number | null;
+  // replies to say. pausedMs is time a reply from an earlier version spent waiting for an OK, which was not work.
+  usualMs?: number; pausedMs?: number;
   // The reply this turn wrote.
   messageId?: string | null;
   createdAt: number; updatedAt: number;
 };
 
-const states = new Set(['queued', 'running', 'waiting_for_approval', 'stopping', 'completed', 'cancelled', 'failed', 'interrupted', 'steered']);
+const states = new Set(['queued', 'running', 'stopping', 'completed', 'cancelled', 'failed', 'interrupted', 'steered']);
 export function activeAgentTurn(turn: AgentTurn | null | undefined) {
-  return !!turn && ['queued', 'running', 'waiting_for_approval', 'stopping'].includes(turn.status);
+  return !!turn && ['queued', 'running', 'stopping'].includes(turn.status);
 }
 export function agentTurnLabel(turn: AgentTurn) {
-  return turn.status === 'waiting_for_approval' ? 'Needs your OK' : turn.status === 'queued' ? 'Up next'
+  return turn.status === 'queued' ? 'Up next'
     : turn.status === 'stopping' ? 'Stopping' : turn.status === 'cancelled' ? 'Stopped'
       : turn.status === 'interrupted' ? 'Cut off before it finished' : turn.status === 'failed' ? "Couldn't finish. Try sending it again" : 'Working on it';
 }
 // The one line shown in the agent's in-progress message.
 export function liveAgentLine(turn: AgentTurn | null | undefined, streamed?: string | null) {
-  if (turn?.status === 'waiting_for_approval') return 'Waiting for your OK';
   if (turn?.status === 'stopping') return 'Stopping';
   return streamed || turn?.activity || 'Thinking';
 }
 export function agentTurnDetail(turn: AgentTurn) {
-  return turn.status === 'waiting_for_approval' ? 'Paused until you decide'
-    : turn.status === 'stopping' ? 'What it wrote so far stays here'
+  return turn.status === 'stopping' ? 'What it wrote so far stays here'
       : turn.status === 'queued' ? 'Starts when the agent is free'
         : "You can leave. It'll keep going";
-}
-export function parseApproval(value: unknown): AgentApproval | null {
-  if (!value || typeof value !== 'object') return null;
-  const a = value as Record<string, unknown>;
-  if (typeof a.id !== 'string' || !a.id || typeof a.command !== 'string' || typeof a.description !== 'string') return null;
-  return { id: a.id, command: a.command, description: a.description, choices: ['once', 'deny'] };
 }
 export function parseAgentTurn(value: unknown): AgentTurn | null {
   if (!value || typeof value !== 'object') return null;
   const t = value as Record<string, unknown>;
-  if (typeof t.id !== 'string' || !t.id || typeof t.chatId !== 'string' || typeof t.status !== 'string' || !states.has(t.status)
+  // A server on an earlier version may still say a reply waits for an OK. Nothing answers one now: it is running.
+  const status = t.status === 'waiting_for_approval' ? 'running' : t.status;
+  if (typeof t.id !== 'string' || !t.id || typeof t.chatId !== 'string' || typeof status !== 'string' || !states.has(status)
     || typeof t.createdAt !== 'number' || typeof t.updatedAt !== 'number') return null;
   const steps = parseSteps(t.steps);
-  return { id: t.id, chatId: t.chatId, status: t.status as AgentTurn['status'], accepted: t.accepted === true,
+  return { id: t.id, chatId: t.chatId, status: status as AgentTurn['status'], accepted: t.accepted === true,
     text: typeof t.text === 'string' ? t.text : '', assistantText: typeof t.assistantText === 'string' ? t.assistantText : '',
-    canStop: t.canStop === true, approval: parseApproval(t.approval), steerRequested: t.steerRequested === true,
+    canStop: t.canStop === true, steerRequested: t.steerRequested === true,
     ...(typeof t.canSteer === 'boolean' ? { canSteer: t.canSteer } : {}),
     activity: typeof t.activity === 'string' && t.activity ? t.activity.slice(0, 80) : null,
     steps, stepCount: typeof t.stepCount === 'number' && t.stepCount > steps.length ? Math.floor(t.stepCount) : steps.length,
     startedAt: typeof t.startedAt === 'number' ? t.startedAt : null, finishedAt: typeof t.finishedAt === 'number' ? t.finishedAt : null,
-    ...(typeof t.usualMs === 'number' && t.usualMs > 0 ? { usualMs: t.usualMs, pausedMs: typeof t.pausedMs === 'number' && t.pausedMs > 0 ? t.pausedMs : 0, pausedAt: typeof t.pausedAt === 'number' ? t.pausedAt : null } : {}),
+    ...(typeof t.usualMs === 'number' && t.usualMs > 0 ? { usualMs: t.usualMs, pausedMs: typeof t.pausedMs === 'number' && t.pausedMs > 0 ? t.pausedMs : 0 } : {}),
     messageId: typeof t.messageId === 'string' && t.messageId ? t.messageId : null, createdAt: t.createdAt, updatedAt: t.updatedAt };
 }
 function parseSteps(value: unknown): AgentStep[] {
@@ -103,14 +95,12 @@ export function workingFor(turn: AgentTurn | null | undefined, now: number, spok
 }
 // What is said about time while a reply runs, and the bar that goes with it.
 export type ReplyTime = {
-  // "about 17 min left", "21 min, longer than usual", "paused", "2 min", or nothing.
+  // "about 17 min left", "21 min, longer than usual", "2 min", or nothing.
   text: string;
   // The same for a screen reader: "about 17 minutes left", "21 minutes so far, longer than usual", "two minutes so far".
   spoken: string;
   // How much of the usual time is spent, from 0 to 1. Null when there is no bar to draw.
   progress: number | null;
-  // Waiting for the person's OK: the bar stands where it was.
-  paused: boolean;
   // The server said how long replies like this usually work. The words then sit beside the bar, under the
   // line; without an estimate they are how long it has been, beside the line as before.
   estimated: boolean;
@@ -119,23 +109,21 @@ export type ReplyTime = {
 // long it has been, as before, when it couldn't. Nothing in the first minute either way.
 //
 // It is an estimate and says so ("about"), in whole minutes rounded up so it never promises less than it
-// knows. It counts work, so it stands still while the agent waits for an OK. Once the usual time is spent
+// knows. Once the usual time is spent
 // there is nothing left to count down: it says how long it has been and that this is longer than usual, and
 // the bar goes. It never reads 0, and never sits full.
 export function replyTime(turn: AgentTurn | null | undefined, now: number): ReplyTime {
   const since = workingFor(turn, now), sinceSpoken = workingFor(turn, now, true);
-  const waiting = turn?.status === 'waiting_for_approval';
   // The Agent tab's turns come as the server sent them, so the numbers are checked here.
-  if (!turn || (turn.status !== 'running' && !waiting) || typeof turn.usualMs !== 'number' || !(turn.usualMs > 0) || typeof turn.startedAt !== 'number') {
-    return { text: since, spoken: sinceSpoken && `${sinceSpoken} so far`, progress: null, paused: false, estimated: false };
+  if (!turn || turn.status !== 'running' || typeof turn.usualMs !== 'number' || !(turn.usualMs > 0) || typeof turn.startedAt !== 'number') {
+    return { text: since, spoken: sinceSpoken && `${sinceSpoken} so far`, progress: null, estimated: false };
   }
   const paused = typeof turn.pausedMs === 'number' && turn.pausedMs > 0 ? turn.pausedMs : 0;
-  const worked = (waiting && typeof turn.pausedAt === 'number' ? turn.pausedAt : now) - turn.startedAt - paused;
+  const worked = now - turn.startedAt - paused;
   const left = turn.usualMs - worked;
-  const estimate = (text: string, spoken: string, progress: number | null): ReplyTime => ({ text, spoken, progress, paused: waiting, estimated: true });
-  // No bar yet in the first minute of work, and none once the usual time is spent, waiting or not.
-  if (worked < 60_000 || (waiting && left <= 0)) return estimate('', '', null);
-  if (waiting) return estimate('paused', 'paused', worked / turn.usualMs);
+  const estimate = (text: string, spoken: string, progress: number | null): ReplyTime => ({ text, spoken, progress, estimated: true });
+  // No bar yet in the first minute of work, and none once the usual time is spent.
+  if (worked < 60_000) return estimate('', '', null);
   if (left <= 0) return estimate(`${since}, longer than usual`, `${sinceSpoken} so far, longer than usual`, null);
   const minutes = Math.ceil(left / 60_000) * 60_000;
   return estimate(`about ${shortDuration(minutes)} left`, `about ${spokenDuration(minutes)} left`, worked / turn.usualMs);
@@ -166,7 +154,7 @@ export function workByMessage(turns: AgentTurn[]) {
 // The server lists newest first. The reply in progress is the one turn that
 // has started; everything still queued waits behind it, oldest first.
 export function splitTurns(turns: AgentTurn[]) {
-  const current = turns.find(t => ['running', 'waiting_for_approval', 'stopping'].includes(t.status))
+  const current = turns.find(t => ['running', 'stopping'].includes(t.status))
     ?? turns.find(t => t.status !== 'queued' && t.status !== 'steered') ?? null;
   const waiting = turns.filter(t => t.status === 'queued').sort((a, b) => a.createdAt - b.createdAt);
   return { current, waiting };
@@ -180,7 +168,7 @@ export function queuedBelow(waiting: AgentTurn[], shown: (AgentTurn | null | und
 // can: files wait and are sent after. A reply that is stopping, or hasn't started, or whose agent can't take a
 // message mid-task (the server says so; an older server doesn't, and then it's worth asking) takes nothing.
 export function joinsReply(current: AgentTurn | null | undefined, text: string, files = 0) {
-  return !!current && (current.status === 'running' || current.status === 'waiting_for_approval') && current.canSteer !== false && !!text.trim() && !files;
+  return !!current && current.status === 'running' && current.canSteer !== false && !!text.trim() && !files;
 }
 // While this phone follows its own reply, its list isn't reloaded until that ends. A message the agent has read
 // meanwhile still joins the conversation at once: above the reply in progress, where it will stay. Anything
