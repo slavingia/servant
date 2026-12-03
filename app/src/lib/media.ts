@@ -1,4 +1,5 @@
 import type { Attachment, Post, Upload } from "./server";
+import { createMediaStore, type MediaStore } from "./media-store.ts";
 
 export type MediaScope = { kind: "conversation" | "chat"; id: string };
 export type MediaItem = Attachment & {
@@ -172,45 +173,42 @@ export function jpegPhotoUpload(name: string | null | undefined, data: string, m
   return { name: `${stem || "photo"}.jpg`, data, size, mime: "image/jpeg", uri: `data:image/jpeg;base64,${data}` };
 }
 
-/** A provider owns this cache; disposing it aborts requests and releases private bytes. */
-export function createMediaCache(fetchContent: (file: Attachment, signal: AbortSignal) => Promise<string>, maxCharacters = 20 * 1024 * 1024, maxEntries = 8) {
-  const entries = new Map<string, string>();
+/**
+ * A provider owns this cache; disposing it aborts its requests. Without `shared` it keeps its own small memory
+ * store and disposing it releases those private bytes too. With `shared`, bytes go to the app's store (memory
+ * and, on a phone, disk) under `namespace`, the account they belong to, so another screen or the next launch
+ * finds them; the session clears that memory and media-disk.ts deletes a signed-out account's files.
+ */
+export function createMediaCache(fetchContent: (file: Attachment, signal: AbortSignal) => Promise<string>, maxCharacters = 20 * 1024 * 1024, maxEntries = 8, shared?: { store: MediaStore; namespace: string }) {
+  const store = shared?.store ?? createMediaStore({ maxCharacters, maxEntries });
+  const key = (id: string) => shared ? `${shared.namespace}/${id}` : id;
   const pending = new Map<string, { promise: Promise<string>; controller: AbortController }>();
-  let characters = 0;
-  const peek = (id: string) => entries.get(id);
-  const remove = (id: string) => {
-    const value = entries.get(id);
-    if (value !== undefined) characters -= value.length;
-    entries.delete(id);
-  };
+  const peek = (id: string) => store.peek(key(id));
   const invalidate = (id: string) => {
-    remove(id);
+    store.remove(key(id));
     pending.get(id)?.controller.abort();
     pending.delete(id);
   };
   const load = (file: Attachment): Promise<string> => {
-    const hit = entries.get(file.id);
-    if (hit !== undefined) {
-      entries.delete(file.id); entries.set(file.id, hit);
-      return Promise.resolve(hit);
-    }
+    const hit = store.peek(key(file.id));
+    if (hit !== undefined) return Promise.resolve(hit);
     const inFlight = pending.get(file.id);
     if (inFlight) return inFlight.promise;
     const controller = new AbortController();
-    const promise = fetchContent(file, controller.signal).then(data => {
-      if (controller.signal.aborted) throw new Error("Gallery request cancelled");
-      if (data.length <= maxCharacters) {
-        remove(file.id);
-        while (entries.size && (characters + data.length > maxCharacters || entries.size >= maxEntries)) remove(entries.keys().next().value!);
-        entries.set(file.id, data); characters += data.length;
-      }
+    const cancelled = () => { if (controller.signal.aborted) throw new Error("Gallery request cancelled"); };
+    const fetchNow = () => fetchContent(file, controller.signal).then(data => {
+      cancelled();
+      store.write(key(file.id), data);
       return data;
-    }).finally(() => { if (pending.get(file.id)?.controller === controller) pending.delete(file.id); });
+    });
+    const promise = (shared ? store.read(key(file.id)).then(stored => { cancelled(); return stored ?? fetchNow(); }) : fetchNow())
+      .finally(() => { if (pending.get(file.id)?.controller === controller) pending.delete(file.id); });
     pending.set(file.id, { promise, controller });
     return promise;
   };
   return { load, peek, invalidate, dispose: () => {
     for (const entry of pending.values()) entry.controller.abort();
-    pending.clear(); entries.clear(); characters = 0;
+    pending.clear();
+    if (!shared) store.clear();
   } };
 }

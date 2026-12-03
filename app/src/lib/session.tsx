@@ -11,6 +11,7 @@ import { deepWorkFromServer } from "./deep-work.ts";
 import { reconcileAccountProfile, type ServerProfile } from "./session-profile.ts";
 import { ThemeProvider } from "./theme";
 import { noteSessionInfo, resetSessionExpiry, selectSessionAccount } from "./session-expiry";
+import { pruneMediaDisk } from "./media-disk";
 
 type Session = {
   ready: boolean;
@@ -54,6 +55,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         // What screens kept in memory belongs to the account that was signed in.
         clearScreenCaches();
       }
+      // Pictures kept on the phone for accounts no longer signed in are deleted; the rest are trimmed.
+      setTimeout(() => pruneMediaDisk(value.accounts), 0);
       selectSessionAccount(selected ? `${accountId(selected)}:${selected.token}` : null);
       savedRef.current = value;
       setSaved(value);

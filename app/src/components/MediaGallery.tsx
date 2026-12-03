@@ -9,6 +9,8 @@ import { useSession } from "../lib/session";
 import { createMediaCache, formatFileSize, isPreviewImage, isPreviewVideo, MAX_FILE_BYTES, MAX_VIDEO_BYTES, mediaRoute, mergeMediaItems, readMediaPage, type MediaItem, type MediaScope } from "../lib/media";
 import { radius, space, typography } from "../lib/theme";
 import { downloadDocument } from "../lib/document-upload";
+import { appMediaStore, mediaNamespace } from "../lib/media-disk";
+import { prefetch } from "../lib/media-store";
 import { canStartGalleryDismiss, galleryChromeOpacity, galleryDismissScale, isZoomedIn, shouldDismissGallery } from "../lib/gallery-gestures";
 import { AppIcon } from "./AppIcon";
 import { GestureRoot } from "./GestureRoot";
@@ -17,6 +19,8 @@ import { GalleryVideo } from "./VideoMedia";
 import { GalleryContext, useMediaGallery } from "./MediaGalleryContext";
 import { ServeLoader } from "./ServeLoader";
 export { useMediaGallery } from "./MediaGalleryContext";
+
+const EAGER_PICTURES = 24;
 
 export function MediaGalleryProvider({ scope, items, children }: { scope?: MediaScope; items: MediaItem[]; children: ReactNode }) {
   const { account } = useSession();
@@ -40,8 +44,16 @@ function ScopedGallery({ account, scope, items, children }: { account: Account; 
     const maxBytes = isPreviewImage(file) ? MAX_FILE_BYTES : MAX_VIDEO_BYTES;
     if (typeof value.data !== "string" || value.data.length > Math.ceil(maxBytes / 3) * 4 || value.data.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(value.data)) throw new Error("Attachment content is unavailable");
     return value.data;
-  }));
+  }, undefined, undefined, { store: appMediaStore, namespace: mediaNamespace(account) }));
   useEffect(() => () => cache.dispose(), [cache]);
+  // Eager: the conversation's newest pictures load as soon as it opens, from the phone when they are kept there,
+  // so scrolling up finds them drawn instead of a spinner each.
+  const pictures = useMemo(() => items.filter(isPreviewImage).slice(-EAGER_PICTURES).reverse(), [items]);
+  useEffect(() => {
+    let active = true;
+    void prefetch(pictures, file => active ? cache.load(file) : Promise.resolve());
+    return () => { active = false; };
+  }, [cache, pictures]);
   const open = useCallback((file: Attachment) => { Keyboard.dismiss(); setOpened(file); }, []);
   const close = useCallback(() => setOpened(null), []);
   const context = useMemo(() => ({ open, load: cache.load, peek: cache.peek, invalidate: cache.invalidate }), [cache, open]);

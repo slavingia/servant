@@ -1,6 +1,7 @@
 // What a screen last showed, kept so that coming back to it paints at once while a fresh copy loads
-// behind it. Everything here lives in memory only: nothing is written to the device, and it is all
-// dropped when the app closes, on sign-out and when the signed-in account changes.
+// behind it. Everything here lives in memory only and is dropped when the app closes, on sign-out and
+// when the signed-in account changes. The one exception is attachment bytes on iOS and Android
+// (media-disk.ts): kept in the app's cache folder per account, deleted on sign-out, capped at 300MB.
 
 type Clearable = { clear: () => void };
 const all = new Set<Clearable>();

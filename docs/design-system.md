@@ -298,7 +298,9 @@ apart.
   with only the current item loaded and playback stopped on navigation or app
   backgrounding. File pages retain open/share actions.
   Attachment bytes use the authenticated transport, and cached previews stay
-  scoped to the signed-in account. Video playback uses temporary private files
+  scoped to the signed-in account. On iOS and Android, attachment bytes are also
+  kept in the app's cache folder (per account, deleted on sign-out, capped at
+  300MB) and the newest 24 pictures in a conversation load eagerly. Video playback uses temporary private files
   or browser Blob URLs, released when the player closes.
 
 ## Information architecture
