@@ -13,9 +13,9 @@ import { ServeLoader } from "../components/ServeLoader";
 import { Button } from "../components/Button";
 import { openNewChat } from "../lib/new-chat";
 
-// Issues first. ?tab= opens one directly; links from before (releases, chats, about) open Issues.
+// Log first. ?tab= opens one directly; links from before (releases, chats, about) open the Log.
 // Preview shows only when the project says how to run its app, or has an exported app preview.
-const TABS = ["issues", "log", "preview"] as const;
+const TABS = ["log", "issues", "preview"] as const;
 type Tab = typeof TABS[number];
 const isTab = (v: unknown): v is Tab => TABS.includes(v as Tab);
 
@@ -56,8 +56,8 @@ export default function ProjectScreen() {
 
   const { hasPreview } = page!;
   const tabs = TABS.filter(t => t !== "preview" || !!project.live || hasPreview);
-  const asked: Tab = picked?.id === id ? picked.tab : isTab(wanted) ? wanted : "issues";
-  const shown: Tab = tabs.includes(asked) ? asked : "issues";
+  const asked: Tab = picked?.id === id ? picked.tab : isTab(wanted) ? wanted : "log";
+  const shown: Tab = tabs.includes(asked) ? asked : "log";
   const labels: Record<Tab, string> = { issues: "Issues", log: "Log", preview: "Preview" };
   // Something said about the preview (a comment, edits) becomes a new agent chat in this project, written out and waiting to be sent.
   const ask = (text: string) => { openNewChat(account, { projectId: project.id }, {}, text); };
