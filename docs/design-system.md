@@ -169,7 +169,7 @@ square.
 Controls have at least a 44-point target by their own size. Do not use
 `hitSlop`: it does nothing in a browser or the Mac app, so a control that leans
 on it is as small there as it is drawn. When the visible shape is smaller (a
-stage chip, the About pill above the agent's composer, a reaction, an avatar
+stage chip, the People pill above the agent's composer, a reaction, an avatar
 that opens a direct message), the smaller shape sits inside a 44-point control.
 `touch-targets.test.ts` refuses `hitSlop` and any control whose own style sets a
 height under 44. The one exception is the wide layout's sidebar, which stays a

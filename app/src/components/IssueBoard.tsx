@@ -207,7 +207,7 @@ export function IssueBoard({ account, project }: { account: Account; project: Pr
           style={({ pressed }) => [styles.tool, styles.iconButton, pressed && styles.toolPressed]}>
           <AppIcon name="search" size={18} color={filter ? colors.blue : colors.muted} />
         </Pressable>}
-        {searching ? null : <Button label="GitHub" kind="link" compact icon="external" accessibilityLabel={`Open ${data.repo} issues folder on GitHub`}
+        {searching ? null : <Button label="GitHub" kind="link" compact accessibilityLabel={`Open ${data.repo} issues folder on GitHub`}
           onPress={() => void Linking.openURL(`https://github.com/${data.repo}/tree/${encodeURIComponent(data.branch)}/${data.folder}`)} />}
       </View>
       {filters.length && filtersOpen ? <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.pillRow} contentContainerStyle={styles.pills}>

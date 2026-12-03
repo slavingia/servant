@@ -5,13 +5,12 @@ import { ReviewComments } from "../../components/ReviewComments";
 import { FlashList } from "@shopify/flash-list";
 import { RECYCLING_CONVERSATION_LIST, listOrder } from "../../lib/conversation-list";
 import { createElement, memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ActivityIndicator, AppState, FlatList, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
+import { AppState, FlatList, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { randomUUID } from "expo-crypto";
 import { ConversationKeyboardView } from "../../components/ConversationKeyboardView";
 import { Avatar, Composer, when } from "../../components/Messaging";
-import { ProjectSheet } from "../../components/ProjectSheet";
 import { LivePreview } from "../../components/LivePreview";
 import { canShowAppFrame } from "../../components/AppFrame";
 import { PeopleSheet } from "../../components/PeopleSheet";
@@ -48,7 +47,7 @@ import { useSession } from "../../lib/session";
 import { anyTalk, useFeatures } from "../../lib/features";
 import { useLiveActions } from "../../lib/live";
 import { useProjects } from "../../lib/projects-store";
-import { VIBE_CHOICE, canonical, choiceKey, lastChatKey, choiceName, liveChoice, liveProjects, needsNewChat, newChatOptions, pickable, remembered } from "../../lib/new-chat-choice";
+import { lastChatKey } from "../../lib/new-chat-choice";
 import { setItem } from "../../lib/storage";
 import { forwardTitle, parseForward, type ForwardCard } from "../../lib/forward";
 import { AppIcon, type AppIconName } from "../../components/AppIcon";
@@ -503,9 +502,6 @@ function ChatConversation({ account }: { account: Account }) {
   const [projectId, setProjectId] = useState<string | null>(kept?.info?.projectId ?? null);
   const [projectShared, setProjectShared] = useState(kept?.info?.projectShared === true);
   const [previewUrl, setPreviewUrl] = useState<string | null>(kept?.info?.mode === "vibe" && kept.info.previewUrl ? kept.info.previewUrl : null);
-  // What this chat is about, changeable until the first message is sent. Prototyping is set when a
-  // chat is made, so switching to or from it starts a fresh chat in place of this empty one.
-  const [vibe, setVibe] = useState(kept?.info?.mode === "vibe");
   // A live prototype (docs/live-prototyping.md): the project's app runs beside the chat while it is open, and is
   // gone once the work is merged or discarded. On a phone the app and the chat are two tabs of this screen.
   const [liveMode, setLiveMode] = useState<"open" | "merging" | "merged" | "discarded" | null>(kept?.info?.mode === "live" ? kept.info.live?.status ?? "open" : null);
@@ -514,10 +510,7 @@ function ChatConversation({ account }: { account: Account }) {
   const [made, setMade] = useState(() => !!account && !!id && !chatBeingMade(account, id));
   useEffect(() => { if (!account || !id || made) return; let live = true; chatMade(account, id).then(() => { if (live) setMade(true); }, () => {}); return () => { live = false; }; }, [account, id, made]);
   const projects = useProjects();
-  const [choosing, setChoosing] = useState(false);
-  const [switching, setSwitching] = useState(false);
-  const [aboutError, setAboutError] = useState<string | null>(null);
-  // People invited to read this chat. Before anything is sent the pill beside About adds them with all
+  // People invited to read this chat. Before anything is sent the People pill adds them with all
   // of it; later, Chat options asks how much of what came before they see.
   const [members, setMembers] = useState<ChatMember[]>([]);
   const [readOnly, setReadOnly] = useState(false);
@@ -544,7 +537,6 @@ function ChatConversation({ account }: { account: Account }) {
       setMembers(c.members ?? []);
       setReadOnly(c.readOnly === true);
       setPreviewUrl(c.mode === "vibe" && c.previewUrl ? c.previewUrl : null);
-      setVibe(c.mode === "vibe");
       setLiveMode(c.mode === "live" ? c.live?.status ?? "open" : null);
     }).catch(() => {});
     return () => { live = false; };
@@ -1069,8 +1061,6 @@ function ChatConversation({ account }: { account: Account }) {
   ) : undefined;
   // With nothing typed, the Send button stops the reply. It is the only Stop on the screen besides /stop.
   const stoppable = !!turn?.canStop && activeAgentTurn(turn) && turn.status !== "stopping" && !actionBusy;
-  const about = vibe ? VIBE_CHOICE : liveMode && projectId ? liveChoice(projectId) : projectId;
-  const aboutName = choiceName(projects, about);
   // Nothing sent yet: the choice sits right above the message box, and goes once the first message is on its way.
   const fresh = messages !== null && messages.length === 0 && !loadError && !firstRow && !turn && waiting.length === 0;
   const showAbout = fresh && !!projects && !projects.vibeCoder;
@@ -1085,34 +1075,6 @@ function ChatConversation({ account }: { account: Account }) {
     try { setMembers((await api.removeChatMember(account, String(id), userId)).members ?? []); }
     catch { api.chat(account, String(id)).then(c => setMembers(c.members ?? [])).catch(() => {}); }
   };
-  const pickAbout = async (choice: string | null) => {
-    setChoosing(false);
-    const next = canonical(projects, choice);
-    if (next === about || switching) return;
-    setSwitching(true);
-    setAboutError(null);
-    // The next chat from the Agent tab starts about this choice.
-    const remember = () => setItem(choiceKey(account.user.id), remembered(next)).catch(() => {});
-    try {
-      await chatMade(account, String(id));
-      if (needsNewChat(about, next)) {
-        const chat = await api.newChat(account, newChatOptions(next));
-        void api.deleteChat(account, String(id)).catch(() => {});
-        void remember();
-        router.replace({ pathname: "/chat/[id]", params: { id: chat.id, title: chat.title, compose: "1" } });
-        return;
-      }
-      await api.moveChat(account, String(id), next);
-      setProjectId(next);
-      setProjectShared(false);
-      void remember();
-    } catch (e) {
-      setAboutError(e instanceof ServerError ? e.message : "Couldn't change that. Try again.");
-    } finally {
-      setSwitching(false);
-    }
-  };
-
   return (
     <MediaGalleryProvider key={id} scope={{ kind: "chat", id }} items={media}>
     {piiDialog}
@@ -1125,7 +1087,6 @@ function ChatConversation({ account }: { account: Account }) {
       {reviewing ? <PrototypeReviewSheet account={account} chatId={String(id)} title={heading} onClose={() => setReviewing(false)} /> : null}
       {inviting ? <PeopleSheet title={fresh ? "Invite to this chat" : "Add people"} exclude={members.map(m => m.id)} withHistory={!fresh} busy={inviteBusy} error={inviteError}
         onDone={(userIds, history) => { void invite(userIds, history); }} onClose={() => setInviting(false)} /> : null}
-      {choosing && projects ? <ProjectSheet visible projects={pickable(projects)} vibe={projects.vibe !== false} vibeLinks={projects.vibeLinks} live={liveProjects(projects)} selected={about} title="This chat is about" onPick={project => { void pickAbout(project); }} onClose={() => setChoosing(false)} /> : null}
       {/* A live prototype on a phone: the app and the chat are two tabs, each with the whole screen. */}
       {livePane && stacked ? <View accessibilityRole="tablist" style={styles.liveTabs}>
         {(["chat", "preview"] as const).map(key => <Pressable key={key} testID={`live-tab-${key}`} accessibilityRole="tab" accessibilityState={{ selected: liveTab === key }} aria-selected={liveTab === key}
@@ -1183,15 +1144,6 @@ function ChatConversation({ account }: { account: Account }) {
         </View> : null}
         {showAbout ? <View style={styles.aboutRow}>
           <View style={styles.pills}>
-          <Pressable testID="chat-about" accessibilityRole="button" accessibilityLabel={`About: ${aboutName}`} accessibilityHint="Change what this chat is about: a project or prototyping"
-            accessibilityState={{ busy: switching, expanded: choosing }} aria-expanded={choosing} disabled={switching} onPress={() => setChoosing(true)}
-            style={({ pressed }) => [styles.aboutTarget, pressed && { opacity: 0.7 }]}>
-            <View style={styles.about}>
-              <Text style={styles.aboutLabel}>About</Text>
-              <Text style={styles.aboutValue}>{aboutName}</Text>
-              {switching ? <ActivityIndicator size="small" color={colors.blueDark} /> : <AppIcon name="chevronDown" size={16} color={colors.blueDark} />}
-            </View>
-          </Pressable>
           <Pressable testID="chat-people" accessibilityRole="button" accessibilityLabel={`People: ${peopleSummary(members.map(m => m.name))}`} accessibilityHint="Invite people to read this chat"
             accessibilityState={{ expanded: inviting }} aria-expanded={inviting} onPress={() => { setInviteError(null); setInviting(true); }}
             style={({ pressed }) => [styles.aboutTarget, pressed && { opacity: 0.7 }]}>
@@ -1202,7 +1154,6 @@ function ChatConversation({ account }: { account: Account }) {
             </View>
           </Pressable>
           </View>
-          {aboutError ? <Text accessibilityRole="alert" style={styles.aboutError}>{aboutError}</Text> : null}
         </View> : null}
         {/* Reviewers' comments nobody has handed to Agent yet. Handing one over makes it a message in this chat. */}
         {!readOnly && messages !== null ? <ReviewComments account={account} chatId={String(id)} comments={waitingComments(reviewComments)}
