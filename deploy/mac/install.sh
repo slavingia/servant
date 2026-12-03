@@ -105,7 +105,10 @@ fi
 # ---------- stage this checkout as an immutable release ----------
 SHA="${SERVANT_REVISION:-$(git -C "$REPO" rev-parse --short=12 HEAD 2>/dev/null || echo local)}"
 [[ "$SHA" =~ ^[A-Za-z0-9._-]+$ ]] || die "SERVANT_REVISION may use letters, digits, . _ -"
-[[ -z "$(git -C "$REPO" status --porcelain -- server 2>/dev/null)" ]] || SHA="$SHA-dirty"
+# The Mac app's setup passes SERVANT_REVISION and has no checkout: calling git there would offer to install Xcode tools.
+if [[ -z "${SERVANT_REVISION:-}" ]]; then
+  [[ -z "$(git -C "$REPO" status --porcelain -- server 2>/dev/null)" ]] || SHA="$SHA-dirty"
+fi
 RELEASE="$(date -u +%Y%m%dT%H%M%SZ)-mac-$SHA"
 STAGE_SRC="$(mktemp -d)"
 cp "$REPO"/server/*.mjs "$REPO/server/package.json" "$STAGE_SRC/"
