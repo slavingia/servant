@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Stable loopback ingress and private, serialized API release switching.
 import http from 'node:http';
+import net from 'node:net';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -264,7 +265,25 @@ export async function startSupervisor({ runtimeDir, dataDir, host = '127.0.0.1',
   });
   proxy.requestTimeout = 0;
   proxy.headersTimeout = 30000;
-  proxy.on('upgrade', (_req, socket) => socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n'));
+  // A live prototype's hot reload sockets (live-proxy.mjs) are the only WebSockets: the handshake goes to the active
+  // release as it came and the two sockets are joined. They are not counted as requests in flight, so an open preview
+  // never holds an old release back; its sockets end with it and the page connects again.
+  proxy.on('upgrade', (req, socket, head) => {
+    socket.on('error', () => {});
+    const record = active;
+    if (!record || record.exited || stopping || !/^\/l\/[a-f0-9]{32}\//.test(req.url || '')) return socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
+    const upstream = net.connect(record.port, '127.0.0.1', () => {
+      const lines = [`${req.method} ${req.url} HTTP/1.1`];
+      for (let i = 0; i < req.rawHeaders.length; i += 2) if (!/^(x-servant-admin|cf-connecting-ip)$/i.test(req.rawHeaders[i])) lines.push(`${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}`);
+      lines.push(`cf-connecting-ip: ${String(req.headers['cf-connecting-ip'] || socket.remoteAddress || '127.0.0.1')}`);
+      upstream.write(`${lines.join('\r\n')}\r\n\r\n`);
+      if (head?.length) upstream.write(head);
+      socket.pipe(upstream); upstream.pipe(socket);
+    });
+    upstream.on('error', () => socket.destroy());
+    upstream.on('close', () => socket.destroy());
+    socket.on('close', () => upstream.destroy());
+  });
 
   const control = http.createServer((req, res) => {
     void (async () => {

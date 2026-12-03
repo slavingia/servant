@@ -104,5 +104,55 @@ In `projects.json`, a project with a `path` gets a `live` block:
 
 - `app` is the folder inside the repository that holds the Expo app (`""` for the root, `"app"` for Servant's own).
 - `install` and `command` run in that folder. `{port}` is replaced with the port the server picked. Both have the defaults shown.
-- `env` is added to the development server's environment. Use it to make the app run on sample data: a live preview must never sign in to real accounts. The server also sets `CI=1`, `EXPO_NO_TELEMETRY=1`, `EXPO_NO_DOTENV=1` and `BROWSER=none`, and passes none of its own `SERVANT_` variables.
+- `env` is added to the development server's environment. Use it to make the app run on sample data: a live preview must never sign in to real accounts. The server also sets `EXPO_NO_TELEMETRY=1`, `EXPO_NO_DOTENV=1` (a `.env` on the server is not read) and `BROWSER=none`, passes none of its own `SERVANT_` variables, and removes `CI`: with `CI` set, Expo does not watch files and nothing would update.
 - `checks` run, in order, before a merge to main. Each has a `command` and an optional `name` and `cwd` (a folder inside the repository; the app's folder unless set).
+
+The server's own settings, in `config.json`, all optional:
+
+```json
+"livePrototypes": { "max": 2, "idleMinutes": 30, "root": "~/wt" }
+```
+
+`root` is where worktrees go: `<root>/live-<short>`, on the branch `live/<short>`, where `<short>` is ten characters made from the chat's id.
+
+A server run behind the supervisor (`server/supervisor.mjs`) needs nothing more: it passes a preview's sockets to the release that is running. Behind the optional relay a live preview does not work, since the relay carries the encrypted API only.
+
+## Starting one
+
+`POST /v1/chats` with `{ "projectId", "mode": "live" }`. It is for someone on the full agent (the software engineer tier) who can **write** in the project: it makes a checkout and runs the project's code on the server's computer. Anyone else is told why not, and nothing is made.
+
+The chat is saved at once with where its worktree and branch will be, and the work starts behind it: fetch the default branch, `git worktree add` from `origin/<default branch>`, the install, then the development server. Only the repository's `.git` is written to; the project's own checkout, and whatever is uncommitted in it, is not touched. A first message sent before the worktree exists waits for it (up to three minutes).
+
+## What the agent is told
+
+Every turn of a live prototype starts with this, in place of the project's usual "where to work" and workflow lines (the rules, notes and files follow as always):
+
+- it works in the chat's worktree and nowhere else, and follows its AGENTS.md;
+- the app is already running from there and the person sees it beside the chat; it must not start or stop a development server or open a browser, and says what changed and which screen to look at;
+- it does not commit, push, switch branches or open a pull request: the person presses Merge, and Servant runs the checks and lands the work;
+- the preview runs on sample data.
+
+The reply's commands start in the worktree (the app's folder in it), not in the agent's usual folder. If the worktree is missing the turn fails and says so; it never falls back to another folder. With the built-in entitlements checked, the agent's commands are asked about as in any other chat.
+
+## Deleting the chat
+
+Deleting a live prototype's chat stops its development server and removes the worktree. Whatever was changed there and not committed is committed to the chat's branch first, and the branch stays, so deleting a chat never throws code away. **Discard** is how to do that on purpose.
+
+## API
+
+Signed in, under the encrypted `/v1/` API, for anyone who can read the chat and see its project:
+
+| Request | What |
+| --- | --- |
+| `POST /v1/chats` `{ "projectId", "mode": "live" }` | Start one (write access to the project). The chat comes back with `mode: "live"` and `live: { status, branch }`. |
+| `GET /v1/chats/<id>/live` | `{ live: { state, branch, workflow, viewers, error?, stoppedFor? } }`. `state` is `preparing`, `installing`, `starting`, `running`, `waiting` (no room), `stopped`, `failed`, or `merged` / `discarded` once the chat is finished with. |
+| `POST /v1/chats/<id>/live/open` | The chat is on screen: start the development server if it is not running. Once it runs, the answer also has `path` (`/l/<token>/`), `url` and `expiresAt` for this person's frame. The app asks again every few seconds until it does. |
+
+Plain HTTPS, by token:
+
+| Request | What |
+| --- | --- |
+| `GET`, `HEAD`, `POST`, `OPTIONS` `/l/<token>/<path>` | The development server's `<path>`. WebSocket upgrades too. |
+| `GET /<path>?__l=<token>` | The page at `<path>`, for the frame's own address and its reloads. |
+
+`projects.json` → `GET /v1/projects` gives each project `live: true` when it has a `live` block and a `path`, which is when the app offers **Prototype the app**.

@@ -340,6 +340,8 @@ export function projectView(project, access, viewer, users, people, chats = []) 
     outsideReviewers: outsideReviewers(project),
     people: list.map(({ key, id, name, github, level, owner: isOwner }) => ({ key, ...(id ? { id } : {}), name, ...(github ? { github } : {}), level, owner: isOwner })),
     access: access.level, canEdit: access.canEdit, canWrite: access.canWrite,
+    // Whether "Prototype the app" is offered (docs/live-prototyping.md): the project says how to run its app.
+    live: !!(project.live && typeof project.live === "object" && !Array.isArray(project.live) && project.path),
     chatCount: inProject.filter(c => c.userId === viewer.id).length,
     sharedCount: inProject.filter(c => c.userId !== viewer.id && c.projectShared).length,
     // Old app builds (the Folders screen) read these three.
@@ -509,6 +511,18 @@ function vibeLines(project, chat, prototypes) {
     "Use public information and made-up sample data only. Never touch other folders or other people's prototypes.",
   ];
 }
+// A live prototype (docs/live-prototyping.md): the agent works in the chat's own worktree, the app is already running
+// from it beside the chat, and landing the work is the person's Merge button, not the agent's.
+function liveLines(project, chat) {
+  const dir = chat.live.app ? `${chat.live.worktree}/${chat.live.app}` : chat.live.worktree;
+  return [
+    `This chat is a live prototype of the app in the project "${project.name}"${project.description ? ` (${project.description})` : ""}. You work in a git worktree made for this chat, ${chat.live.worktree} (branch ${chat.live.branch}), not in the project's own checkout. Make every change there and nowhere else, and follow its AGENTS.md if it has one.${chat.live.app ? ` The app is in ${dir}.` : ""}`,
+    "The app is already running from that worktree in a development server that Servant started, and the person sees it beside this chat at phone size. It updates by itself a moment after you save a file. Don't start another development server, don't stop that one, and don't open a browser to look: say what you changed and which screen to look at. Its dependencies may still be installing when the chat is new.",
+    `Don't commit, push, switch branches or open a pull request. When the person is happy they press Merge in this chat, and Servant runs the project's checks and ${project.workflow === "pr" ? "opens a pull request" : "pushes to main"}. Keep the checks passing as you go.`,
+    "The preview runs on sample data. Never add real accounts, credentials or people's data, and don't point it at a live service.",
+    "Keep replies short: what changed and what they might try next.",
+  ];
+}
 // The two workflows, in the exact words people see in the app and the file.
 export const WORKFLOW_TEXT = {
   main: "How we work: push to main, no PRs. Commit directly to main and push. Don't create feature branches or open pull requests.",
@@ -528,13 +542,15 @@ export function accessText(name, level) {
  */
 export function projectInstructions(project, { chat, asker, level, files, full, users = {}, people = {}, today, prototypes }) {
   if (!project) return "";
-  const vibe = chat?.mode === "vibe";
+  const live = chat?.mode === "live" && chat.live?.status === "open" && !!chat.live.worktree;
+  const vibe = chat?.mode === "vibe" || live;
   const repo = project.repo || project.path;
-  const lines = vibe ? vibeLines(project, chat, prototypes) : [
+  const lines = live ? liveLines(project, chat) : vibe ? vibeLines(project, chat, prototypes) : [
     `This chat belongs to the project "${project.name}"${project.description ? ` (${project.description})` : ""}. Everyone's chats in this project share the context below.`
     + (repo ? ` Work in ${expandPath(project.path) || "its checkout"}${project.repo ? ` (GitHub: ${project.repo})` : ""} unless asked otherwise, and follow its AGENTS.md if it has one.` : ""),
   ];
-  if (repo) lines.push(WORKFLOW_TEXT[project.workflow]);
+  // A live prototype is landed by the Merge button: the agent is not told to push or open a pull request.
+  if (repo && !live) lines.push(WORKFLOW_TEXT[project.workflow]);
   if (project.rules.length) lines.push(`Rules for this project, for you and for the people in it:\n${project.rules.map(r => `- ${r}`).join("\n")}`);
   if (repo && !vibe) lines.push(accessText(asker?.name || "The person asking", level));
   const releases = vibe ? "" : releaseLines(project, users, today, people);

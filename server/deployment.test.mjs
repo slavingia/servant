@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
+import net from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { stageRelease, controlRequest } from './deploy.mjs';
 import { startSupervisor, verifyRelease } from './supervisor.mjs';
@@ -33,6 +34,7 @@ const server = http.createServer((req,res) => {
   }
   json(200,{release});
 });
+server.on('upgrade',(req,socket)=>socket.end('HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\n\\r\\n'+release+' '+req.url+' admin='+(req.headers['x-servant-admin']||'')));
 server.requestTimeout=0;
 server.listen(0,'127.0.0.1',()=>console.log('[servant] server listening on http://127.0.0.1:'+server.address().port));
 process.on('message',m=>{if(m.type==='drain-events') for(const res of streams) res.end();});
@@ -158,4 +160,19 @@ test('proxy cannot forward local admin routes or administrative headers', {timeo
   const headers=await(await fetch(f.base+'/headers',{headers:{'X-Servant-Admin':'secret','cf-connecting-ip':'198.51.100.10'}})).json();
   assert.equal(headers['x-servant-admin'],undefined);
   assert.equal(headers['cf-connecting-ip'],'198.51.100.10');
+});
+
+test('a live preview socket is passed to the active release, and no other upgrade is', {timeout:10000},async t=>{
+  const {base}=await fixture(t);
+  const port=Number(new URL(base).port);
+  const upgrade=route=>new Promise((resolve,reject)=>{
+    let got='';
+    const socket=net.connect(port,'127.0.0.1',()=>socket.write(`GET ${route} HTTP/1.1\r\nHost: team.example.gov\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nX-Servant-Admin: yes\r\n\r\n`));
+    socket.on('data',chunk=>{got+=chunk;});socket.on('close',()=>resolve(got));socket.on('error',reject);
+  });
+  const token='0123456789abcdef0123456789abcdef';
+  const through=await upgrade(`/l/${token}/hot`);
+  assert.match(through,/^HTTP\/1\.1 101 /);
+  assert.match(through,new RegExp(`one /l/${token}/hot admin=$`),'the handshake reaches the release as it came, without the admin header');
+  for(const route of ['/hot','/v1/events','/admin/x',`/l/${token}`])assert.match(await upgrade(route),/^HTTP\/1\.1 400 /,route);
 });

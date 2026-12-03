@@ -17,6 +17,8 @@
 import { joinPage } from "./join-page.mjs";
 import { newFolder, removePrototype, savePrototypePage, servePrototype } from "./prototypes.mjs";
 import { previewInfo, serveAppPreview } from "./app-preview.mjs";
+import { createLivePrototypes, liveSettings } from "./live-prototypes.mjs";
+import { liveTarget, proxyLive, proxyLiveUpgrade } from "./live-proxy.mjs";
 import { cleanFolder, publishFolder, sourceOf } from "./publish-folder.mjs";
 import { privacyPage } from "./privacy-page.mjs";
 import { landingPage, supportPage } from "./public-page.mjs";
@@ -676,7 +678,9 @@ function chatView(chat, viewer, users = {}) {
     // folderId/folderShared repeat projectId/projectShared for app builds from before projects.
     ...(chat.projectId ? { projectId: chat.projectId, folderId: chat.projectId, project: { id: chat.projectId, name: projects().byId(chat.projectId)?.name || chat.projectId },
       ...(chat.projectShared ? { projectShared: true, folderShared: true } : {}) } : {}),
-    ...(chat.mode === "vibe" ? { mode: "vibe", previewUrl: prototypePreview(chat) } : {}) };
+    ...(chat.mode === "vibe" ? { mode: "vibe", previewUrl: prototypePreview(chat) } : {}),
+    // A live prototype (docs/live-prototyping.md): open while it is being worked on, then merged or discarded.
+    ...(chat.mode === "live" && chat.live ? { mode: "live", live: { status: chat.live.status, branch: chat.live.branch } } : {}) };
   try { const u = usageStore().chatTotals(chat.id); if (u.turns) view.usage = u; } catch { /* stats never block a chat */ }
   if (viewer && chat.userId === viewer.id) {
     view.archived = !!chat.archivedAt;
@@ -791,6 +795,36 @@ function projectFor(user, pid, users = readState().users) {
   const data = projects().read();
   const project = validProjectId(pid) ? data.projects.find(p => p.id === pid) : null;
   return project && accessOf(project, user, users, data.people).visible ? project : null;
+}
+
+// Live prototyping (live-prototypes.mjs, docs/live-prototyping.md): each "Prototype the app" chat has a worktree and,
+// while someone uses it, the app's development server. `livePrototypes` in config.json: { max, idleMinutes, root }.
+let livePrototypes = null;
+function live(cfg = loadConfig()) {
+  const set = cfg.livePrototypes && typeof cfg.livePrototypes === "object" ? cfg.livePrototypes : {};
+  livePrototypes ??= createLivePrototypes({
+    root: path.resolve(expandPath(typeof set.root === "string" && set.root ? set.root : "~/wt")),
+    // The agent working in a chat counts as use of its development server.
+    busy: chatId => { try { return !!agentTurns?.latest(chatId).some(turn => turn.canStop); } catch { return false; } },
+  });
+  livePrototypes.configure({ max: set.max, idleMs: Number(set.idleMinutes) * 60_000 });
+  return livePrototypes;
+}
+const liveOpen = chat => chat?.mode === "live" && chat.live?.status === "open";
+/** Whether the person a preview token was given to may still see that chat's app: asked again every half minute. */
+function liveStillAllowed({ chatId, userId, deviceId }) {
+  const state = readState();
+  const user = state.users[userId], chat = state.chats[chatId];
+  if (!user || isRemoved(user) || !liveOpen(chat) || chat.deletedAt) return false;
+  if (deviceId && !Object.values(state.devices).some(d => d.id === deviceId && d.userId === userId && !d.revokedAt)) return false;
+  return canReadChat(chat, user) && !!projectFor(user, chat.projectId, state.users);
+}
+/** What the app shows for a chat's live prototype. `ended` chats (merged, discarded) have no development server. */
+function liveView(chat, viewer, cfg) {
+  const project = projectFor(viewer, chat.projectId);
+  const ended = chat.live.status !== "open";
+  const at = ended ? { state: chat.live.status } : live(cfg).status(chat.id);
+  return { ...at, branch: chat.live.branch, workflow: project?.workflow || "main" };
 }
 // Old per-person folders become projects the first time a server with them starts (docs/projects.md).
 function migrateProjects() {
@@ -1602,10 +1636,42 @@ const noAgentMessage = "You don't have agent access yet. Ask an owner to turn it
 const noAgent = user => !!user && agentTierOf(user) === 0;
 const recordUsage = entry => { try { usageStore().record(entry); } catch (error) { console.error("[servant] usage", error.message); } };
 
+/**
+ * /v1/chats/<id>/live (docs/live-prototyping.md), for anyone who can read the chat and see its project:
+ *   GET        where the development server is at
+ *   POST open  start it if it is not running, and get a token for the preview frame once it is
+ */
+async function handleLive(req, res, { chat, viewer, device, parts, method, cfg, readAuthorizedBody }) {
+  if (chat.mode !== "live" || !chat.live) return fail(res, 404, "not_found", "This chat is not prototyping an app");
+  const project = projectFor(viewer, chat.projectId);
+  if (!project) return fail(res, 404, "not_found", "That project is no longer available");
+  if (method === "GET" && parts.length === 4) return send(res, 200, { live: liveView(chat, viewer, cfg) });
+  if (method === "POST" && parts[4] === "open" && parts.length === 5) {
+    await readAuthorizedBody(req);
+    if (!liveOpen(chat)) return send(res, 200, { live: liveView(chat, viewer, cfg) });
+    if (!liveSettings(project)) return fail(res, 409, "live_unavailable", `${project.name} no longer says how to run its app`);
+    live(cfg).open(chat.id, project);
+    const grant = live(cfg).grant(chat.id, { userId: viewer.id, deviceId: device?.id || "" });
+    return send(res, 200, { live: { ...liveView(chat, viewer, cfg), ...(grant ? { path: grant.path, url: `${publicOrigin(cfg)}${grant.path}`, expiresAt: grant.expiresAt } : {}) } });
+  }
+  return fail(res, 404, "not_found", "Not found");
+}
+
 async function handle(req, res, cfg) {
   const url = new URL(req.url, "http://server");
   const parts = url.pathname.split("/").filter(Boolean);
   const method = req.method || "GET";
+
+  // A live prototype's development server (live-proxy.mjs): by the token in the path, or in the query of the page's
+  // own address. Never public: a token is given only to a signed-in person who can see the chat and its project.
+  const liveAt = liveTarget(req.url);
+  if (liveAt) {
+    const at = live(cfg).resolve(liveAt.token, liveStillAllowed);
+    if (at && liveAt.bare) { res.writeHead(301, { Location: `/l/${liveAt.token}/`, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" }); return res.end(); }
+    if (at) return proxyLive(req, res, { port: at.port, path: liveAt.path, token: liveAt.token });
+    // An old or wrong token under /l/ is nothing at all. One in a query falls through to whatever that path is.
+    if (!liveAt.page) { res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow, noarchive", "Referrer-Policy": "no-referrer" }); return res.end(method === "HEAD" ? undefined : "Not found"); }
+  }
 
   if (method === "OPTIONS") {
     res.writeHead(204, CORS);
@@ -1630,7 +1696,7 @@ async function handle(req, res, cfg) {
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" });
     return res.end(joinPage(cfg.downloads, cfg.webUrl, cfg.footer, cfg.theme));
   }
-  if (url.pathname === "/robots.txt") { res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" }); res.end("User-agent: *\nDisallow: /p/\nDisallow: /a/\nDisallow: /review/\n"); return undefined; }
+  if (url.pathname === "/robots.txt") { res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" }); res.end("User-agent: *\nDisallow: /p/\nDisallow: /a/\nDisallow: /l/\nDisallow: /review/\n"); return undefined; }
   // A prototype shared with a business owner (prototype-reviews.mjs): the page at /review/<link> and its calls.
   if (url.pathname.startsWith("/review/") && (await handleReview(req, res, url, cfg))) return undefined;
   // Prototypes built in Prototyping chats (prototypes.mjs): public by unguessable folder name, sandboxed.
@@ -2942,10 +3008,22 @@ async function handle(req, res, cfg) {
     if (tier === 0) return fail(res, 403, "no_agent", noAgentMessage);
     const vibe = lane !== "researcher" && (tier === 2 || (tier === 3 && body.mode === "vibe"));
     if (vibe && !vibeProject()) return fail(res, 503, "vibe_unavailable", "Prototyping isn't set up on this server");
+    // "Prototype the app" (docs/live-prototyping.md): the full agent, in a project that says how to run its app, for
+    // someone who can write there. It starts a checkout and a development server on this computer.
+    const liveMode = body.mode === "live";
+    if (liveMode && (vibe || lane !== "owner" || tier !== 3)) return fail(res, 403, "live_unavailable", "Prototyping an app needs the full agent. Ask a server owner");
     // Old builds send folderId, or project with ids this server may no longer know.
     const wanted = lane === "researcher" ? null : (body.projectId ?? body.folderId ?? (projects().byId(body.project) ? body.project : null));
     if (!vibe && wanted != null && !projectFor(creator, wanted)) return fail(res, 404, "not_found", "No such project");
     const projectId = vibe ? VIBE_PROJECT : wanted;
+    let livePlan = null;
+    if (liveMode) {
+      const project = wanted != null ? projectFor(creator, wanted) : null;
+      if (!project) return fail(res, 400, "bad_request", "Choose the project whose app to prototype");
+      if (!liveSettings(project)) return fail(res, 409, "live_unavailable", `${project.name} doesn't say how to run its app yet. A project owner adds a "live" block to it`);
+      if (!accessOf(project, creator, readState().users, projects().read().people).canWrite) return fail(res, 403, "forbidden", `Prototyping ${project.name}'s app needs write access to the project`);
+      livePlan = { project, plan: live(cfg).plan(chatId, project) };
+    }
     // People invited from the start see the whole chat. Unknown or removed people are refused before the agent is asked.
     const invitees = [...new Set(Array.isArray(body.memberIds) ? body.memberIds : [])].filter(v => v !== creator.id);
     if (invitees.some(v => typeof v !== "string")) return fail(res, 400, "bad_request", "memberIds must be people's ids");
@@ -2962,6 +3040,8 @@ async function handle(req, res, cfg) {
       ...(projectId ? { projectId } : {}),
       ...(invitees.length ? { members: invitees.map(userId => ({ userId, since: 0, invitedAt: now(), invitedBy: creator.id })) } : {}),
       ...(vibe ? { mode: "vibe", vibeFolder: newFolder(), hosted: "server" } : {}),
+      // Where its worktree and branch are, kept here so a restart finds them again.
+      ...(livePlan ? { mode: "live", live: { ...livePlan.plan, status: "open", createdAt: now() } } : {}),
       createdAt: now(),
       updatedAt: now(),
     };
@@ -2970,6 +3050,8 @@ async function handle(req, res, cfg) {
       if (state.chats[chatId]) throw requestError(409, "conflict", "That chat already exists");
       state.chats[chatId] = chat;
     });
+    // The worktree, the install and the development server start now; the app asks how far they are.
+    if (livePlan) live(cfg).open(chatId, livePlan.project);
     return send(res, 201, { chat: chatView(chat, creator, readState().users) });
   }
 
@@ -2977,6 +3059,8 @@ async function handle(req, res, cfg) {
   const visible = currentState.chats[parts[2]];
   const joining = !!visible && visible.userId !== user.id && mayTakePart(visible, viewer)
     && ((parts[3] === "messages" && parts.length === 4 && method === "POST") || (parts[3] === "messages" && parts[5] === "reactions" && parts.length === 6) || parts[3] === "uploads" || parts[3] === "turns");
+  // A live prototype's preview, for anyone who can read the chat and see its project (docs/live-prototyping.md).
+  if (visible && parts[3] === "live" && canReadChat(visible, viewer)) return handleLive(req, res, { chat: visible, viewer, device, parts, method, cfg, readAuthorizedBody });
   if (visible && visible.userId !== user.id && !joining && canReadChat(visible, viewer)) {
     // Someone else's shared chat (or any chat, for the owner): read only.
     // A shared chat's messages can be forwarded to a channel or DM for feedback.
@@ -3020,6 +3104,8 @@ async function handle(req, res, cfg) {
     if (typeof body.shared !== "boolean" && body.shared !== undefined) return fail(res, 400, "bad_request", "shared must be true or false");
     if (hasProjectShared && typeof nextShared !== "boolean") return fail(res, 400, "bad_request", "projectShared must be true or false");
     if (hasProject && nextProject !== null && !validProjectId(nextProject)) return fail(res, 400, "bad_request", "projectId must be a project or null");
+    // Its worktree is a copy of that project's repository.
+    if (hasProject && liveOpen(chat) && nextProject !== chat.projectId) return fail(res, 409, "live_open", "This chat is prototyping the project's app. Merge or discard it before moving the chat");
     if (body.shared && chat.privateForward) return fail(res, 409, "forward_private", "This chat includes a message from a private conversation, so it stays private");
     let updated;
     mutateAuthenticated(req, (state, current) => {
@@ -3175,6 +3261,9 @@ async function handle(req, res, cfg) {
     if (chat.hosted === "server") removePrototype(PROTOTYPES_DIR, chat.vibeFolder, { keep: recordsPreservationEnabled(cfg.recordsPreservation) });
     // Every review link for it stops working. The comments stay on record.
     if (chat.hosted === "server") prototypeReviews().endChat(chat.id, user.id);
+    // A live prototype's development server stops and its worktree goes. What was changed there is committed to its
+    // branch first and the branch is kept, so deleting a chat never throws work away; Discard is the way to do that.
+    if (liveOpen(chat)) void live(cfg).remove(chat.id, projects().byId(chat.projectId), { keepWork: true }).catch(error => console.error("[servant] a deleted chat's live prototype could not be removed:", error.message));
     try { mote(cfg).forget(chat.hermesSessionId); } catch (error) { console.error("[servant] the agent's copy of a deleted chat could not be removed:", error.message); }
     return send(res, 200, { ok: true });
   }
@@ -3372,6 +3461,18 @@ function streamPrivateTurn(req, res, turnId, authorize, after = 0) {
   });
 }
 
+/**
+ * The folder a live prototype's agent works in. A new chat's worktree takes a few seconds to make, so a first message
+ * waits for it. A reply never starts anywhere else: with no worktree, the turn fails and says so.
+ */
+async function liveWorkdir(chat, cfg, { waitMs = 180_000 } = {}) {
+  const until = Date.now() + waitMs;
+  while (!live(cfg).ready(chat.id)) {
+    if (Date.now() > until) throw requestError(409, "agent_error", "The app's copy isn't ready yet. Open the chat, wait for the preview to start, then send this again");
+    await new Promise(resolve => setTimeout(resolve, 500));
+  }
+  return chat.live.app ? path.join(chat.live.worktree, chat.live.app) : chat.live.worktree;
+}
 async function executePrivateTurn(turn, hooks, cfg) {
   const initial = readState();
   const user = initial.users[turn.user_id];
@@ -3397,6 +3498,8 @@ async function executePrivateTurn(turn, hooks, cfg) {
   const deltas = { push: piece => cleaned.push(logStream.push(piece)), flush: () => cleaned.push(logStream.flush()) + cleaned.flush() };
   // In their own chat a person changes the log by telling the agent. The entries themselves are listed once the
   // chat is about the log, and from then on.
+  // A live prototype's agent works in the chat's own worktree, never in the project's checkout or the agent's own folder.
+  const workdir = full && liveOpen(chat) ? await liveWorkdir(chat, cfg) : undefined;
   const logs = logChat(chat, turn.user_id);
   if (logs && !chat.logTalk && mentionsLog(turn.text)) mutateState(state => { if (state.chats[turn.chat_id]) state.chats[turn.chat_id].logTalk = true; });
   const logNotes = logs ? logAgent.notes({ id: turn.user_id, ...user }, { chatId: turn.chat_id, entries: !!chat.logTalk || mentionsLog(turn.text) }) : "";
@@ -3471,7 +3574,7 @@ async function executePrivateTurn(turn, hooks, cfg) {
       hooks.steered?.(steerId);
     };
     try {
-      result = await mote(cfg).run({ lane, session: turn.session_id, text: input.text, images: input.images, notes: instructions, 
+      result = await mote(cfg).run({ lane, session: turn.session_id, text: input.text, images: input.images, notes: instructions, cwd: workdir,
         earlier: mote(cfg).has(turn.session_id, lane) ? "" : earlierTalk(turn.chat_id, user.name, cfg),
         env: full ? turnEnv(cfg, turn.user_id, turn.chat_id) : {}, tools: full ? checkedTools(cfg, user) : undefined, onAccepted, onEvent, checkpoint: hooks.checkpoint, controls: hooks.controls, steered });
     } catch (error) {
@@ -3868,6 +3971,17 @@ export function startServer(fixedCfg) {
     const settled = () => requests.delete(task);
     task.then(settled, settled);
   });
+  // A live prototype's hot reload sockets (live-proxy.mjs). Nothing else on this server is a WebSocket.
+  server.on("upgrade", (req, socket, head) => {
+    socket.on("error", () => {});
+    const liveAt = draining ? null : liveTarget(req.url);
+    const at = liveAt && live(fixedCfg || loadConfig()).resolve(liveAt.token, liveStillAllowed);
+    if (!at) return socket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
+    let forget = () => {};
+    const close = proxyLiveUpgrade(req, socket, head, { port: at.port, path: liveAt.path, onClose: () => forget() });
+    if (close) forget = at.track(close);
+    return undefined;
+  });
   let cleanupPromise;
   const cleanup = () => cleanupPromise ??= (async () => {
     while (requests.size) await Promise.allSettled([...requests]);
@@ -3897,6 +4011,7 @@ export function startServer(fixedCfg) {
     tokenDb?.close(); tokenDb = null;
     entitlementDb?.close(); entitlementDb = null; egressDb?.close(); egressDb = null; reviewDb?.close(); reviewDb = null;
     moteAgent?.close(); moteAgent = null;
+    await livePrototypes?.close(); livePrototypes = null;
     connectionDb?.close(); connectionDb = null; toolsCache = null;
     secureTransport?.close(); secureTransport = null;
     stateStore?.close(); stateStore = null;

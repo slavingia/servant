@@ -98,14 +98,22 @@ export function createMote({ command = 'mote', home, dataDir, cwd = os.homedir()
     ...extraEnv, ...(lane === 'owner' ? extra : {}), MOTE_HOME: prepare(lane),
   });
 
+  // Where a reply's commands start: the folder this one reply was given (a live prototype's worktree,
+  // docs/live-prototyping.md), else the agent's own. Only the full agent is ever given one.
+  const startIn = (lane, workdir) => {
+    const dir = lane === 'owner' && workdir ? workdir : cwd;
+    return fs.existsSync(dir) ? dir : os.homedir();
+  };
+
   /**
    * One reply. `session` is Servant's own name for the conversation; the mote session behind it is kept here.
    * `notes` is what Servant tells the agent beside the person's words (whose chat this is, what they have connected):
    * said with the first prompt and again only when it changes. `earlier` is said once, when a conversation that
    * began before mote kept it gets its first reply here.
    * `tools` gives this reply fewer of the home's tools ("bash,mcp"): mote takes tools away for it and never adds one.
+   * `cwd` starts this one reply in another folder.
    */
-  async function run({ lane = 'owner', session, text = '', images = [], notes = '', earlier = '', env = {}, tools,
+  async function run({ lane = 'owner', session, text = '', images = [], notes = '', earlier = '', env = {}, tools, cwd: workdir,
     onEvent = () => {}, onAccepted = () => {}, checkpoint = () => {}, controls = () => ({}), steered = () => {}, pollMs = 200, stopGraceMs = 10000 }) {
     const known = session ? found(session, lane) : null;
     let prompt = text;
@@ -115,7 +123,7 @@ export function createMote({ command = 'mote', home, dataDir, cwd = os.homedir()
     if (!known && earlier) prompt = `(This conversation began before you kept it. What was said so far:\n${earlier})\n\n${prompt}`;
     let child;
     try {
-      child = spawn(command, ['--json', ...(known ? ['--session', known.mote] : []), ...(tools === undefined ? [] : ['--tools', tools])], { cwd: fs.existsSync(cwd) ? cwd : os.homedir(), env: childEnv(lane, env), stdio: ['pipe', 'pipe', 'pipe'], detached: true });
+      child = spawn(command, ['--json', ...(known ? ['--session', known.mote] : []), ...(tools === undefined ? [] : ['--tools', tools])], { cwd: startIn(lane, workdir), env: childEnv(lane, env), stdio: ['pipe', 'pipe', 'pipe'], detached: true });
     } catch (error) { throw agentError(`The agent could not start: ${error.message}`); }
     children.add(child);
     const exited = new Promise(resolve => { child.once('exit', code => resolve(code)); child.once('error', error => resolve(error)); });

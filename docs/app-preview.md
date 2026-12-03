@@ -17,6 +17,8 @@ The agent is asked to find the screen in the code, make the change (words in the
 
 **Go to** opens any page of the app by its path, such as `/refund-status` or a sample-account link like `/notices?persona=sample`.
 
+An app preview is an export: it shows what was on main when it was built. To change the app and watch it change, start a **Prototype the app** chat instead ([live-prototyping.md](live-prototyping.md)): the same frame, running the app's development server from a checkout of the chat's own.
+
 ## Sharing it with someone outside the server
 
 **Share with a reviewer**, above the preview, sends the app to a business owner or subject matter expert who has no account, the same way a prototype is shared ([prototype-reviews.md](prototype-reviews.md)): they get a link by email, confirm a code sent to that address, and use the app in their browser with its sample data. Right-clicking anything (press and hold on a phone) leaves a comment there.

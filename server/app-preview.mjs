@@ -46,7 +46,7 @@ export function previewInfo(dir, projectId) {
 }
 
 // Runs before anything else on the page: storage a sandboxed page is otherwise refused.
-const SHIM = `<script data-servant-shim>(function(){function S(){var m=new Map();return{get length(){return m.size},key:function(i){return Array.from(m.keys())[i]||null},getItem:function(k){k=String(k);return m.has(k)?m.get(k):null},setItem:function(k,v){m.set(String(k),String(v))},removeItem:function(k){m.delete(String(k))},clear:function(){m.clear()}}}
+export const SHIM = `<script data-servant-shim>(function(){function S(){var m=new Map();return{get length(){return m.size},key:function(i){return Array.from(m.keys())[i]||null},getItem:function(k){k=String(k);return m.has(k)?m.get(k):null},setItem:function(k,v){m.set(String(k),String(v))},removeItem:function(k){m.delete(String(k))},clear:function(){m.clear()}}}
 ["localStorage","sessionStorage"].forEach(function(n){try{window[n].length}catch(e){try{Object.defineProperty(window,n,{value:S(),configurable:true})}catch(x){}}});
 try{document.cookie}catch(e){var jar={};try{Object.defineProperty(document,"cookie",{configurable:true,get:function(){return Object.keys(jar).map(function(k){return k+"="+jar[k]}).join("; ")},set:function(v){var p=String(v).split(";")[0],i=p.indexOf("=");if(i>0)jar[p.slice(0,i).trim()]=p.slice(i+1).trim()}})}catch(x){}}})()</script>`;
 
@@ -54,11 +54,12 @@ try{document.cookie}catch(e){var jar={};try{Object.defineProperty(document,"cook
 //   use      the app as normal; right-click (or press and hold) still opens a comment there
 //   comment  any click opens a comment where it landed
 //   edit     click words to change them; a small bar makes them bigger, smaller, spaced or recolored
-// It reports where a comment goes ("at"), every change made in edit mode ("edits"), and the page it is on ("page").
+// It reports where a comment goes ("at"), every change made in edit mode ("edits"), and the page it is on ("page"):
+// the path and query, without the token a live preview keeps in its query (live-proxy.mjs).
 export const BRIDGE = `<script data-servant-bridge>(function(){if(window.__servantBridge)return;window.__servantBridge=1;
 var BASE=document.currentScript&&document.currentScript.getAttribute("data-base")||"";
 var mode="use",sel=null,orig=new Map(),styled=new Map(),hold=null,start=null;
-function page(){var p=location.pathname;if(BASE&&p.indexOf(BASE)===0)p=p.slice(BASE.length)||"/";return p+location.search}
+function page(){var p=location.pathname;if(BASE&&p.indexOf(BASE)===0)p=p.slice(BASE.length)||"/";return p+location.search.replace(/([?&])__l=[^&]*(&|$)/,"$1").replace(/[?&]$/,"")}
 function post(m){m.servant="app-preview";m.page=page();var s=JSON.stringify(m);try{if(window.ReactNativeWebView)window.ReactNativeWebView.postMessage(s);else if(parent!==window)parent.postMessage(s,"*")}catch(x){}}
 function clean(t){return String(t||"").replace(/\\s+/g," ").trim()}
 function words(n){while(n&&n.nodeType===1&&n!==document.documentElement){var t=clean(n.getAttribute("aria-label")||n.getAttribute("alt")||n.textContent);if(t)return t.slice(0,160);n=n.parentElement}return ""}
