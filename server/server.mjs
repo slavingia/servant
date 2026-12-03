@@ -68,6 +68,7 @@ import { tierCosts } from "./usage-cost.mjs";
 import { jobRoleOf, validJobRole } from "./job-roles.mjs";
 import { tourFacts } from "./tour.mjs";
 import { createAgentTurns, terminalTurn } from "./agent-turns.mjs";
+import { apiSchema } from "./access-token-openapi.mjs";
 import { readTurnResult, RESULT_INSTRUCTION } from "./turn-result.mjs";
 import { createEgressProxy, createEgressStore, egressSettings } from "./egress.mjs";
 import { capabilitySettings, createEntitlements, grantDaysSetting, NATIVE, SOCIAL_ENTITLEMENT } from "./entitlements.mjs";
@@ -1225,9 +1226,11 @@ async function handleTokenApi(req, res, url, parts, cfg) {
   if (!settings.enabled) return fail(res, 404, "not_found", `This server has no ${method} ${url.pathname}`);
   // How to use it, for a person or a coding agent to read. No token needed, and nothing about this server's people in it.
   if (method === "GET" && parts.length === 2) {
-    res.writeHead(200, { "Content-Type": "text/markdown; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow" });
+    res.writeHead(200, { "Content-Type": "text/markdown; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow", Link: '</api/v1/openapi.json>; rel="service-desc"' });
     return res.end(apiGuide({ origin: publicOrigin(cfg) || `http://${req.headers.host || "127.0.0.1"}`, name: cfg.name })), undefined;
   }
+  // The same, as an OpenAPI document for a program (issue #102). No token needed either.
+  if (method === "GET" && parts.length === 3 && parts[2] === "openapi.json") return send(res, 200, apiSchema({ origin: publicOrigin(cfg) || `http://${req.headers.host || "127.0.0.1"}`, name: cfg.name }));
   const presented = /^Bearer (\S+)$/.exec(String(req.headers.authorization || ""))?.[1] || "";
   const held = accessTokens().check(presented);
   const state = readState();

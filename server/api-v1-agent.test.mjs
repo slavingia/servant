@@ -175,3 +175,25 @@ test("a finished structured turn gives the typed result beside the reply (#99)",
   const unasked = await settle((await shell(people.pat.token, "POST", "/agent", { text: "RESULT" })).json.chatId);
   assert.equal("result" in unasked.turns[0], false);
 });
+
+test("GET /api/v1/openapi.json describes every route, with no token and naming nobody (#102)", async () => {
+  const got = await shell(null, "GET", "/openapi.json");
+  assert.equal(got.status, 200);
+  const doc = got.json;
+  assert.equal(doc.openapi, "3.1.0");
+  assert.equal(doc.servers[0].url, "https://team.example.gov/api/v1");
+  assert.doesNotMatch(got.text, /Pat Tester|Sam Lee|usr_|svt_[A-Za-z0-9_-]{20}/);
+  assert.equal((await shell(null, "GET", "")).headers.get("link"), '</api/v1/openapi.json>; rel="service-desc"');
+  // Every row of the guide's table is in the document, and every operation in it is a route the server answers.
+  const guide = (await shell(null, "GET", "")).text;
+  const rows = [...guide.matchAll(/^\| `(GET|POST) ([^`?\s]+)/gm)].map(([, m, p]) => `${m} ${p.replace(/<([^>]+)>/g, "{$1}")}`);
+  const ops = Object.entries(doc.paths).flatMap(([p, item]) => Object.keys(item).map(m => `${m.toUpperCase()} ${p}`));
+  const shape = op => op.replace(/\{[^}]+\}/g, "{}");
+  assert.ok(rows.length >= 10);
+  for (const row of rows) assert.ok(ops.map(shape).includes(shape(row)), `${row} is in the schema`);
+  for (const op of ops) {
+    const [method, route] = op.split(" ");
+    const answer = await shell(people.pat.token, method, route.replace(/\{[^}]+\}/g, "none"), method === "POST" ? {} : undefined);
+    assert.doesNotMatch(answer.json?.error?.message || "", /This server has no/, `${op} is a route`);
+  }
+});

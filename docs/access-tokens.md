@@ -52,6 +52,7 @@ Invoke-RestMethod "$Servant/me" -Headers $Headers
 | --- | --- |
 | `GET /api/v1` | The guide. No token needed; it names nobody on the server. |
 | `GET /api/v1/me` | Who the token acts as. |
+| `GET /api/v1/openapi.json` | This API as an OpenAPI 3.1 document, to generate a client or check requests. No token needed; it names nobody. The guide's answer links to it with `Link: </api/v1/openapi.json>; rel="service-desc"`. |
 | `GET /api/v1/prototypes?q=words` | Prototypes you can see: yours, ones shared with everyone, and all of them if you own the server. |
 | `POST /api/v1/prototypes/<id>/shares` | `{ "emails": [...] }` or `{ "people": [{ "name", "email" }] }`, one to ten: sends each the review link ([prototype-reviews.md](prototype-reviews.md)) and returns, for each, the `link` and a `message` to paste. With `"invite": true` (owners), the person can also join the team from the review page. |
 | `GET /api/v1/work?q=words` | Everything you are working on with the agent: prototypes, the app previews of your projects, and your own agent chats. Each has a `kind` (`prototype`, `app` or `chat`), and `canShare`. |

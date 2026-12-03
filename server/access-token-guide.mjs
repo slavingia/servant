@@ -25,6 +25,7 @@ Every answer is JSON. An error has \`error.code\` and \`error.message\`; the mes
 | Request | What it does |
 | --- | --- |
 | \`GET /me\` | Who the token acts as. |
+| \`GET /openapi.json\` | This API as an OpenAPI 3.1 document, to generate a client or check requests. No token needed. |
 | \`GET /prototypes?q=words\` | Prototypes you can see: yours, ones shared with everyone, and all of them if you own the server. Each has \`id\`, \`title\`, \`by\`, \`url\`, \`canShare\` and, when you can share it, who it is shared with. |
 | \`POST /prototypes/<id>/shares\` | Body \`{ "emails": ["name@example.gov"] }\` or \`{ "people": [{ "name": "Jo Park", "email": "jo.park@example.gov" }] }\` (one to ten). Sends each person a link to review the prototype; they need no account. Each result has \`sent\`, the \`link\`, and a \`message\` ready to paste into a chat or an email of your own. Add \`"invite": true\` (server owners only, names required) to also invite each person onto the server: it is still one link, which opens on the prototype straight away; once they type the code emailed to them on that page, it offers to join the team (once, for a week). Their comments arrive in the chat of the person who made the prototype. |
 | \`GET /work?q=words\` | Everything you are working on with the agent, in one list. Each has a \`kind\`: \`prototype\`, \`app\` (a project's app preview on the server) or \`chat\` (a chat of yours whose work is in a project's folder or repository). \`canShare\` says whether it can go to a reviewer; when it can't, \`why\` says what to do. |
