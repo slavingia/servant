@@ -52,6 +52,8 @@ export function IssueBoard({ account, project }: { account: Account; project: Pr
   const shown = useMemo(() => filterBoard(split.columns, filters), [split.columns, filters]);
   // Past releases begin right after "No release" (releases run soonest first), so that's where their column sits.
   const pastAt = shown[0]?.key === "none" ? 1 : 0;
+  // Picking releases in the Release pill shows just those: no "N past releases" column beside them.
+  const pastCount = filters.some(f => f.property === "release" && f.values.length) ? 0 : split.past.length;
   const pastIssues = split.past.reduce((n, c) => n + filterBoard([c], filters).reduce((m, x) => m + x.issues.length, 0), 0);
 
   const load = useCallback(async () => {
@@ -233,12 +235,12 @@ export function IssueBoard({ account, project }: { account: Account; project: Pr
         onScroll={e => { scrollX.current = e.nativeEvent.contentOffset.x; }} scrollEventThrottle={16}
         onContentSizeChange={w => { contentWidth.current = w; }}>
         {shown.map((col, index) => <Fragment key={col.key}>
-          {index === pastAt && split.past.length ? <PastReleases count={split.past.length} issues={pastIssues} shown={showPast} onToggle={togglePast} /> : null}
+          {index === pastAt && pastCount ? <PastReleases count={pastCount} issues={pastIssues} shown={showPast} onToggle={togglePast} /> : null}
           <Column column={col} bare={noReleases} moveTo={columns.filter(c => c.key !== col.key)} over={drag?.over === index && drag.from !== index}
           dragging={drag?.issue.number ?? null} saving={saving} canMove={project.canWrite} canDrag={project.canWrite && shown.length > 1}
           onLayout={e => { columnRects.current[index] = { x: e.nativeEvent.layout.x, width: e.nativeEvent.layout.width }; }}
           onLift={(issue, e) => lift(issue, index, e)} onLetGo={letGo} onMove={move} /></Fragment>)}
-        {pastAt >= shown.length && split.past.length ? <PastReleases count={split.past.length} issues={pastIssues} shown={showPast} onToggle={togglePast} /> : null}
+        {pastAt >= shown.length && pastCount ? <PastReleases count={pastCount} issues={pastIssues} shown={showPast} onToggle={togglePast} /> : null}
       </ScrollView>
       {drag ? <Animated.View pointerEvents="none" style={[styles.floating, { width: drag.w, transform: pos.getTranslateTransform() }]}>
         <Card issue={drag.issue} lifted />

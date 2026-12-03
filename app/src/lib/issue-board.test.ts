@@ -14,6 +14,13 @@ test("columns: No release, unshipped releases soonest first, then milestones no 
   assert.equal(boardColumns([issue(6, { milestone: "6.1" })], [{ name: "6.1 ", date: "" }])[1]!.issues.length, 1, "names match in any case and spacing");
 });
 
+test("columns: a milestone names its release loosely (case, a bracketed note, the word release)", () => {
+  const cols = boardColumns([issue(1, { milestone: "December 10 release" }), issue(2, { milestone: "December 1" }), issue(3)],
+    [{ name: "December 10", date: "2026-12-10" }, { name: "December 1 (shipped as 2026.12.2)", date: "2026-12-01" }, { name: "Release", date: "2026-12-20" }]);
+  assert.deepEqual(cols.map(c => [c.title, c.issues.map(i => i.number)]),
+    [["No release", [3]], ["December 1 (shipped as 2026.12.2)", [2]], ["December 10", [1]], ["Release", []]]);
+});
+
 test("order: blocked first, then by number", () => {
   assert.deepEqual(orderIssues([issue(3), issue(1), issue(2, { blocker: "Waiting on design" })]).map(i => i.number), [2, 1, 3]);
 });

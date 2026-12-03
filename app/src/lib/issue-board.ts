@@ -10,7 +10,10 @@ export type BoardColumn = { key: string; milestone: string; title: string; due: 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 /** "2026-12-10" → "Dec 10". */
 export const shortDue = (due: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(due); return m ? `${MONTHS[Number(m[2]) - 1]} ${Number(m[3])}` : ""; };
-const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+// A milestone names its release loosely: "December 10 release" or "december 10" is the release "December 10", and
+// "December 1" is "December 1 (shipped as 2026.12.2)". Case, a note in brackets and the word "release" don't count.
+const releaseKey = (s: string) => s.toLowerCase().replace(/\([^)]*\)/g, " ").replace(/\brelease\b/g, " ").replace(/\s+/g, " ").trim();
+const same = (a: string, b: string) => { const k = releaseKey(a); return (k || a.trim().toLowerCase()) === (releaseKey(b) || b.trim().toLowerCase()); };
 
 /** Blocked issues first (they need someone), then by number. */
 export function orderIssues(issues: readonly BoardIssue[]): BoardIssue[] {
@@ -27,7 +30,7 @@ export function boardColumns(issues: readonly BoardIssue[], releases: readonly B
   const shown = issues.filter(hit);
   const open = releases.filter(r => !r.shipped).sort((a, b) => a.date.localeCompare(b.date));
   const named = new Map<string, string>();
-  for (const i of issues) if (i.milestone && !open.some(r => same(r.name, i.milestone)) && !named.has(i.milestone.toLowerCase())) named.set(i.milestone.toLowerCase(), i.milestone);
+  for (const i of issues) if (i.milestone && !open.some(r => same(r.name, i.milestone)) && !named.has(releaseKey(i.milestone))) named.set(releaseKey(i.milestone), i.milestone);
   const columns: BoardColumn[] = [
     { key: "none", milestone: "", title: "No release", due: "", issues: [] },
     ...open.map(r => ({ key: `r:${r.name.toLowerCase()}`, milestone: r.name, title: r.name, due: r.date, issues: [] })),
