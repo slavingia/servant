@@ -91,8 +91,18 @@ export async function startWorker({ directory, createServices, intervalMs = 250,
   const privateTimer = intervalMs > 0 ? setInterval(tickPrivate, intervalMs) : null;
   const pushTimer = intervalMs > 0 ? setInterval(tickNotifications, Math.max(intervalMs, 1000)) : null;
   if (intervalMs > 0) { void tickAgent(); void tickPrivate(); void tickNotifications(); }
-  const shutdown = () => shutdownPromise ??= (async () => {
+  // Stop taking work, finish what runs, close. Resolves true when it closed. With `patienceMs`, a worker whose work
+  // is not done by then takes new work again and this resolves false: nothing can say whether a reply will ever end
+  // (one waited 1.5 hours for a server it had started), so a drain that never finishes must not hold every chat.
+  const shutdown = ({ patienceMs } = {}) => shutdownPromise ??= (async () => {
     stopping = true;
+    if (patienceMs != null) {
+      let timer;
+      const idle = (async () => { await Promise.all([agentTask, notificationTask, ...privateTasks]); await agentTurns?.whenIdle(); await messaging.whenIdle(); return true; })();
+      const done = await Promise.race([idle, new Promise(resolve => { timer = setTimeout(resolve, patienceMs, false); })]);
+      clearTimeout(timer);
+      if (!done) { idle.catch(() => {}); stopping = false; shutdownPromise = undefined; return false; }
+    }
     clearInterval(agentTimer);
     clearInterval(privateTimer);
     clearInterval(pushTimer);
@@ -103,6 +113,7 @@ export async function startWorker({ directory, createServices, intervalMs = 250,
       messaging.drainOutbox(event => push.enqueue(event));
       agentTurns?.drainOutbox(event => push.enqueue(event));
       await push.shutdown();
+      return true;
     } finally {
       try { push.close?.(); }
       finally {
@@ -121,12 +132,18 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const { createWorkerServices } = await import('./server.mjs');
     const worker = await startWorker({ directory, createServices: createWorkerServices });
     console.log('[servant] durable worker ready');
+    // Shorter than the wait of `deploy.mjs worker` (320 s), so the move has given up or is about to when work resumes.
+    const patienceMs = Number(process.env.SERVANT_WORKER_DRAIN_MS) || 300000;
     let stopping = false;
     for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => {
       if (stopping) return;
       stopping = true;
       console.log('[servant] worker finishing current work');
-      worker.shutdown().then(() => process.exit(0), error => {
+      worker.shutdown({ patienceMs }).then(closed => {
+        if (closed) process.exit(0);
+        stopping = false;
+        console.log(`[servant] worker still has a reply running after ${Math.round(patienceMs / 1000)} seconds; not stopping, taking new work again`);
+      }, error => {
         console.error('[servant] worker shutdown failed:', error.message);
         process.exit(1);
       });

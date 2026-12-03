@@ -6,7 +6,9 @@
 //
 // The worker is asked to stop, which lets it finish the replies it is running; messages sent meanwhile wait in the
 // queue. Then it is started on the new release. If it is not running on it a moment later, the release it had is
-// put back. Nothing is killed: a worker still busy after `waitMs` stays as it is and this fails.
+// put back. Nothing is killed: a worker still busy after `waitMs` stays as it is and this fails. The worker itself
+// gives up a little sooner (SERVANT_WORKER_DRAIN_MS, 300 s) and takes new work again, so one reply that never ends
+// holds the others for five minutes and not for good.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -41,7 +43,7 @@ export async function moveWorker({ runtimeDir, release, plist, waitMs = 320000, 
     log(`asking the worker (on ${was}) to finish its work and stop`);
     run('launchctl', ['kill', 'SIGTERM', service]);
     for (let waited = 0; alive(running) && waited < waitMs; waited += stepMs) await sleep(stepMs);
-    if (alive(running)) throw new Error(`The worker is still finishing work after ${Math.round(waitMs / 1000)} seconds. It was left running on ${was}; try again later`);
+    if (alive(running)) throw new Error(`The worker is still finishing work after ${Math.round(waitMs / 1000)} seconds. It was left running on ${was} and takes new replies again; try again later`);
   }
   // true when the worker is running that release a moment after it is started.
   const start = async id => {

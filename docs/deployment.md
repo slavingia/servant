@@ -193,7 +193,10 @@ node server/deploy.mjs worker --runtime "$SERVANT_RUNTIME_DIR" --release <id> \
 
 Run it after `deploy.mjs deploy` in whatever ships your releases. It never kills
 the worker: one that is still finishing replies after about five minutes is left
-as it is, and the command fails so you can try again.
+as it is, and the command fails so you can try again. The worker does not stay
+stopped for new work either: after `SERVANT_WORKER_DRAIN_MS` (300 seconds) with a
+reply still running it logs that it is not stopping and takes new replies again,
+so one reply that never ends cannot hold every other chat in the queue.
 
 By hand, the same upgrade: stage a compatible release, then signal the running
 worker without unloading its launch agent:
