@@ -118,9 +118,10 @@ test("the line under Continue my last chat says what each position of the switch
 test("the project a share starts in: the one the Agent tab remembers, when it's still offered", () => {
   const projects = { list: [{ id: "prj_1", name: "Refunds" }], vibeCoder: false, vibe: true } as unknown as Parameters<typeof defaultShareProject>[0];
   assert.equal(defaultShareProject(projects, "prj_1"), "prj_1");
-  assert.equal(defaultShareProject(projects, "prj_gone"), null);
-  assert.equal(defaultShareProject(projects, "vibe"), null, "prototyping isn't a place to send files");
-  assert.equal(defaultShareProject(projects, null), null);
+  assert.equal(defaultShareProject(projects, "prj_gone"), "prj_1", "a project you left falls back to the first one");
+  assert.equal(defaultShareProject(projects, "vibe"), "prj_1", "prototyping isn't a place to send files");
+  assert.equal(defaultShareProject(projects, null), "prj_1", "there is no 'just the agent': the first project");
+  assert.equal(defaultShareProject({ ...projects!, list: [] }, null), null, "someone in no project sends to the agent alone");
   assert.equal(defaultShareProject(null, "prj_1"), null);
   assert.equal(defaultShareProject({ ...projects!, vibeCoder: true }, "prj_1"), null);
 });

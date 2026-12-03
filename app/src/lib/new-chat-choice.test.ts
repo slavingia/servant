@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { VIBE_CHOICE, canonical, choiceName, liveChoice, liveProject, liveProjects, needsNewChat, newChatOptions, offered, pickable, remembered } from "./new-chat-choice.ts";
+import { VIBE_CHOICE, canonical, choiceName, defaultChoice, resolveChoice, liveChoice, liveProject, liveProjects, needsNewChat, newChatOptions, offered, pickable, remembered } from "./new-chat-choice.ts";
 import type { Projects } from "./projects-store.ts";
 
 const projects = { list: [{ id: "expo", name: "Expo app" }], vibeCoder: false, vibe: true } as unknown as Projects;
@@ -14,11 +14,24 @@ test("choices the server offers", () => {
   assert.equal(offered(projects, null), false);
 });
 
-test("names fall back to just the agent", () => {
+test("a chat with no project (older chats) is named that", () => {
   assert.equal(choiceName(projects, "expo"), "Expo app");
   assert.equal(choiceName(projects, VIBE_CHOICE), "Prototyping");
-  assert.equal(choiceName(projects, "gone"), "Agent");
-  assert.equal(choiceName(null, "expo"), "Agent");
+  assert.equal(choiceName(projects, "gone"), "No project");
+  assert.equal(choiceName(null, "expo"), "No project");
+});
+
+test("there is no 'just the agent' choice: with nothing usable remembered, a new chat is about the first project", () => {
+  const p = (id: string, name: string) => ({ id, name }) as unknown as Projects["list"][number];
+  const list: Projects = { list: [p("prototypes", "Prototypes"), p("servant", "Servant"), p("expo", "Expo app")], vibeCoder: false, vibe: true, vibeProject: "prototypes" };
+  assert.equal(defaultChoice(list), "servant", "the prototypes project is Prototyping, not a project row");
+  assert.equal(resolveChoice(list, null), "servant");
+  assert.equal(resolveChoice(list, "gone"), "servant");
+  assert.equal(resolveChoice(list, "expo"), "expo");
+  assert.equal(resolveChoice(list, "prototypes"), VIBE_CHOICE);
+  assert.equal(defaultChoice({ ...list, list: [p("prototypes", "Prototypes")] }), VIBE_CHOICE, "no project but prototyping");
+  assert.equal(defaultChoice({ list: [], vibeCoder: false, vibe: false } as unknown as Projects), null, "in no project: the agent alone");
+  assert.equal(defaultChoice(null), null);
 });
 
 test("request body per choice", () => {
@@ -60,7 +73,7 @@ test("prototyping an app is offered only where it is set up and the person can w
   assert.equal(offered(projects, liveChoice("servant")), false, "read access only");
   assert.equal(offered(projects, liveChoice("docs")), false, "the project does not say how to run its app");
   assert.equal(choiceName(projects, liveChoice("example-app")), "Prototype Example app");
-  assert.equal(choiceName(projects, liveChoice("docs")), "Agent");
+  assert.equal(choiceName(projects, liveChoice("docs")), "No project");
   assert.deepEqual(newChatOptions(liveChoice("example-app")), { projectId: "example-app", mode: "live" });
 });
 

@@ -1183,7 +1183,7 @@ function ChatConversation({ account }: { account: Account }) {
         </View> : null}
         {showAbout ? <View style={styles.aboutRow}>
           <View style={styles.pills}>
-          <Pressable testID="chat-about" accessibilityRole="button" accessibilityLabel={`About: ${aboutName}`} accessibilityHint="Change what this chat is about: a project, prototyping or just the agent"
+          <Pressable testID="chat-about" accessibilityRole="button" accessibilityLabel={`About: ${aboutName}`} accessibilityHint="Change what this chat is about: a project or prototyping"
             accessibilityState={{ busy: switching, expanded: choosing }} aria-expanded={choosing} disabled={switching} onPress={() => setChoosing(true)}
             style={({ pressed }) => [styles.aboutTarget, pressed && { opacity: 0.7 }]}>
             <View style={styles.about}>

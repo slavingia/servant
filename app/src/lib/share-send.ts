@@ -3,6 +3,7 @@
 // everything attached. Platform-free: the screen injects the API calls, so the path is tested.
 import type { StreamEvent } from "./agent-events.ts";
 import type { Projects } from "./projects-store";
+import { pickable } from "./new-chat-choice.ts";
 import type { Upload } from "./server";
 
 export type ShareTarget = { kind: "new"; projectId: string | null } | { kind: "chat"; id: string; title: string };
@@ -42,10 +43,11 @@ export function shareTitle(text: string, uploads: readonly Upload[]): string {
   return (text.trim() || uploads[0]?.name || "New chat").replace(/\s+/g, " ").slice(0, 60);
 }
 
-/** The project the Agent tab would start a chat in (new-chat-choice.ts), when it's still one of the person's projects. */
+/** The project the Agent tab would start a chat in (new-chat-choice.ts): the remembered one while it's still one of the
+ * person's projects, else the first on the list. */
 export function defaultShareProject(projects: Projects | null, remembered: string | null | undefined): string | null {
-  if (!projects || projects.vibeCoder || !remembered) return null;
-  return projects.list.some(project => project.id === remembered) ? remembered : null;
+  if (!projects || projects.vibeCoder) return null;
+  return remembered && projects.list.some(project => project.id === remembered) ? remembered : pickable(projects)[0]?.id ?? null;
 }
 
 /** The line under "Continue my last chat": what each position of the switch does, so off is never a mystery. */
