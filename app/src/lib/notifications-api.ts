@@ -11,5 +11,8 @@ export const notificationApi = {
   /** A browser: its push subscription, so the server can alert it while Servant is closed. */
   registerBrowser: (a: Account, registration: WebPushRegistration) => request(a, '/v1/notifications', { signal: AbortSignal.timeout(15000), method: 'PUT', body: JSON.stringify(registration) }).then(r => r.json() as Promise<NotificationSettings>),
   update: (a: Account, prefs: Partial<NotificationPreferences>) => request(a, '/v1/notifications', { signal: AbortSignal.timeout(15000), method: 'PATCH', body: JSON.stringify(prefs) }).then(r => r.json() as Promise<NotificationSettings>),
+  /** A Live Activity following an agent reply on this iPhone: its push token, so the server can update it while the phone is locked.
+   * `title` is what the Lock Screen shows (already "Agent" when previews are off). A null token stops the updates. */
+  liveActivity: (a: Account, chatId: string, token: string | null, details: { title?: string; accent?: string; app?: string | null } = {}) => request(a, '/v1/notifications/live-activities', { signal: AbortSignal.timeout(15000), method: 'PUT', body: JSON.stringify({ chatId, token, environment: 'production', ...details }) }),
   presence: (a: Account, conversation: string | null, active: boolean) => request(a, '/v1/notifications/presence', { signal: AbortSignal.timeout(15000), method: 'POST', body: JSON.stringify({ conversation, active }) }),
 };

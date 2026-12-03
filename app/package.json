@@ -6,6 +6,7 @@
   "dependencies": {
     "@bsky.app/react-native-uitextview": "^2.7.2",
     "@expo/metro-runtime": "~58.0.15",
+    "@expo/ui": "~58.1.0",
     "@noble/ciphers": "^2.4.0",
     "@noble/curves": "^2.4.0",
     "@noble/hashes": "^2.4.0",
@@ -39,6 +40,7 @@
     "expo-updates": "~58.0.20",
     "expo-video": "~58.0.13",
     "expo-web-browser": "~58.0.7",
+    "expo-widgets": "~58.0.31",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.1",

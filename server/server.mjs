@@ -55,6 +55,7 @@ import { createBusinessReports, reportFalseAlarm, reportingEnabled } from "./bus
 import { businessVerdict } from "./business-gate.mjs";
 import { createPushService, preferences, previewText, updatePushRegistration, updatePreferences } from "./push.mjs";
 import { createPushTransport } from "./push-transport.mjs";
+import { createLiveActivities, validToken as validLiveActivityToken } from "./live-activities.mjs";
 import { vapidSubject, webPushIdentity } from "./web-push.mjs";
 import { createLinkPreviews } from "./link-preview.mjs";
 import { createSecureTransport, serverIdentity } from "./secure-transport.mjs";
@@ -728,6 +729,7 @@ let messaging = null;
 let secureTransport = null;
 let chatMedia;
 let agentTurns;
+let liveActivities;
 let privateTimer;
 const privateStreams = new Set();
 const CHAT_REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏", "🎉", "✅", "👀", "🔥", "👏", "💯"];
@@ -2130,6 +2132,17 @@ async function handle(req, res, cfg) {
 
   // Device tokens are registered only through the authenticated device session.
   if (parts[1] === "notifications") {
+    // A Live Activity following one of your own agent chats on this iPhone (live-activities.mjs). A null token stops it.
+    if (method === "PUT" && parts[2] === "live-activities" && parts.length === 3) {
+      const body = await readBody(req);
+      const chat = typeof body.chatId === "string" ? state.chats[body.chatId] : null;
+      if (!chat || chat.deletedAt || chat.userId !== user.id) return fail(res, 404, "not_found", "Chat not found");
+      if (!liveActivities) return fail(res, 503, "unavailable", "Live Activities aren't available on this server");
+      if (body.token === null) { liveActivities.remove({ chatId: chat.id, userId: user.id }); return send(res, 200, { ok: true }); }
+      if (!validLiveActivityToken(body.token)) return fail(res, 400, "invalid_token", "That isn't a Live Activity token");
+      liveActivities.register({ token: body.token, chatId: chat.id, userId: user.id, deviceId: device.id, title: body.title, accent: body.accent, app: body.app, environment: body.environment });
+      return send(res, 200, { ok: true });
+    }
     if (method === "GET" && parts.length === 2) return send(res, 200, { preferences: preferences(user), registered: !!device.push, deviceId: device.id, webPushKey: webPush().publicKey });
     if (["PUT", "PATCH", "POST"].includes(method)) {
       const body = await readBody(req);
@@ -3854,7 +3867,10 @@ function createServices(fixedCfg, { externalWorker = false, autoDrain = true } =
     },
     send: (target, notification) => (globalThis.__servantPushSend || pushTransport)(target, notification),
   });
-  return { messaging: serviceMessaging, push: servicePush, agentTurns: serviceTurns,
+  // Agent replies followed on an iPhone's Lock Screen: kept current from the same turns, pushed straight to APNs.
+  const serviceLiveActivities = createLiveActivities({ file: path.join(DATA_DIR, "live-activities.db"),
+    latest: chatId => serviceTurns.latest(chatId)[0] || null, send: pushTransport.liveActivity });
+  return { messaging: serviceMessaging, push: servicePush, agentTurns: serviceTurns, liveActivities: serviceLiveActivities,
     closeState: () => { todosStore?.close(); todosStore = null; chatMedia?.close(); chatMedia = null; usageDb?.close(); usageDb = null; stateStore?.close(); stateStore = null; } };
 }
 
@@ -3982,12 +3998,14 @@ export function startServer(fixedCfg) {
   const emailWarning = emailSetupWarning(cfg);
   if (emailWarning) console.warn(emailWarning);
   const externalWorker = process.env.SERVANT_WORKER_MODE === "external";
-  if (!messaging) ({ messaging, push, agentTurns } = createServices(fixedCfg, { externalWorker, autoDrain: !externalWorker }));
+  if (!messaging) ({ messaging, push, agentTurns, liveActivities } = createServices(fixedCfg, { externalWorker, autoDrain: !externalWorker }));
   if (!externalWorker && !privateTimer) {
     agentTurns.recoverInterrupted();
+    let liveTick = 0;
     privateTimer = setInterval(() => {
       void agentTurns.processNext();
       agentTurns.drainOutbox(event => push.enqueue(event));
+      if (++liveTick % 4 === 0) void liveActivities?.tick();
     }, 250);
   }
   secureTransport ??= createSecureTransport(DATA_DIR);
@@ -4102,6 +4120,7 @@ export function startServer(fixedCfg) {
     wikiStore?.close(); wikiStore = null;
     messaging?.close(); messaging = null;
     agentTurns?.close(); agentTurns = null;
+    liveActivities?.close(); liveActivities = null;
     chatMedia?.close(); chatMedia = null; usageDb?.close(); usageDb = null;
     await egressProxy?.close(); egressProxy = null;
     tokenDb?.close(); tokenDb = null;

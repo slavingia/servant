@@ -128,3 +128,41 @@ test('a device is sent to with the credentials and topic of the app it runs; an 
   assert.equal(pushCredentials({ ...config, apps: undefined }, { platform: 'android', app: 'com.example.other' }).apnsKeyId, 'own-key', 'an Android app without its own entry uses the server\'s FCM project');
   assert.equal(pushCredentials({ ...config, apps: { __proto__: { evil: {} } } }, { platform: 'ios', app: 'evil' }), null, 'only its own entries count');
 });
+
+// A Live Activity (live-activities.mjs): APNs' liveactivity push type, on the app's .push-type.liveactivity topic,
+// with the props as expo-widgets reads them back (content-state name and props as JSON).
+test('a Live Activity update and end go to APNs as liveactivity pushes', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'servant-live-activity-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const { privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  const keyPath = path.join(dir, 'apns.p8');
+  fs.writeFileSync(keyPath, privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600 });
+  const sent = [];
+  t.mock.method(http2, 'connect', host => {
+    const request = { host };
+    sent.push(request);
+    const client = new EventEmitter();
+    client.destroy = () => {};
+    client.request = headers => {
+      request.headers = headers;
+      const stream = new EventEmitter();
+      stream.end = body => { request.body = JSON.parse(body); queueMicrotask(() => { stream.emit('response', { ':status': 200 }); stream.emit('end'); }); };
+      return stream;
+    };
+    return client;
+  });
+  const send = createPushTransport(() => ({ apnsKeyPath: keyPath, apnsKeyId: 'fixture-key', apnsTeamId: 'fixture-team', apnsTopic: 'com.example.servant' }));
+  const props = { chatId: 'cht_1', title: 'Agent', line: 'Searching the web', state: 'working', startedAt: 1000, steps: 2 };
+  assert.equal((await send.liveActivity({ token: 'b'.repeat(64), environment: 'development' }, { event: 'update', props })).ok, true);
+  assert.equal(sent[0].host, 'https://api.sandbox.push.apple.com');
+  assert.equal(sent[0].headers['apns-push-type'], 'liveactivity');
+  assert.equal(sent[0].headers['apns-topic'], 'com.example.servant.push-type.liveactivity');
+  assert.equal(sent[0].headers['apns-priority'], '5');
+  assert.equal(sent[0].body.aps.event, 'update');
+  assert.deepEqual(sent[0].body.aps['content-state'], { name: 'AgentActivity', props: JSON.stringify(props) });
+  assert.equal(sent[0].body.aps['dismissal-date'], undefined);
+  await send.liveActivity({ token: 'b'.repeat(64), environment: 'production' }, { event: 'end', props: { ...props, state: 'replied' }, dismissAt: 600_000 });
+  assert.equal(sent[1].headers['apns-priority'], '10');
+  assert.equal(sent[1].body.aps.event, 'end');
+  assert.equal(sent[1].body.aps['dismissal-date'], 600);
+});

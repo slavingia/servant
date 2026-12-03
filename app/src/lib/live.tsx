@@ -2,7 +2,7 @@
 // events they care about; the conversation list and unread badges live here.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type Context, type ReactNode } from "react";
 import { AppState, Platform } from "react-native";
-import { api, listen, relocate, ServerError, type Conversation, type LiveEvent, type Presence } from "./server";
+import { api, listen, relocate, ServerError, type Chat, type Conversation, type LiveEvent, type Presence } from "./server";
 import { useSession } from "./session";
 import { useSessionExpiry } from "./session-expiry";
 import { isSessionExpired, isSignedOut } from "./session-expiry-rules";
@@ -17,6 +17,7 @@ import { warmChats } from "./chat-cache";
 import { applyReadNotes, noteRead, readNotes } from "./read-cache";
 import { isUnreachable } from "./unreachable";
 import { FIRST_WAIT_MS, nextWait, spread } from "./live-backoff";
+import { clearGlance, syncGlance } from "./glance";
 
 // What a screen can ask the connection to do. These never change while you stay signed in, so a
 // screen that only listens or refreshes (an open conversation, a thread) is not re-rendered when
@@ -27,7 +28,8 @@ type LiveActions = {
   // Called by an open conversation so its unread count stays at zero.
   setOpen: (id: string | null) => void;
   // Re-count unread agent replies (after reading a chat, or with a fresh list).
-  refreshAgent: (chats?: { unread?: number; archived?: boolean }[]) => void;
+  // Also keeps the home screen widget and Lock Screen Live Activities current (lib/glance.ios.ts).
+  refreshAgent: (chats?: Chat[]) => void;
   // A conversation as the list has it right now, read once without following the list: an opening
   // conversation shows its title at once instead of waiting for its own copy.
   peek: (id: string) => Conversation | undefined;
@@ -73,17 +75,18 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   // Agent replies have no live event; poll your chats for their unread count.
   const [agentUnread, setAgentUnread] = useState({ identity: "", count: 0 });
   const agentVersion = useRef(0);
-  const refreshAgent = useCallback((chats?: { unread?: number; archived?: boolean }[]) => {
+  const refreshAgent = useCallback((chats?: Chat[]) => {
     if (!account?.serverKey) return;
     const version = ++agentVersion.current;
     const id = JSON.stringify([account.serverKey, account.token, account.user.id]);
     // The count is polled; the same count again changes nothing and re-renders nothing.
     const count = (total: number) => setAgentUnread(current => current.identity === id && current.count === total ? current : { identity: id, count: total });
-    if (chats) return void count(agentUnreadTotal(chats));
+    if (chats) { count(agentUnreadTotal(chats)); void syncGlance(account, chats); return; }
     api.chats(account, setAccount)
       .then(list => {
         if (version !== agentVersion.current || !Array.isArray(list)) return;
         count(agentUnreadTotal(list));
+        void syncGlance(account, list);
         // The chats most likely to be opened next are loaded quietly, so opening one shows it at once.
         warmChats(account, list);
       })
@@ -97,6 +100,9 @@ export function LiveProvider({ children }: { children: ReactNode }) {
     const state = AppState.addEventListener("change", s => { if (s === "active") refreshAgent(); });
     return () => { clearTimeout(first); clearInterval(timer); state.remove(); version.current++; };
   }, [account, refreshAgent]);
+  // Signed out or switched to another server or person: the widget and Live Activities stop showing these chats.
+  const glanceOwner = account?.serverKey ? JSON.stringify([account.serverKey, account.user.id]) : "";
+  useEffect(() => { if (!glanceOwner) return; return () => void clearGlance(); }, [glanceOwner]);
 
   const fetchList = useCallback(async () => {
     if (!account?.serverKey) return;

@@ -1,7 +1,7 @@
 // The app's identity comes from one setting. Set SERVANT_BUNDLE_ID (a reverse-DNS id such as
 // org.example.servant) when building; it defaults to com.example.servant. The iOS bundle id and
-// the Android package use it as is, the iOS share extension is <id>.share and the app group
-// shared with it is group.<id>. The server's APNs topic must use the same id.
+// the Android package use it as is, the iOS share extension is <id>.share, the widget and Live
+// Activity extension is <id>.widgets, and the app group shared with both is group.<id>. The server's APNs topic must use the same id.
 // See "App identity" in app/AGENTS.md.
 const DEFAULT_BUNDLE_ID = "com.example.servant";
 const fs = require("fs");
@@ -24,7 +24,9 @@ function withBundleId(config, id) {
     android: { ...config.android, package: id },
     plugins: (config.plugins || []).map(plugin => Array.isArray(plugin) && plugin[0] === "expo-sharing"
       ? [plugin[0], { ...plugin[1], ios: { ...plugin[1]?.ios, extensionBundleIdentifier: `${id}.share`, appGroupId: `group.${id}` } }]
-      : plugin),
+      : Array.isArray(plugin) && plugin[0] === "expo-widgets"
+        ? [plugin[0], { ...plugin[1], bundleIdentifier: `${id}.widgets`, groupIdentifier: `group.${id}` }]
+        : plugin),
   };
 }
 

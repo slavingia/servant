@@ -60,11 +60,12 @@ test("app.config.js derives every app id from SERVANT_BUNDLE_ID (default com.exa
     if (value === undefined) delete process.env.SERVANT_BUNDLE_ID; else process.env.SERVANT_BUNDLE_ID = value;
     const c = configure({ config: appJson.expo });
     const sharing = c.plugins.find((p: unknown) => Array.isArray(p) && p[0] === "expo-sharing")[1].ios;
-    return [c.ios.bundleIdentifier, c.android.package, sharing.extensionBundleIdentifier, sharing.appGroupId, sharing.activationRule.supportsText];
+    const widgets = c.plugins.find((p: unknown) => Array.isArray(p) && p[0] === "expo-widgets")[1];
+    return [c.ios.bundleIdentifier, c.android.package, sharing.extensionBundleIdentifier, sharing.appGroupId, sharing.activationRule.supportsText, widgets.bundleIdentifier, widgets.groupIdentifier];
   };
   try {
-    assert.deepEqual(ids(undefined), ["com.example.servant", "com.example.servant", "com.example.servant.share", "group.com.example.servant", true]);
-    assert.deepEqual(ids("  org.acme.chat "), ["org.acme.chat", "org.acme.chat", "org.acme.chat.share", "group.org.acme.chat", true]);
+    assert.deepEqual(ids(undefined), ["com.example.servant", "com.example.servant", "com.example.servant.share", "group.com.example.servant", true, "com.example.servant.widgets", "group.com.example.servant"]);
+    assert.deepEqual(ids("  org.acme.chat "), ["org.acme.chat", "org.acme.chat", "org.acme.chat.share", "group.org.acme.chat", true, "org.acme.chat.widgets", "group.org.acme.chat"]);
     for (const bad of ["servant", "org.acme.", "org..acme", "1org.acme", "org.acme-chat", "org.acme chat"]) assert.throws(() => ids(bad), /SERVANT_BUNDLE_ID/, bad);
   } finally {
     if (saved === undefined) delete process.env.SERVANT_BUNDLE_ID; else process.env.SERVANT_BUNDLE_ID = saved;
@@ -93,4 +94,29 @@ test("app.config.js builds Crashlytics in only when a Firebase config file is pr
     fs.rmSync(plist, { force: true });
     if (hadPlist) fs.renameSync(plist + ".hold", plist);
   }
+});
+
+test("every Xcode group gets its own file reference, so the widget and share targets can both have an Info.plist", () => {
+  const { uniqueGroupFiles } = require("../../plugins/with-unique-group-files.js");
+  const plist = { isa: "PBXFileReference", name: "Info.plist", path: "Info.plist", sourceTree: "\"<group>\"" };
+  let n = 0;
+  const project = {
+    generateUuid: () => `NEW${++n}`,
+    hash: { project: { objects: {
+      PBXFileReference: { A: plist, A_comment: "Info.plist" },
+      PBXGroup: {
+        share: { isa: "PBXGroup", children: [{ value: "A", comment: "Info.plist" }] },
+        share_comment: "expo-sharing-extension",
+        widgets: { isa: "PBXGroup", children: [{ value: "A", comment: "Info.plist" }] },
+      },
+    } } },
+  };
+  assert.equal(uniqueGroupFiles(project), 1);
+  const { PBXGroup, PBXFileReference } = project.hash.project.objects as any;
+  assert.equal(PBXGroup.share.children[0].value, "A");
+  assert.equal(PBXGroup.widgets.children[0].value, "NEW1");
+  assert.deepEqual(PBXFileReference.NEW1, plist);
+  assert.equal(uniqueGroupFiles(project), 0);
+  const plugins = appJson.expo.plugins.map((p: unknown) => (Array.isArray(p) ? p[0] : p));
+  assert.ok(plugins.indexOf("./plugins/with-unique-group-files") < plugins.indexOf("expo-widgets"), "runs after expo-widgets and expo-sharing");
 });

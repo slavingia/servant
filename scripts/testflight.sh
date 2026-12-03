@@ -9,6 +9,9 @@
 #   SERVANT_IOS_APP_PROFILE     provisioning profile name for the app (default "Servant Push App Store").
 #   SERVANT_IOS_SHARE_PROFILE   provisioning profile name for the share extension (default
 #                               "Servant Share App Store"; the older SHARE_PROFILE is still honored).
+#   SERVANT_IOS_WIDGETS_PROFILE provisioning profile name for the widget and Live Activity extension (default
+#                               "Servant Widgets App Store"; App ID <bundle id>.widgets with the App Groups
+#                               capability, group.<bundle id>).
 #   APPLE_ID                    your Apple developer email, for the upload (not needed with --no-upload).
 #   SERVANT_APP_PASSWORD_ITEM   keychain item holding the app-specific password for APPLE_ID
 #                               (default APP_SPECIFIC_PASSWORD).
@@ -41,6 +44,7 @@ BUNDLE_ID=$(printf '%s' "$BUNDLE_ID" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'
 BUNDLE_ID=${BUNDLE_ID:-com.example.servant}
 APP_PROFILE=${SERVANT_IOS_APP_PROFILE:-"Servant Push App Store"}
 SHARE_PROFILE=${SERVANT_IOS_SHARE_PROFILE:-${SHARE_PROFILE:-"Servant Share App Store"}}
+WIDGETS_PROFILE=${SERVANT_IOS_WIDGETS_PROFILE:-"Servant Widgets App Store"}
 SIGNING=${SERVANT_IOS_SIGNING:-manual}
 AUTH=()
 case "$SIGNING" in
@@ -70,8 +74,9 @@ case "$(command -v pod)" in /opt/homebrew/*) CLEAN=(env -u GEM_HOME -u GEM_PATH)
 (cd ios && "${CLEAN[@]}" pod install)
 
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD" ios/Servant/Info.plist
-# Signing on the app target and the share extension (expo-sharing, app.json: target
-# expo-sharing-extension, App ID <bundle id>.share, app group group.<bundle id>); Pods/SPM
+# Signing on the app target, the share extension (expo-sharing, app.json: target
+# expo-sharing-extension, App ID <bundle id>.share, app group group.<bundle id>) and the widget
+# extension (expo-widgets: target ExpoWidgetsTarget, App ID <bundle id>.widgets, same group); Pods/SPM
 # framework targets can't take a provisioning profile. The extension's CFBundleVersion comes from
 # CURRENT_PROJECT_VERSION and must match the app's. Manual: both profiles need the App Groups
 # capability. Automatic: Xcode registers both App IDs and the group through the API key.
@@ -81,7 +86,7 @@ if [ -n "${SERVANT_RUBY:-}" ]; then RUBY=$SERVANT_RUBY; RUBY_GEM_HOME=${GEM_HOME
 elif [ -x /opt/homebrew/opt/ruby/bin/ruby ] && env -u GEM_HOME -u GEM_PATH /opt/homebrew/opt/ruby/bin/ruby -rxcodeproj -e 1 2>/dev/null; then RUBY=/opt/homebrew/opt/ruby/bin/ruby; RUBY_GEM_HOME=; CLEAN=(env -u GEM_HOME -u GEM_PATH)
 elif [ -x /opt/homebrew/opt/ruby/bin/ruby ] && [ -d /opt/homebrew/opt/cocoapods/libexec ]; then RUBY=/opt/homebrew/opt/ruby/bin/ruby; RUBY_GEM_HOME=/opt/homebrew/opt/cocoapods/libexec
 else RUBY=ruby; RUBY_GEM_HOME=${GEM_HOME:-}; fi
-"${CLEAN[@]}" ${RUBY_GEM_HOME:+GEM_HOME=$RUBY_GEM_HOME} ${RUBY_GEM_HOME:+GEM_PATH=$RUBY_GEM_HOME} SIGNING="$SIGNING" TEAM_ID="$TEAM_ID" APP_PROFILE="$APP_PROFILE" SHARE_PROFILE="$SHARE_PROFILE" BUILD="$BUILD" "$RUBY" -rxcodeproj -e 'p=Xcodeproj::Project.open("ios/Servant.xcodeproj"); sign=lambda{|name,profile,extra| t=p.targets.find{|x|x.name==name} or abort("no target #{name}"); t.build_configurations.each{|c| c.build_settings.merge!((ENV["SIGNING"]=="automatic" ? {"CODE_SIGN_STYLE"=>"Automatic","DEVELOPMENT_TEAM"=>ENV["TEAM_ID"],"PROVISIONING_PROFILE_SPECIFIER"=>""} : {"CODE_SIGN_STYLE"=>"Manual","DEVELOPMENT_TEAM"=>ENV["TEAM_ID"],"PROVISIONING_PROFILE_SPECIFIER"=>profile,"CODE_SIGN_IDENTITY"=>"Apple Distribution"}).merge(extra))}}; sign.("Servant",ENV["APP_PROFILE"],{}); sign.("expo-sharing-extension",ENV["SHARE_PROFILE"],{"CURRENT_PROJECT_VERSION"=>ENV["BUILD"]}); p.save'
+"${CLEAN[@]}" ${RUBY_GEM_HOME:+GEM_HOME=$RUBY_GEM_HOME} ${RUBY_GEM_HOME:+GEM_PATH=$RUBY_GEM_HOME} SIGNING="$SIGNING" TEAM_ID="$TEAM_ID" APP_PROFILE="$APP_PROFILE" SHARE_PROFILE="$SHARE_PROFILE" WIDGETS_PROFILE="$WIDGETS_PROFILE" BUILD="$BUILD" "$RUBY" -rxcodeproj -e 'p=Xcodeproj::Project.open("ios/Servant.xcodeproj"); sign=lambda{|name,profile,extra| t=p.targets.find{|x|x.name==name} or abort("no target #{name}"); t.build_configurations.each{|c| c.build_settings.merge!((ENV["SIGNING"]=="automatic" ? {"CODE_SIGN_STYLE"=>"Automatic","DEVELOPMENT_TEAM"=>ENV["TEAM_ID"],"PROVISIONING_PROFILE_SPECIFIER"=>""} : {"CODE_SIGN_STYLE"=>"Manual","DEVELOPMENT_TEAM"=>ENV["TEAM_ID"],"PROVISIONING_PROFILE_SPECIFIER"=>profile,"CODE_SIGN_IDENTITY"=>"Apple Distribution"}).merge(extra))}}; sign.("Servant",ENV["APP_PROFILE"],{}); sign.("expo-sharing-extension",ENV["SHARE_PROFILE"],{"CURRENT_PROJECT_VERSION"=>ENV["BUILD"]}); sign.("ExpoWidgetsTarget",ENV["WIDGETS_PROFILE"],{"CURRENT_PROJECT_VERSION"=>ENV["BUILD"]}); p.save'
 
 cat > "$OUT/ExportOptions.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -90,7 +95,7 @@ cat > "$OUT/ExportOptions.plist" <<EOF
   <key>method</key><string>app-store-connect</string>
   <key>teamID</key><string>$TEAM_ID</string>
   <key>signingStyle</key><string>$SIGNING</string>
-$([ "$SIGNING" = automatic ] || printf '  <key>provisioningProfiles</key><dict><key>%s</key><string>%s</string><key>%s.share</key><string>%s</string></dict>\n' "$BUNDLE_ID" "$APP_PROFILE" "$BUNDLE_ID" "$SHARE_PROFILE")  <key>destination</key><string>export</string>
+$([ "$SIGNING" = automatic ] || printf '  <key>provisioningProfiles</key><dict><key>%s</key><string>%s</string><key>%s.share</key><string>%s</string><key>%s.widgets</key><string>%s</string></dict>\n' "$BUNDLE_ID" "$APP_PROFILE" "$BUNDLE_ID" "$SHARE_PROFILE" "$BUNDLE_ID" "$WIDGETS_PROFILE")  <key>destination</key><string>export</string>
 </dict></plist>
 EOF
 

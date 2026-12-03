@@ -2019,6 +2019,18 @@ test("channel membership activity is durable, quiet, immutable and emitted once 
   } finally { live.close(); }
 });
 
+test("a Live Activity can follow only your own chat, with a real token, and a null token stops it", async () => {
+  const mine = await pair("member", "Live Activity owner"), other = await pair("member", "Live Activity other");
+  const chat = await api("POST", "/v1/chats", { token: mine, body: {} });
+  assert.equal(chat.status, 201);
+  const route = "/v1/notifications/live-activities", token = "c".repeat(64);
+  assert.equal((await api("PUT", route, { token: other, body: { chatId: chat.json.chat.id, token } })).status, 404);
+  assert.equal((await api("PUT", route, { token: mine, body: { chatId: chat.json.chat.id, token: "nope" } })).status, 400);
+  assert.equal((await api("PUT", route, { token: mine, body: { chatId: "cht_missing", token } })).status, 404);
+  assert.equal((await api("PUT", route, { token: mine, body: { chatId: chat.json.chat.id, token, title: "Agent", accent: "#0071BC", app: "com.example.servant" } })).status, 200);
+  assert.equal((await api("PUT", route, { token: mine, body: { chatId: chat.json.chat.id, token: null } })).status, 200);
+});
+
 test("notification settings and push registration are scoped to the authenticated device", async () => {
   const token = await pair("member", "Notification settings test");
   assert.equal((await api("PUT", "/v1/notifications", { body: { token: "x".repeat(30), platform: "android" } })).status, 401);

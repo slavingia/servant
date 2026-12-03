@@ -5,6 +5,8 @@ import { Button } from '../components/Button';
 import { radius, space, typography, createThemedStyles, linkUnderline } from '../lib/theme';
 import type { NotificationPreferences } from '../lib/notifications-api';
 import { Toggle } from "../components/Toggle";
+import { glanceSupported, lockScreenAgents, setLockScreenAgents } from '../lib/glance';
+import { useLiveActions } from '../lib/live';
 const choices: { mode: NotificationPreferences['mode']; title: string }[] = [
   { mode: 'all', title: 'All messages' },
   { mode: 'mentions', title: 'Chats, mentions and replies' },
@@ -15,6 +17,11 @@ export default function NotificationSettings() {
   const { supported, enabled, busy, error, preferences, enable, update, disable } = useNotifications();
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 15000); return () => clearInterval(timer); }, []);
+  // On iPhone: a reply your agent is working on can show on the Lock Screen and in the Dynamic Island. Kept on this phone.
+  const { refreshAgent } = useLiveActions();
+  const [lockScreen, setLockScreen] = useState<boolean | null>(null);
+  useEffect(() => { if (glanceSupported) void lockScreenAgents().then(setLockScreen); }, []);
+  const changeLockScreen = (on: boolean) => { setLockScreen(on); void setLockScreenAgents(on).then(() => refreshAgent()); };
   if (!supported) return <ScrollView style={styles.root} contentContainerStyle={styles.content}><Text accessibilityRole="header" style={styles.title}>Notifications unavailable</Text><Text style={styles.description}>This browser cannot show notifications. They work in the iPhone and Android app, the Mac app, and in Chrome, Edge, Firefox and Safari on a computer.</Text></ScrollView>;
   const paused = preferences.pausedUntil > now;
   return <ScrollView style={styles.root} contentContainerStyle={styles.content}>
@@ -32,6 +39,9 @@ export default function NotificationSettings() {
     <Text accessibilityRole="header" style={styles.label}>Privacy</Text>
     <View style={styles.row}><View style={styles.copy}><Text style={styles.rowTitle}>Show sender and message</Text><Text style={styles.detail}>Off shows only “You have a new message”</Text></View>
       <Toggle label="Show sender and message" disabled={busy} value={preferences.contentPreviews !== false} onValueChange={v => update({ contentPreviews: v })} /></View>
+    {glanceSupported && lockScreen !== null ? <><Text accessibilityRole="header" style={styles.label}>Lock Screen</Text>
+      <View style={styles.row}><View style={styles.copy}><Text style={styles.rowTitle}>Agents on the Lock Screen</Text><Text style={styles.detail}>Follow a reply's steps while it works</Text></View>
+        <Toggle label="Agents on the Lock Screen" value={lockScreen} onValueChange={changeLockScreen} /></View></> : null}
     <Text accessibilityRole="header" style={styles.label}>Pause notifications</Text>
     {paused ? <><Text style={styles.description}>Paused until {new Date(preferences.pausedUntil).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</Text><Pressable disabled={busy} accessibilityRole="button" onPress={() => update({ pausedUntil: 0 })} style={styles.settings}><Text style={styles.link}>Resume notifications</Text></Pressable></> : <View style={styles.pauseChoices}>{[['30 minutes', 30], ['1 hour', 60], ['8 hours', 480]].map(([label, minutes]) => <Pressable key={label} disabled={busy} accessibilityRole="button" onPress={() => update({ pausedUntil: Date.now() + Number(minutes) * 60000 })} style={styles.pause}><Text style={styles.link}>{label}</Text></Pressable>)}</View>}
   </ScrollView>;

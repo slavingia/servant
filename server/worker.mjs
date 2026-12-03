@@ -54,7 +54,7 @@ export async function startWorker({ directory, createServices, intervalMs = 250,
     }
     throw error;
   }
-  const { messaging, push, agentTurns, closeState = () => {} } = services;
+  const { messaging, push, agentTurns, liveActivities, closeState = () => {} } = services;
   let stopping = false;
   let agentTask = null;
   let notificationTask = null;
@@ -73,7 +73,7 @@ export async function startWorker({ directory, createServices, intervalMs = 250,
     notificationTask = Promise.resolve().then(async () => {
       messaging.drainOutbox(event => push.enqueue(event));
       agentTurns?.drainOutbox(event => push.enqueue(event));
-      await push.drain();
+      await Promise.all([push.drain(), liveActivities?.tick()]);
     }).catch(error => log.error('[servant] notification worker retrying:', error.message))
       .finally(() => { notificationTask = null; });
     return notificationTask;
@@ -106,7 +106,7 @@ export async function startWorker({ directory, createServices, intervalMs = 250,
     } finally {
       try { push.close?.(); }
       finally {
-        try { agentTurns?.close(); messaging.close(); }
+        try { agentTurns?.close(); liveActivities?.close(); messaging.close(); }
         finally { try { closeState(); } finally { release(); } }
       }
     }

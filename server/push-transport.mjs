@@ -42,6 +42,12 @@ export function apnsPayload(notification) {
   // no route and just opens the app. Top-level copies stay for older builds.
   return { aps: { alert: { title: n.title, body: n.body }, sound: 'default', ...(n.badge === null ? {} : { badge: n.badge }), 'thread-id': n.group }, ...n.data, body: n.data };
 }
+// A Live Activity update as APNs takes it. expo-widgets reads the activity's name and its props, as JSON, from the
+// content state (ExpoWidgets' LiveActivityAttributes.ContentState).
+export function liveActivityPayload({ event, props, dismissAt, now = Date.now() }) {
+  return { aps: { timestamp: Math.floor(now / 1000), event, 'content-state': { name: 'AgentActivity', props: JSON.stringify(props) },
+    ...(event === 'end' && dismissAt ? { 'dismissal-date': Math.floor(dismissAt / 1000) } : {}) } };
+}
 // The APNs topic is the iOS app's bundle id. push.json's apnsTopic wins, then
 // SERVANT_BUNDLE_ID, then the open-source placeholder.
 export function apnsTopic(c, env = process.env) {
@@ -87,7 +93,7 @@ export function createPushTransport(config, fetcher = fetch, webPush = () => nul
     apples.set(cached, { token: input + '.' + sig, until: Date.now() + 45 * 60000 });
     return input + '.' + sig;
   }
-  return async (device, notification) => {
+  const send = async (device, notification) => {
     if (device.platform === 'web') {
       const sender = webPush();
       if (!sender?.identity) throw new Error('WEB_PUSH_NOT_CONFIGURED');
@@ -113,7 +119,15 @@ export function createPushTransport(config, fetcher = fetch, webPush = () => nul
       return { ok: false, invalid: code === 'UNREGISTERED', retry: r.status === 429 || r.status >= 500 || r.status === 401, code };
     }
     if (!c?.apnsKeyPath || !c?.apnsKeyId || !c?.apnsTeamId) throw new Error('APNS_NOT_CONFIGURED');
-    // Environment comes from the signed app registration, not a caller-supplied URL.
+    return apnsRequest(c, device, {
+      'apns-push-type': 'alert', 'apns-topic': apnsTopic(c), 'apns-priority': '10',
+      'apns-expiration': String(Math.floor(Date.now() / 1000) + 3600),
+      'apns-collapse-id': crypto.createHash('sha256').update(privateNotification(notification).group).digest('hex'),
+    }, apnsPayload(notification));
+  };
+  // One POST to APNs. Environment comes from the signed app registration, not a caller-supplied URL.
+  function apnsRequest(c, device, headers, payload) {
+    if (!c?.apnsKeyPath || !c?.apnsKeyId || !c?.apnsTeamId) throw new Error('APNS_NOT_CONFIGURED');
     const host = device.environment === 'development' ? 'https://api.sandbox.push.apple.com' : 'https://api.push.apple.com';
     const authorization = appleToken(c);
     return new Promise((resolve, reject) => {
@@ -126,20 +140,30 @@ export function createPushTransport(config, fetcher = fetch, webPush = () => nul
       };
       const timer = setTimeout(() => finish(new Error('APNS_TIMEOUT')), 15000);
       client.on('error', () => finish(new Error('APNS_CONNECTION_FAILED')));
-      const req = client.request({ ':method': 'POST', ':path': '/3/device/' + device.token,
-        authorization: 'bearer ' + authorization, 'apns-topic': apnsTopic(c), 'apns-push-type': 'alert',
-        'apns-priority': '10', 'apns-expiration': String(Math.floor(Date.now() / 1000) + 3600),
-        'apns-collapse-id': crypto.createHash('sha256').update(privateNotification(notification).group).digest('hex'),
-      });
+      const req = client.request({ ':method': 'POST', ':path': '/3/device/' + device.token, authorization: 'bearer ' + authorization, ...headers });
       let status = 0, body = '';
       req.on('response', h => { status = Number(h[':status']); });
       req.on('data', c => { body += c; });
       req.on('error', () => finish(new Error('APNS_REQUEST_FAILED')));
       req.on('end', () => {
         let reason; try { reason = JSON.parse(body).reason; } catch { /* success has no body */ }
-        finish(null, { ok: status === 200, invalid: ['Unregistered', 'BadDeviceToken', 'DeviceTokenNotForTopic'].includes(reason), retry: status === 429 || status >= 500, code: reason || String(status) });
+        finish(null, { ok: status === 200, invalid: ['Unregistered', 'BadDeviceToken', 'DeviceTokenNotForTopic', 'ExpiredToken'].includes(reason), retry: status === 429 || status >= 500, code: reason || String(status) });
       });
-      req.end(JSON.stringify(apnsPayload(notification)));
+      req.end(JSON.stringify(payload));
     });
+  }
+  // A Live Activity on an iPhone (live-activities.mjs): new props for it, or its end. `activity` is
+  // { token, app, environment }; the props are what the activity shows, already private (a redacted title when the
+  // person hides previews). Updates go at low priority so iOS can budget them; the end goes at once.
+  send.liveActivity = async (activity, { event, props, dismissAt }) => {
+    if (globalThis.__servantLiveActivitySend) return globalThis.__servantLiveActivitySend(activity, { event, props, dismissAt });
+    const c = pushCredentials(config(), { platform: 'ios', app: activity.app });
+    if (!c) return { ok: false, invalid: false, retry: false, code: 'APP_NOT_CONFIGURED' };
+    return apnsRequest(c, activity, {
+      'apns-push-type': 'liveactivity', 'apns-topic': `${apnsTopic(c)}.push-type.liveactivity`,
+      'apns-priority': event === 'end' ? '10' : '5', 'apns-expiration': String(Math.floor(Date.now() / 1000) + 3600),
+    }, liveActivityPayload({ event, props, dismissAt }));
   };
+  return send;
 }
+

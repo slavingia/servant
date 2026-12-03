@@ -139,6 +139,34 @@
         }
       ],
       "./plugins/with-share-extension-name",
+      "./plugins/with-unique-group-files",
+      [
+        "expo-widgets",
+        {
+          "bundleIdentifier": "com.example.servant.widgets",
+          "groupIdentifier": "group.com.example.servant",
+          "enablePushNotifications": true,
+          "frequentUpdates": true,
+          "widgets": [
+            {
+              "name": "AgentsWidget",
+              "displayName": "Agent",
+              "description": "Agents working now and your newest chats",
+              "ios": {
+                "supportedFamilies": [
+                  "systemSmall",
+                  "systemMedium",
+                  "systemLarge",
+                  "accessoryInline",
+                  "accessoryRectangular",
+                  "accessoryCircular"
+                ],
+                "initialLayout": "widgets/AgentsWidget.tsx"
+              }
+            }
+          ]
+        }
+      ],
       [
         "expo-sharing",
         {
