@@ -1490,7 +1490,7 @@ async function handleTokenApi(req, res, url, parts, cfg) {
 }
 
 // One-time codes an automation asks its own person for (docs/code-requests.md). Memory only: a restart forgets them.
-const codeRequests = createCodeRequests({ clock: () => now() });
+const codeRequests = createCodeRequests({ clock: () => now(), agentName: () => (servedConfig || loadConfig()).agentName });
 // Entitlements (docs/entitlements.md): who holds which named access, and who decides. The agent's outbound gate asks here.
 // The settings this process was started with, when a test or an embedder passed them in instead of config.json.
 let servedConfig = null;

@@ -18,7 +18,11 @@ export function normalizeCode(value) {
   return code;
 }
 
-export function createCodeRequests({ clock = Date.now } = {}) {
+// A sign-in made when the agent was Hermes on the owner's Mac still carries that name. The agent now runs wherever the
+// server does, so a request from one of those sign-ins is named after the server's agent instead.
+const FORMER_AGENT_LABEL = /^hermes(\s+on\s+mac)?$/i;
+
+export function createCodeRequests({ clock = Date.now, agentName = () => 'Agent' } = {}) {
   const requests = new Map();
   function sweep() {
     const at = clock();
@@ -29,6 +33,10 @@ export function createCodeRequests({ clock = Date.now } = {}) {
     }
   }
   const view = r => ({ id: r.id, label: r.label, hint: r.hint || undefined, length: r.length || undefined, device: r.device, status: r.status, createdAt: r.createdAt, expiresAt: r.expiresAt });
+  const asker = device => {
+    const label = clean(device.label, 80);
+    return FORMER_AGENT_LABEL.test(label) ? clean(agentName(), 80) || 'Agent' : label || 'Automation';
+  };
   function find(id, user) {
     sweep();
     const r = typeof id === 'string' && ID.test(id) ? requests.get(id) : null;
@@ -53,7 +61,7 @@ export function createCodeRequests({ clock = Date.now } = {}) {
       const seconds = Number(body.ttlSeconds);
       const ttl = Number.isFinite(seconds) && seconds > 0 ? Math.min(CODE_REQUEST_MAX_TTL_MS, Math.max(60_000, seconds * 1000)) : CODE_REQUEST_TTL_MS;
       const at = clock();
-      const r = { id: `code_${crypto.randomBytes(9).toString('base64url')}`, userId: user.id, deviceId: device.id, device: clean(device.label, 80) || 'Automation',
+      const r = { id: `code_${crypto.randomBytes(9).toString('base64url')}`, userId: user.id, deviceId: device.id, device: asker(device),
         label, hint: clean(body.hint, 120), length, status: 'pending', code: null, createdAt: at, expiresAt: at + ttl };
       requests.set(r.id, r);
       return view(r);
