@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { boardColumns, columnAt, orderIssues, shortDue, withMove, type BoardIssue } from "./issue-board.ts";
+import { boardColumns, columnAt, filterBoard, filterChoices, orderIssues, pillText, shortDue, withMove, type BoardIssue } from "./issue-board.ts";
 
 const issue = (number: number, o: Partial<BoardIssue> = {}): BoardIssue =>
   ({ number, file: `${number}-x.md`, title: `Issue ${number}`, milestone: "", blocker: "", labels: [], assignees: [], author: "", jira: "", updated: "", url: "", ...o });
@@ -36,4 +36,29 @@ test("drop target and optimistic move", () => {
   assert.equal(withMove({ issues: [issue(1)] }, 1, "6.1").issues[0]!.milestone, "6.1");
   assert.equal(shortDue("2026-12-10"), "Dec 10");
   assert.equal(shortDue(""), "");
+});
+
+test("filters: release picks columns, label/assignee/blocked pick issues, any-of within a pill, and across pills", () => {
+  const cols = boardColumns([issue(1, { labels: ["bug"], assignees: ["jo"] }), issue(2, { labels: ["ux"], blocker: "x" }), issue(3, { milestone: "6.1", labels: ["bug"] }), issue(4, { milestone: "7.0" })],
+    [{ name: "6.1", date: "2026-12-10" }, { name: "7.0", date: "2026-12-20" }]);
+  const ids = (f: Parameters<typeof filterBoard>[1]) => filterBoard(cols, f).map(c => `${c.title}:${c.issues.map(i => i.number).join(",")}`);
+  assert.deepEqual(ids([]), ["No release:2,1", "6.1:3", "7.0:4"]);
+  assert.deepEqual(ids([{ property: "release", values: ["none", "r:7.0"] }]), ["No release:2,1", "7.0:4"]);
+  assert.deepEqual(ids([{ property: "label", values: ["bug", "ux"] }]), ["No release:2,1", "6.1:3", "7.0:"]);
+  assert.deepEqual(ids([{ property: "label", values: ["bug"] }, { property: "blocked", values: ["not-blocked"] }]), ["No release:1", "6.1:3", "7.0:"]);
+  assert.deepEqual(ids([{ property: "assignee", values: [""] }, { property: "release", values: ["none"] }]), ["No release:2"]);
+  assert.deepEqual(ids([{ property: "label", values: [] }]), ids([]), "a pill with nothing chosen keeps everything");
+});
+
+test("filter choices and pill words", () => {
+  const list = [issue(1, { labels: ["bug", "ux"], assignees: ["jo"] }), issue(2, { labels: ["bug"] })];
+  const cols = boardColumns(list, [{ name: "6.1", date: "2026-12-10" }]);
+  assert.deepEqual(filterChoices("label", cols, list).map(c => `${c.title}:${c.count}`), ["bug:2", "ux:1"]);
+  assert.deepEqual(filterChoices("assignee", cols, list).map(c => `${c.title}:${c.count}`), ["@jo:1", "Nobody:1"]);
+  assert.deepEqual(filterChoices("release", cols, list).map(c => c.title), ["No release", "6.1 · Dec 10"]);
+  const rel = filterChoices("release", cols, list);
+  assert.equal(pillText({ property: "release", values: [] }, rel), "Release");
+  assert.equal(pillText({ property: "release", values: ["r:6.1"] }, rel), "Release: 6.1");
+  assert.equal(pillText({ property: "label", values: ["bug", "ux"] }, filterChoices("label", cols, list)), "Label: bug, ux");
+  assert.equal(pillText({ property: "label", values: ["a", "b", "c"] }, []), "Label: a +2");
 });

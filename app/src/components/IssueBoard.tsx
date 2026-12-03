@@ -2,10 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } 
 import { Animated, AppState, Linking, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type LayoutChangeEvent, type ViewStyle } from "react-native";
 import { useFocusEffect } from "expo-router";
 import * as Haptics from "expo-haptics";
-import { boardColumns, columnAt, shortDue, withMove, type BoardColumn, type BoardIssue, type IssueBoardData } from "../lib/issue-board";
+import { boardColumns, columnAt, FILTER_PROPERTIES, filterBoard, filterChoices, pillText, propertyTitle, shortDue, withMove, type BoardColumn, type BoardFilter, type BoardIssue, type FilterProperty, type IssueBoardData } from "../lib/issue-board";
 import { api, ServerError, type Account, type Project } from "../lib/server";
 import { radius, space, typography, useTheme, createThemedStyles } from "../lib/theme";
+import { AppIcon } from "./AppIcon";
 import { Button } from "./Button";
+import { IssueFilterSheet, type Anchor } from "./IssueFilterSheet";
 import { ServeLoader } from "./ServeLoader";
 
 const COLUMN_WIDTH = 288;
@@ -28,11 +30,19 @@ export function IssueBoard({ account, project }: { account: Account; project: Pr
   const [data, setData] = useState<IssueBoardData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
-  // One release (milestone) only, by its column key; null is all of them.
-  const [release, setRelease] = useState<string | null>(null);
+  const [searching, setSearching] = useState(false);
+  // Notion-style filter pills; "menu" is the one open: the property list, or one pill's values (by index).
+  const [filters, setFilters] = useState<BoardFilter[]>([]);
+  const [menu, setMenu] = useState<{ kind: "pick" } | { kind: "values"; index: number } | null>(null);
+  const [anchor, setAnchor] = useState<Anchor | null>(null);
+  // Filter, once there are pills, shows or hides their row (as in Notion).
+  const [filtersOpen, setFiltersOpen] = useState(true);
+  const filterButton = useRef<ComponentRef<typeof View>>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [saving, setSaving] = useState<number | null>(null);
   const columns = useMemo(() => data ? boardColumns(data.issues, project.releases, filter) : [], [data, project.releases, filter]);
+  // All columns, for "Move to …" and the Release pill's choices; the board shows only what the filters leave.
+  const shown = useMemo(() => filterBoard(columns, filters), [columns, filters]);
 
   const load = useCallback(async () => {
     try { setData(await api.projectIssues(account, project.id)); setError(null); }
@@ -72,8 +82,8 @@ export function IssueBoard({ account, project }: { account: Account; project: Pr
   const finger = useRef({ x: 0, y: 0 });
   const [pos] = useState(() => new Animated.ValueXY({ x: 0, y: 0 }));
   // The pan responder is made once, so it reaches the latest columns and move through this ref, not its closure.
-  const live = useRef<{ drag: Drag | null; columns: BoardColumn[]; move: typeof move }>({ drag: null, columns, move });
-  useEffect(() => { live.current.columns = columns; live.current.move = move; });
+  const live = useRef<{ drag: Drag | null; columns: BoardColumn[]; move: typeof move }>({ drag: null, columns: shown, move });
+  useEffect(() => { live.current.columns = shown; live.current.move = move; });
   // The finger has moved since the card lifted (the board's pan took over); lifting it without moving puts the card back.
   const panning = useRef(false);
   const update = (next: Drag | null) => { live.current.drag = next; setDrag(next); };
@@ -137,29 +147,73 @@ export function IssueBoard({ account, project }: { account: Account; project: Pr
   if (!project.repo) return <Text style={styles.empty}>This project has no GitHub repo yet. Ask Agent to add one to see its issues here.</Text>;
   if (!data) return error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : <ServeLoader style={{ marginTop: space.xxl }} />;
 
-  // A release picked: only its column, and nothing to drag to (screen readers still get "Move to …" for every release).
-  const picked = release ? columns.find(c => c.key === release) : undefined;
-  const shown = picked ? [picked] : columns;
-  const counted = picked ? picked.issues : data.issues;
-  const issueCount = counted.length;
-  const blocked = counted.filter(i => i.blocker).length;
+  const issueCount = shown.reduce((n, c) => n + c.issues.length, 0);
+  const blocked = shown.reduce((n, c) => n + c.issues.filter(i => i.blocker).length, 0);
+  const allIssues = data.issues;
+  const choicesFor = (p: FilterProperty) => filterChoices(p, columns, allIssues);
+  const unused = FILTER_PROPERTIES.filter(p => !filters.some(f => f.property === p.property));
+  // Where the menu opens: under the thing tapped (a wide screen shows it there; a phone uses a bottom sheet).
+  const open = (next: NonNullable<typeof menu>, target: ComponentRef<typeof View> | null) => {
+    if (!target) { setAnchor(null); setMenu(next); return; }
+    target.measureInWindow((x, y, _w, h) => { setAnchor({ x, y: y + h + space.xxs }); setMenu(next); });
+  };
+  const addFilter = (property: FilterProperty) => {
+    setFilters(f => [...f, { property, values: [] }]);
+    setFiltersOpen(true);
+    setMenu({ kind: "values", index: filters.length });
+  };
+  const current = menu?.kind === "values" ? filters[menu.index] : undefined;
+  const sheet = menu?.kind === "pick" ? { kind: "pick" as const, properties: unused, onPick: addFilter }
+    : current && menu?.kind === "values" ? {
+      kind: "values" as const, title: propertyTitle(current.property), choices: choicesFor(current.property), values: current.values,
+      onToggle: (v: string) => setFilters(f => f.map((x, k) => k !== menu.index ? x : { ...x, values: x.values.includes(v) ? x.values.filter(y => y !== v) : [...x.values, v] })),
+      onRemove: () => setFilters(f => f.filter((_, k) => k !== menu.index)),
+    } : null;
+  const closeSearch = () => { setFilter(""); setSearching(false); };
   return (
     <View ref={root} style={[styles.root, drag && styles.dragging]} {...pan.panHandlers}>
       <View style={styles.bar}>
-        <TextInput accessibilityLabel="Find an issue" placeholder="Find an issue" placeholderTextColor={colors.muted} value={filter} onChangeText={setFilter}
-          autoCapitalize="none" autoCorrect={false} style={styles.search} />
-        <Button label="Open on GitHub" kind="link" compact icon="external" accessibilityLabel={`Open ${data.repo} issues folder on GitHub`}
-          onPress={() => void Linking.openURL(`https://github.com/${data.repo}/tree/${encodeURIComponent(data.branch)}/${data.folder}`)} />
+        <Text style={styles.count}>
+          {`${issueCount} ${issueCount === 1 ? "issue" : "issues"}`}{blocked ? <Text style={styles.countBlocked}>{` · ${blocked} blocked`}</Text> : null}
+        </Text>
+        {searching ? null : <View style={styles.spacer} />}
+        {searching ? <View style={styles.searchBox}>
+          <AppIcon name="search" size={16} color={colors.muted} />
+          <TextInput accessibilityLabel="Search issues" placeholder="Search" placeholderTextColor={colors.muted} value={filter} onChangeText={setFilter} autoFocus
+            onKeyPress={e => { if (e.nativeEvent.key === "Escape") closeSearch(); }} onBlur={() => { if (!filter) setSearching(false); }}
+            autoCapitalize="none" autoCorrect={false} style={styles.searchInput} />
+          <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={closeSearch} style={styles.iconButton}>
+            <AppIcon name="close" size={16} color={colors.muted} />
+          </Pressable>
+        </View> : null}
+        <View ref={filterButton} collapsable={false}>
+          <Pressable testID="issue-filter" accessibilityRole="button" accessibilityLabel={filters.length ? `Filter, ${filters.length} on` : "Filter"}
+            onPress={() => filters.length ? setFiltersOpen(o => !o) : open({ kind: "pick" }, filterButton.current)}
+            style={({ pressed }) => [styles.tool, pressed && styles.toolPressed]}>
+            <Text style={[styles.toolText, filters.length > 0 && styles.toolTextOn]}>Filter</Text>
+          </Pressable>
+        </View>
+        {searching ? null : <Pressable testID="issue-search" accessibilityRole="button" accessibilityLabel="Search issues" onPress={() => setSearching(true)}
+          style={({ pressed }) => [styles.tool, styles.iconButton, pressed && styles.toolPressed]}>
+          <AppIcon name="search" size={18} color={filter ? colors.blue : colors.muted} />
+        </Pressable>}
+        {searching ? null : <Button label="GitHub" kind="link" compact icon="external" accessibilityLabel={`Open ${data.repo} issues folder on GitHub`}
+          onPress={() => void Linking.openURL(`https://github.com/${data.repo}/tree/${encodeURIComponent(data.branch)}/${data.folder}`)} />}
       </View>
-      {columns.length > 1 ? <ScrollView horizontal showsHorizontalScrollIndicator={false} accessibilityRole="radiogroup" accessibilityLabel="Release" style={styles.releaseRow} contentContainerStyle={styles.releases}>
-        {[{ key: "", title: "All releases" }, ...columns].map(c => { const on = (release ?? "") === c.key; return <Pressable key={c.key || "all"} testID={`issue-release-${c.key || "all"}`} accessibilityRole="radio" accessibilityState={{ checked: on }} aria-checked={on}
-          onPress={() => setRelease(c.key || null)} style={[styles.chip, on && styles.chipOn]}>
-          <Text style={[styles.chipText, on && styles.chipTextOn]}>{c.title}</Text>
-        </Pressable>; })}
+      {filters.length && filtersOpen ? <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.pillRow} contentContainerStyle={styles.pills}>
+        {filters.map((f, index) => <FilterPill key={f.property} text={pillText(f, choicesFor(f.property))} on={f.values.length > 0}
+          onPress={target => open({ kind: "values", index }, target)} testID={`issue-filter-${f.property}`} />)}
+        {unused.length ? <FilterPill text="Add filter" plus onPress={target => open({ kind: "pick" }, target)} testID="issue-filter-add" /> : null}
+        <Pressable accessibilityRole="button" onPress={() => setFilters([])} style={({ pressed }) => [styles.pillHit, pressed && styles.toolPressed]}>
+          <Text style={styles.reset}>Reset</Text>
+        </Pressable>
       </ScrollView> : null}
+      {!issueCount && (filter || filters.length) ? <View style={styles.noMatch}>
+        <Text style={styles.noMatchText}>No issues match{filter ? ` “${filter.trim()}”` : ""}{filter && filters.length ? " and these filters" : filters.length ? " these filters" : ""}</Text>
+        <Button label="Clear all" kind="link" compact style={styles.clearAll} onPress={() => { closeSearch(); setFilters([]); }} />
+      </View> : null}
       <Text style={styles.meta}>
-        {`${issueCount} open ${issueCount === 1 ? "issue" : "issues"}${blocked ? `, ${blocked} blocked` : ""}.`}
-        {columns.length < 2 ? " Ask Agent to add a release to sort issues into it." : project.canWrite && !picked ? " Hold a card, then drag it to a release." : ""}
+        {columns.length < 2 ? "Ask Agent to add a release to sort issues into it." : project.canWrite && shown.length > 1 && issueCount ? "Hold a card, then drag it to a release." : ""}
         {data.stale ? " GitHub isn't answering, so this may be out of date." : ""}
       </Text>
       {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
@@ -167,15 +221,30 @@ export function IssueBoard({ account, project }: { account: Account; project: Pr
         onScroll={e => { scrollX.current = e.nativeEvent.contentOffset.x; }} scrollEventThrottle={16}
         onContentSizeChange={w => { contentWidth.current = w; }}>
         {shown.map((col, index) => <Column key={col.key} column={col} moveTo={columns.filter(c => c.key !== col.key)} over={drag?.over === index && drag.from !== index}
-          dragging={drag?.issue.number ?? null} saving={saving} canMove={project.canWrite} canDrag={project.canWrite && !picked}
+          dragging={drag?.issue.number ?? null} saving={saving} canMove={project.canWrite} canDrag={project.canWrite && shown.length > 1}
           onLayout={e => { columnRects.current[index] = { x: e.nativeEvent.layout.x, width: e.nativeEvent.layout.width }; }}
           onLift={(issue, e) => lift(issue, index, e)} onLetGo={letGo} onMove={move} />)}
       </ScrollView>
       {drag ? <Animated.View pointerEvents="none" style={[styles.floating, { width: drag.w, transform: pos.getTranslateTransform() }]}>
         <Card issue={drag.issue} lifted />
       </Animated.View> : null}
+      <IssueFilterSheet menu={sheet} anchor={anchor} onClose={() => setMenu(null)} />
     </View>
   );
+}
+
+// One filter, as a Notion-style pill: "Label: bug ▾". The hit area is 44 tall; the pill drawn inside it is smaller.
+function FilterPill({ text, on, plus, onPress, testID }: { text: string; on?: boolean; plus?: boolean; onPress: (target: ComponentRef<typeof View> | null) => void; testID: string }) {
+  const styles = useStyles();
+  const { colors } = useTheme();
+  const ref = useRef<ComponentRef<typeof View>>(null);
+  return <Pressable ref={ref} testID={testID} accessibilityRole="button" onPress={() => onPress(ref.current)} style={({ pressed }) => [styles.pillHit, pressed && styles.toolPressed]}>
+    <View style={[styles.pill, on && styles.pillOn, plus && styles.pillPlus]}>
+      {plus ? <AppIcon name="plus" size={14} color={colors.muted} /> : null}
+      <Text style={[styles.pillText, on && styles.pillTextOn, plus && styles.pillTextPlus]}>{text}</Text>
+      {plus ? null : <AppIcon name="chevronDown" size={14} color={on ? colors.blueDark : colors.muted} />}
+    </View>
+  </Pressable>;
 }
 
 type LiftEvent = { nativeEvent: { pageX: number; pageY: number; locationX: number; locationY: number } };
@@ -189,7 +258,8 @@ function Column({ column, moveTo: others, over, dragging, saving, canMove, canDr
     <View onLayout={onLayout} style={[styles.column, over && styles.columnOver]}>
       <View style={styles.columnHead}>
         <Text accessibilityRole="header" style={styles.columnTitle}>{column.title}</Text>
-        <Text style={styles.columnMeta}>{[column.due ? `Due ${shortDue(column.due)}` : "", `${column.issues.length} ${column.issues.length === 1 ? "issue" : "issues"}`].filter(Boolean).join(" · ")}</Text>
+        <Text accessibilityLabel={`${column.issues.length} ${column.issues.length === 1 ? "issue" : "issues"}`} style={styles.columnCount}>{column.issues.length}</Text>
+        {column.due ? <Text style={styles.columnMeta}>{`Due ${shortDue(column.due)}`}</Text> : null}
       </View>
       <ScrollView style={styles.columnList} contentContainerStyle={styles.columnBody} nestedScrollEnabled scrollEnabled={dragging === null}>
         {column.issues.length === 0 ? <Text style={styles.columnEmpty}>{over ? "Drop here" : "No issues"}</Text> : null}
@@ -227,38 +297,58 @@ const useStyles = createThemedStyles(({ colors, controls }) => StyleSheet.create
   root: { flex: 1 },
   // On the web, a drag would otherwise select every card's text it passes over.
   dragging: { userSelect: "none" } as ViewStyle,
-  bar: { flexDirection: "row", alignItems: "center", gap: space.sm, paddingHorizontal: space.side, paddingTop: space.xs },
-  search: { ...controls.input, flex: 1, maxWidth: 400 },
-  // A horizontal list in a column grows to fill it unless told not to: keep the chip row its own height.
-  releaseRow: { flexGrow: 0, flexShrink: 0 },
-  releases: { gap: space.xs, paddingHorizontal: space.side, paddingTop: space.sm },
-  chip: { minHeight: 44, justifyContent: "center", paddingHorizontal: space.sm, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.background, maxWidth: 220 },
-  chipOn: { backgroundColor: colors.blueSoft, borderColor: colors.blue },
-  chipText: { ...typography.label, color: colors.ink },
-  chipTextOn: { color: colors.blueDark },
+  // Notion's view toolbar: the count on the left, quiet word buttons on the right.
+  bar: { flexDirection: "row", alignItems: "center", gap: space.xxs, paddingLeft: space.side, paddingRight: space.xs, paddingTop: space.xxs, minHeight: 52 },
+  count: { ...typography.label, color: colors.ink, flexShrink: 0, marginRight: space.xs },
+  spacer: { flex: 1 },
+  countBlocked: { color: colors.red },
+  tool: { minHeight: 44, minWidth: 44, justifyContent: "center", alignItems: "center", paddingHorizontal: space.xs, borderRadius: radius.sm },
+  toolPressed: { backgroundColor: colors.surface },
+  toolText: { ...typography.body, color: colors.ink },
+  toolTextOn: { ...typography.bodyStrong, color: colors.ink },
+  iconButton: { minHeight: 44, minWidth: 44, justifyContent: "center", alignItems: "center", paddingHorizontal: 0 },
+  searchBox: { flexDirection: "row", alignItems: "center", flex: 1, maxWidth: 320, marginLeft: "auto", minHeight: 36, borderRadius: radius.sm, backgroundColor: colors.surface, paddingLeft: space.xs, gap: space.xxs },
+  searchInput: { ...typography.body, color: colors.ink, flex: 1, minWidth: 0, minHeight: 36, paddingVertical: space.xxs, ...(Platform.OS === "web" ? { outlineStyle: "none" } as object : {}) },
+  // A horizontal list in a column grows to fill it unless told not to: keep the pill row its own height.
+  pillRow: { flexGrow: 0, flexShrink: 0, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
+  pills: { alignItems: "center", gap: space.xxs, paddingHorizontal: space.side - space.xxs },
+  pillHit: { minHeight: 44, justifyContent: "center", paddingHorizontal: space.xxs, borderRadius: radius.sm },
+  pill: { flexDirection: "row", alignItems: "center", gap: space.xxs, minHeight: 30, paddingHorizontal: space.sm, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.line, maxWidth: 260 },
+  pillOn: { backgroundColor: colors.blueSoft, borderColor: colors.blueSoft },
+  pillPlus: { borderColor: "transparent", paddingHorizontal: space.xxs },
+  pillText: { ...typography.caption, color: colors.ink, flexShrink: 1 },
+  pillTextOn: { color: colors.blueDark },
+  pillTextPlus: { color: colors.muted },
+  reset: { ...typography.caption, color: colors.muted, paddingHorizontal: space.xs },
+  noMatch: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: space.sm, paddingHorizontal: space.side, paddingTop: space.xs },
+  clearAll: { paddingHorizontal: 0 },
+  noMatchText: { ...typography.body, color: colors.ink },
   meta: { ...typography.caption, color: colors.muted, paddingHorizontal: space.side, paddingTop: space.xs },
   empty: { ...typography.caption, color: colors.muted, marginHorizontal: space.side, marginVertical: space.sm },
   error: { ...typography.caption, color: colors.red, marginHorizontal: space.side, marginTop: space.xs },
-  row: { gap: space.sm, paddingHorizontal: space.side, paddingTop: space.sm, paddingBottom: space.lg, alignItems: "stretch" },
-  column: { width: COLUMN_WIDTH, backgroundColor: colors.surface, borderRadius: radius.lg, borderWidth: 2, borderColor: colors.surface },
+  row: { gap: space.xs, paddingHorizontal: space.side - space.xxs, paddingTop: space.sm, paddingBottom: space.lg, alignItems: "flex-start" },
+  // Notion's board: a faint column, its name and a grey count on one line, white cards.
+  column: { width: COLUMN_WIDTH, backgroundColor: colors.surface, borderRadius: radius.md, borderWidth: 2, borderColor: "transparent", maxHeight: "100%" },
   columnOver: { borderColor: colors.blue, backgroundColor: colors.blueSoft },
-  columnHead: { paddingHorizontal: space.sm, paddingTop: space.sm, paddingBottom: space.xs },
-  columnTitle: { ...typography.bodyStrong, color: colors.ink },
-  columnMeta: { ...typography.caption, color: colors.muted },
+  columnHead: { flexDirection: "row", alignItems: "baseline", gap: space.xs, paddingHorizontal: space.sm, paddingTop: space.sm, paddingBottom: space.xs },
+  columnTitle: { ...typography.label, color: colors.ink, flexShrink: 1 },
+  columnCount: { ...typography.caption, color: colors.muted },
+  columnMeta: { ...typography.caption, color: colors.muted, marginLeft: "auto" },
   columnList: { flexGrow: 0 },
   columnBody: { gap: space.xs, paddingHorizontal: space.sm, paddingBottom: space.sm },
   columnEmpty: { ...typography.caption, color: colors.muted, paddingVertical: space.md, textAlign: "center" },
   pressed: { opacity: 0.7 },
-  card: { minHeight: 44, backgroundColor: colors.background, borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line, padding: space.sm, gap: space.xxs },
+  card: { minHeight: 44, backgroundColor: colors.background, borderRadius: radius.sm, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line, paddingHorizontal: space.sm, paddingVertical: space.xs, gap: space.xxs,
+    shadowColor: colors.ink, shadowOpacity: 0.06, shadowRadius: 2, shadowOffset: { width: 0, height: 1 } },
   cardLifted: { borderColor: colors.blue, borderWidth: 2, elevation: 8, shadowColor: colors.ink, shadowOpacity: 0.2, shadowRadius: 12, shadowOffset: { width: 0, height: 6 } },
   cardGhost: { opacity: 0.35 },
-  cardTitle: { ...typography.body, color: colors.ink },
+  cardTitle: { ...typography.label, color: colors.ink },
   blocker: { backgroundColor: colors.redSoft, borderRadius: radius.sm, paddingHorizontal: space.xs, paddingVertical: space.xxs },
   blockerText: { ...typography.caption, color: colors.ink },
   blockerLead: { ...typography.captionStrong, color: colors.red },
   cardMetaRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.xs },
   cardMeta: { ...typography.meta, color: colors.muted },
-  label: { borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line, paddingHorizontal: space.xs },
+  label: { borderRadius: radius.sm, backgroundColor: colors.surface, paddingHorizontal: space.xxs },
   labelText: { ...typography.meta, color: colors.muted },
   floating: { position: "absolute", left: 0, top: 0, zIndex: 20 },
 }));

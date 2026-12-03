@@ -37,6 +37,51 @@ export function boardColumns(issues: readonly BoardIssue[], releases: readonly B
   return columns.map(c => ({ ...c, issues: orderIssues(c.issues) }));
 }
 
+// Filters, the way Notion does them: a row of "Property: values" pills above the board. Each pill keeps an issue when
+// it has any of the chosen values; pills combine with "and". A pill with nothing chosen yet keeps everything.
+export type FilterProperty = "release" | "label" | "assignee" | "blocked";
+export type BoardFilter = { property: FilterProperty; values: string[] };
+export type FilterChoice = { value: string; title: string; count: number };
+export const FILTER_PROPERTIES: { property: FilterProperty; title: string }[] = [
+  { property: "release", title: "Release" }, { property: "label", title: "Label" }, { property: "assignee", title: "Assignee" }, { property: "blocked", title: "Blocked" },
+];
+export const NOBODY = "";
+const BLOCKED = "blocked", NOT_BLOCKED = "not-blocked";
+export const propertyTitle = (property: FilterProperty) => FILTER_PROPERTIES.find(p => p.property === property)!.title;
+
+/** What a pill can be set to: releases are the board's columns (by key), the rest come from the issues, most used first. */
+export function filterChoices(property: FilterProperty, columns: readonly BoardColumn[], issues: readonly BoardIssue[]): FilterChoice[] {
+  if (property === "release") return columns.map(c => ({ value: c.key, title: c.due ? `${c.title} · ${shortDue(c.due)}` : c.title, count: c.issues.length }));
+  if (property === "blocked") {
+    const blocked = issues.filter(i => i.blocker).length;
+    return [{ value: BLOCKED, title: "Blocked", count: blocked }, { value: NOT_BLOCKED, title: "Not blocked", count: issues.length - blocked }];
+  }
+  const counts = new Map<string, number>();
+  for (const i of issues) for (const v of property === "label" ? i.labels : i.assignees) counts.set(v, (counts.get(v) ?? 0) + 1);
+  const choices = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([value, count]) => ({ value, title: property === "assignee" ? `@${value}` : value, count }));
+  if (property === "assignee") choices.push({ value: NOBODY, title: "Nobody", count: issues.filter(i => !i.assignees.length).length });
+  return choices;
+}
+
+const keeps = (f: BoardFilter, i: BoardIssue) => !f.values.length || (
+  f.property === "label" ? i.labels.some(l => f.values.includes(l))
+    : f.property === "assignee" ? (i.assignees.length ? i.assignees.some(a => f.values.includes(a)) : f.values.includes(NOBODY))
+      : f.property === "blocked" ? f.values.includes(i.blocker ? BLOCKED : NOT_BLOCKED) : true);
+
+/** The columns the filters leave, each with only the issues they keep. A release pill picks columns; the rest pick issues. */
+export function filterBoard(columns: readonly BoardColumn[], filters: readonly BoardFilter[]): BoardColumn[] {
+  const releases = filters.filter(f => f.property === "release").flatMap(f => f.values);
+  return columns.filter(c => !releases.length || releases.includes(c.key)).map(c => ({ ...c, issues: c.issues.filter(i => filters.every(f => keeps(f, i))) }));
+}
+
+/** A pill's words: "Label", "Label: bug", "Label: bug, ux", "Label: bug +2". */
+export function pillText(filter: BoardFilter, choices: readonly FilterChoice[]): string {
+  const name = propertyTitle(filter.property);
+  const titles = filter.values.map(v => choices.find(c => c.value === v)?.title.split(" · ")[0] ?? v);
+  if (!titles.length) return name;
+  return `${name}: ${titles.length <= 2 ? titles.join(", ") : `${titles[0]} +${titles.length - 1}`}`;
+}
+
 /** Which column a point lands in, from each column's left edge and width; null when outside them all. */
 export function columnAt(x: number, rects: readonly ({ x: number; width: number } | undefined)[]): number | null {
   const i = rects.findIndex(r => r && x >= r.x && x < r.x + r.width);

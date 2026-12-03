@@ -14,6 +14,7 @@ const files = fs.readdirSync(root, { recursive: true, encoding: "utf8" }).filter
 
 // Fields that sit inside something that already draws the boundary, or that are a line of a list, and why.
 const INNER: Record<string, string> = {
+  "components/IssueBoard.tsx:searchInput": "the Issues board's search, inside its box with the magnifier and the clear button",
   "components/Messaging.tsx:input": "the composer's field, inside the composer's box",
   "components/Omnibar.tsx:input": "the search field, inside the search panel's header",
   "app/new-channel.tsx:nameInput": "inside a shared field that shows # or a lock before the name",
