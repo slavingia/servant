@@ -120,3 +120,14 @@ test("every Xcode group gets its own file reference, so the widget and share tar
   const plugins = appJson.expo.plugins.map((p: unknown) => (Array.isArray(p) ? p[0] : p));
   assert.ok(plugins.indexOf("./plugins/with-unique-group-files") < plugins.indexOf("expo-widgets"), "runs after expo-widgets and expo-sharing");
 });
+
+test("a tap on the Android widget opens the app at the path its target names", () => {
+  const { providerSource, widgetNames } = require("../../plugins/with-widget-open-app.js");
+  assert.deepEqual(widgetNames({ plugins: appJson.expo.plugins }), ["AgentsWidget"]);
+  const kt = providerSource("com.example.servant", "AgentsWidget", "servant");
+  assert.match(kt, /class AgentsWidgetProvider : ExpoWidgetsAppWidgetProvider\("AgentsWidget"\)/);
+  assert.match(kt, /"servant:\/\/\/" \+ target\.removePrefix\("open:"\)/);
+  assert.match(kt, /super\.onReceive\(context, intent\)/);
+  const plugins = appJson.expo.plugins.map((p: unknown) => (Array.isArray(p) ? p[0] : p));
+  assert.ok(plugins.indexOf("./plugins/with-widget-open-app") < plugins.indexOf("expo-widgets"), "runs after expo-widgets writes the provider");
+});

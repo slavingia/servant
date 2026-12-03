@@ -140,9 +140,11 @@
       ],
       "./plugins/with-share-extension-name",
       "./plugins/with-unique-group-files",
+      "./plugins/with-widget-open-app",
       [
         "expo-widgets",
         {
+          "enableAndroid": true,
           "bundleIdentifier": "com.example.servant.widgets",
           "groupIdentifier": "group.com.example.servant",
           "enablePushNotifications": true,
@@ -162,6 +164,13 @@
                   "accessoryCircular"
                 ],
                 "initialLayout": "widgets/AgentsWidget.tsx"
+              },
+              "android": {
+                "targetCellWidth": 4,
+                "targetCellHeight": 2,
+                "minWidth": 250,
+                "minHeight": 110,
+                "initialLayout": "widgets/AgentsWidget.android.tsx"
               }
             }
           ]

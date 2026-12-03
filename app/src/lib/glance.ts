@@ -1,4 +1,4 @@
-// The home screen widget and Lock Screen Live Activities exist on iPhone only (glance.ios.ts). Elsewhere: nothing.
+// The home screen widget and Lock Screen Live Activities: glance.ios.ts on iPhone, glance.android.ts (widget only) on Android. On the web: nothing.
 import type { Account, Chat } from './server';
 
 export const glanceSupported = false;
