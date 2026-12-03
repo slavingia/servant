@@ -7,6 +7,7 @@ import { isDesktop } from "../lib/desktop";
 import { useLiveActions, useLiveList, useLivePresence, useLiveUnread } from "../lib/live";
 import { groupPresenceDot } from "../lib/message-status";
 import { refreshProjects, useProjects } from "../lib/projects-store";
+import { pickable } from "../lib/new-chat-choice";
 import { sortChannels, withPositions } from "../lib/channel-sort";
 import { useChannelSort } from "../lib/channel-sort-store";
 import { useSession } from "../lib/session";
@@ -124,8 +125,8 @@ export function Sidebar() {
         </View>)}
 
         <Section title="Projects" open={projectsOpen} onToggle={() => setProjectsOpen(v => !v)} addLabel="New project" onAdd={() => setNaming(true)}>
-          {(projects?.list ?? []).map(p => <NavItem key={p.id} icon="project" label={p.name} selected={pathname === "/project" && params.id === p.id} onPress={() => go(pathname, { pathname: "/project", params: { id: p.id } })} />)}
-          {projects && !projects.list.length ? <NavItem quiet icon="plus" label="New project" onPress={() => setNaming(true)} /> : null}
+          {pickable(projects).map(p => <NavItem key={p.id} icon="project" label={p.name} selected={pathname === "/project" && params.id === p.id} onPress={() => go(pathname, { pathname: "/project", params: { id: p.id } })} />)}
+          {projects && !pickable(projects).length ? <NavItem quiet icon="plus" label="New project" onPress={() => setNaming(true)} /> : null}
         </Section>
 
         {features.channels ? <Section title="Channels" open={channelsOpen} onToggle={() => setChannelsOpen(v => !v)} addLabel="Create a channel" onAdd={() => go(pathname, "/new-channel")}>

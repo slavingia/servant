@@ -17,6 +17,7 @@ import { CHANNEL_SORTS, sortChannels, withPositions } from "../lib/channel-sort"
 import { setChannelSort, setPendingOrder, useChannelSort } from "../lib/channel-sort-store";
 import { NewProjectDialog } from "./NewProjectDialog";
 import { refreshProjects, useProjects } from "../lib/projects-store";
+import { pickable } from "../lib/new-chat-choice";
 import { api } from "../lib/server";
 import { type Conversation, type BrowseChannel, type Project } from "../lib/server";
 import { useChannelDiscovery } from "../lib/channel-discovery";
@@ -114,11 +115,13 @@ const ChannelRows = memo(function ChannelRows({ archived, conversations, error, 
     rows.push(...archivedDms.map(c => ({ kind: "dm" as const, id: c.id, conversation: c })));
   } else if (conversations !== null) {
     // Projects first: they hold the team's releases, chats, notes and files. Hidden with the Unread filter (nothing to count).
-    if (!unreadOnly && (account.user.role === "owner" || (projects?.list.length ?? 0) > 0)) {
+    // The project Prototyping builds in is left out: new agent chats offer it as Prototyping.
+    const listed = pickable(projects);
+    if (!unreadOnly && (account.user.role === "owner" || listed.length > 0)) {
       rows.push({ kind: "section", id: "projects-section" });
       if (projectsOpen) {
-        rows.push(...(projects?.list ?? []).map(p => ({ kind: "project" as const, id: `project-${p.id}`, project: p })));
-        if (projects && !projects.list.length) rows.push({ kind: "note", id: "empty-projects", text: "No projects" });
+        rows.push(...listed.map(p => ({ kind: "project" as const, id: `project-${p.id}`, project: p })));
+        if (projects && !listed.length) rows.push({ kind: "note", id: "empty-projects", text: "No projects" });
         rows.push({ kind: "action", id: "new-project" });
       }
     }
