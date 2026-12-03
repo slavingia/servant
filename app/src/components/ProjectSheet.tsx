@@ -22,7 +22,7 @@ export function ProjectSheet({ visible, projects, vibe = true, vibeLinks, select
   const styles = useStyles();
   const { colors } = useTheme();
   const options: { id: string | null; name: string; description?: string }[] = [
-    { id: null, name: "Agent" },
+    { id: null, name: "Agent", description: "Just the agent, with no project" },
     // Prototyping is the design prototypes project too: one row, with where pages are served and the backup.
     ...(vibe ? [{ id: VIBE_CHOICE, name: "Prototyping", description: vibeDescription(vibeLinks) }] : []),
     ...projects.map(p => ({ id: p.id, name: p.name, description: p.description || p.repo || undefined })),
