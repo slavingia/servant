@@ -165,8 +165,6 @@ try {
     const code = output.stdout.match(/Invite code:\s*(\S+)/)?.[1];
     assert.ok(code, 'Fixture invite was created');
     const paired = account(await api('POST', '/v1/pair', { code, device: 'Browser E2E', terms: { version: TERMS_VERSION, items: TERMS_ITEMS } }));
-    // The onboarding tour would cover the screen; these people have seen it. An older checkout has no tour to close.
-    await testFetch(data, `${apiUrl}/v1/tour/seen`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${paired.token}` }, body: '{}' });
     return paired;
   };
   // Ana owns the server. Jo holds Social media; Pat does not.

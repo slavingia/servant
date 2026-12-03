@@ -127,6 +127,17 @@ async function pair(role, name) {
   return r.json.token;
 }
 
+test("joining answers with the agent's welcome to open, and there is no tour any more", async () => {
+  const code = mod.createInvite({ name: "New Joiner", role: "member" });
+  const r = await api("POST", "/v1/pair", { body: { terms: ACCEPT, code: code.toLowerCase(), device: "Test phone" } });
+  assert.equal(r.status, 201, r.text);
+  assert.match(r.json.welcome?.conversationId ?? "", /^dm/);
+  assert.equal(r.json.tour, undefined);
+  const list = (await api("GET", "/v1/conversations", { token: r.json.token })).json.conversations;
+  assert.equal(list.find(c => c.agentDm)?.id, r.json.welcome.conversationId);
+  assert.equal((await api("GET", "/v1/tour", { token: r.json.token })).status, 404);
+});
+
 test("the server-wide banner reaches signed-in apps from config, and turns off", async () => {
   const token = await pair("member", "Banner Reader");
   const file = path.join(dataDir, "config.json");

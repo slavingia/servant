@@ -145,7 +145,6 @@ Working as a team
 - [The log](docs/log.md): what is planned, in progress, blocked and done, changed by telling Agent
 - [The log in Jira](docs/jira.md): the field mapping, the jira-sync skill and a CSV import
 - [Projects](docs/projects.md) and [sharing a prototype](docs/prototype-reviews.md): a link by email, and comments that arrive in the prototype's chat
-- [The onboarding tour](docs/onboarding-tour.md): a new person sees their access level, their daily limit and where their data goes
 - [The design system](docs/design-system.md): shared tokens, components and navigation
 
 ## Features

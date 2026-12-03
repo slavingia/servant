@@ -1,7 +1,7 @@
-// The roles a person can say they have, in the tour and on their profile. This is the one list: edit it here and
-// the tour, the profile and the People list follow, because the server sends it to the app (GET /v1/tour).
+// The roles a person can say they have, on their profile. This is the one list: edit it here and
+// the profile, the People list and the agent's onboarding note (onboarding-note.mjs) follow.
 //
-// A role describes someone's work. It tailors the tour's example and the first asks it suggests, and it shows
+// A role describes someone's work. It tailors the first asks the agent suggests, and it shows
 // beside their name. It is never read by anything that decides what an agent may do: not the access level
 // (`agentTier`), the daily limit, entitlements, approvals or the network gate. A person sets their own
 // (PATCH /v1/people/me), so if it opened anything, people would be giving themselves access.
@@ -9,7 +9,7 @@
 // Each role has:
 //   id      what is stored on the person (`jobRole`). Keep it once people have chosen it.
 //   label   what people see.
-//   task    a small piece of work, read after "Ask for": the tour's example.
+//   task    a small piece of work: an example of what to ask.
 //   asks    first things to ask the agent. Each opens a new agent chat with the words filled in, so write
 //           them to work on any agent, including one that can only read and write text.
 export const JOB_ROLES = [

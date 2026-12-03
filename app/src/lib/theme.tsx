@@ -8,7 +8,7 @@ export type { ColorScheme, ThemeColors } from "./theme-colors";
 export { APP_ICON_COLOR, onBrandScrollbar, onBrandTint } from "./theme-colors";
 
 // Shared type, space and shape stay constant across appearances.
-// `stack` is the gap between things stacked one above another on a page (the onboarding tour uses it throughout).
+// `stack` is the gap between things stacked one above another on a page.
 export const space = { xxs: 4, xs: 8, sm: 12, md: 16, side: 16, stack: 20, lg: 24, xl: 32, xxl: 48 };
 export const radius = { sm: 6, md: 10, lg: 12, xl: 24, pill: 999 };
 

@@ -75,14 +75,12 @@ try {
     assert.ok(response.ok, `${method} ${route}: ${response.status} ${JSON.stringify(json)}`);
     return json;
   };
-  const account = paired => ({ ...paired, serverUrl: apiUrl, serverKey: serverIdentity(data).publicKey, serverName: 'Example team', tourDue: false, tourClosed: true });
+  const account = paired => ({ ...paired, serverUrl: apiUrl, serverKey: serverIdentity(data).publicKey, serverName: 'Example team' });
   const pair = async (name, role) => {
     const output = await run(process.execPath, [serverEntry, 'invite', '--name', name, '--role', role], { env });
     const code = output.stdout.match(/Invite code:\s*(\S+)/)?.[1];
     assert.ok(code, 'Fixture invite was created');
     const paired = account(await api('POST', '/v1/pair', { code, device: 'Browser E2E', terms: { version: TERMS_VERSION, items: TERMS_ITEMS } }));
-    // The onboarding tour would cover the screen; these people have seen it.
-    await api('POST', '/v1/tour/seen', {}, paired.token);
     return paired;
   };
   // Ana (owner) > Jo > Pat and Sam; Riley reports straight to Ana.

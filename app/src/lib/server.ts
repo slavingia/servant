@@ -21,7 +21,6 @@ import { normalizeTheme } from './theme-colors.ts';
 import { noteSessionExpired } from './session-expiry';
 import { SESSION_EXPIRED, type SessionInfo } from './session-expiry-rules';
 import type { ConnectPart, ConnectTool, ConnectionStanding, ConnectionsPage } from "./connections.ts";
-import type { TourFacts } from "./tour.ts";
 import type { BoardIssue, IssueBoardData } from "./issue-board.ts";
 export { accountId } from './accounts-store';
 export type { Account, Accounts } from './accounts-store';
@@ -320,7 +319,7 @@ export async function sendEmailCode(invite: Invite, email: string): Promise<{ ch
   return res.json();
 }
 
-export async function pair(invite: Invite, name?: string, terms: TermsAcceptance = termsAcceptance(), email?: EmailProof): Promise<Account> {
+export async function pair(invite: Invite, name?: string, terms: TermsAcceptance = termsAcceptance(), email?: EmailProof): Promise<Account & { welcome?: string }> {
   if (!validServerKey(invite.serverKey)) throw new ServerError("This invite needs an encryption key. Ask your admin for a new invite.", 0, "encryption_required");
   const serverUrl = invite.discovery ? await discover(invite.discovery) : trim(invite.server!);
   let res: SecureResponse;
@@ -335,9 +334,11 @@ export async function pair(invite: Invite, name?: string, terms: TermsAcceptance
   }
   if (!res.ok) throw await readError(res);
   const data = await res.json();
-  const account: Account = { token: data.token, serverUrl, serverKey: invite.serverKey, discovery: invite.discovery, serverName: data.server?.name || data.hub?.name || "Server", user: data.user, banner: bannerFromServer(data.banner), theme: normalizeTheme(data.theme), features: normalizeFeatures(data.features), deepWork: deepWorkFromServer(data.deepWork), ...(data.tour?.due === true ? { tourDue: true } : {}) };
+  const account: Account = { token: data.token, serverUrl, serverKey: invite.serverKey, discovery: invite.discovery, serverName: data.server?.name || data.hub?.name || "Server", user: data.user, banner: bannerFromServer(data.banner), theme: normalizeTheme(data.theme), features: normalizeFeatures(data.features), deepWork: deepWorkFromServer(data.deepWork) };
   await addAccount(account);
-  return account;
+  // A new person's first conversation is the agent's welcome; the app opens it (pair.tsx). It is not saved.
+  const welcome = typeof data.welcome?.conversationId === "string" ? data.welcome.conversationId : undefined;
+  return welcome ? { ...account, welcome } : account;
 }
 
 // The quick tunnel's address changes when the server restarts. Returns the account
@@ -624,10 +625,7 @@ export const api = {
   setPhoto: (a: Account, data: string) => request(a, "/v1/people/me/photo", { method: "PUT", body: JSON.stringify({ data }) }).then(json<{ person: Person }>),
   rename: (a: Account, name: string) => request(a, "/v1/people/me", { method: "PATCH", body: JSON.stringify({ name }) }).then(json<{ user: Account["user"] }>),
   // Your deep work switch (deep-work.ts). Switching off answers with the calls that didn't ring while it was on.
-  // The onboarding tour (lib/tour.ts): what is true for this person here, the role they choose for themselves, and "seen".
-  tour: (a: Account) => request(a, "/v1/tour").then(json<TourFacts>),
   setJobRole: (a: Account, jobRole: string | null) => request(a, "/v1/people/me", { method: "PATCH", body: JSON.stringify({ jobRole }) }).then(json<{ user: Account["user"] }>),
-  tourSeen: (a: Account) => request(a, "/v1/tour/seen", { method: "POST", body: "{}" }).then(json<{ tour: { due: boolean } }>),
   setDeepWork: (a: Account, deepWork: boolean) => request(a, "/v1/people/me", { method: "PATCH", body: JSON.stringify({ deepWork }) }).then(json<{ user: Account["user"]; deepWork: boolean }>),
   removePhoto: (a: Account) => request(a, "/v1/people/me/photo", { method: "DELETE" }).then(json<{ person: Person }>),
   conversations: (a: Account, m?: (a: Account) => void) =>

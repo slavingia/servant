@@ -83,7 +83,7 @@ try {
     body: JSON.stringify({ kind: 'dm', userIds: [pat.user.id, jo.user.id] }) });
   assert.ok(created.ok, 'group DM created');
   const group = (await created.json()).conversation;
-  const account = { token: ana.token, user: ana.user, features: ana.features, theme: ana.theme, serverUrl: apiUrl, serverKey: serverIdentity(data).publicKey, serverName: config.name, tourDue: false, tourClosed: true };
+  const account = { token: ana.token, user: ana.user, features: ana.features, theme: ana.theme, serverUrl: apiUrl, serverKey: serverIdentity(data).publicKey, serverName: config.name };
   const webUrl = process.env.SERVANT_MENTION_WEB_URL || `http://127.0.0.1:${await freePort()}`;
   if (!process.env.SERVANT_MENTION_WEB_URL) {
     webServer = spawn(process.execPath, [path.join(repository, 'app/node_modules/expo/bin/cli'), 'start', '--web', '--localhost', '--port', new URL(webUrl).port],

@@ -89,8 +89,6 @@ try {
     const code = output.stdout.match(/Invite code:\s*(\S+)/)?.[1];
     assert.ok(code, 'Fixture invite was created');
     const paired = account(await api('POST', '/v1/pair', { code, device: 'Browser E2E', terms: { version: TERMS_VERSION, items: TERMS_ITEMS } }));
-    // The onboarding tour would cover the screen; these people have seen it.
-    await api('POST', '/v1/tour/seen', {}, paired.token);
     return paired;
   };
   // Ana (owner) > Jo > Pat.

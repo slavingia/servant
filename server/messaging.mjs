@@ -1107,6 +1107,8 @@ export function createMessaging({ file, users, agentName, managerOf = () => null
         onUsage: usage => { try { onUsage({ eventId: `channel:${trigger.seq}`, userId: trigger.user_id, source: "channel", text: trigger.text, usage }); } catch { /* never fail a reply over stats */ } },
         sessionId,
         userId: trigger.user_id,
+        // Their own conversation with the agent: it is told what it needs to show them around (onboarding-note.mjs).
+        agentDm: isAgentDm(conv),
         fresh: !thread,
         text: prompt,
         restartText: restartPrompt,
@@ -1127,7 +1129,7 @@ export function createMessaging({ file, users, agentName, managerOf = () => null
         const earlier = unseen.slice(0, -recent.length).map((m) => `${m.user_id === AGENT_ID ? "You" : person(m.user_id).name}: ${m.text}`).join("\n");
         answer = read(await askAgent({
           onUsage: usage => { try { onUsage({ eventId: `channel:${trigger.seq}:more`, userId: trigger.user_id, source: "channel", text: trigger.text, usage }); } catch { /* stats only */ } },
-          sessionId, userId: trigger.user_id, fresh: false,
+          sessionId, userId: trigger.user_id, agentDm: isAgentDm(conv), fresh: false,
           text: `[Earlier messages, oldest first. Now answer the message that mentioned you; don't ask again.]\n\n${earlier}`,
           attachments: [], onDelta: (d) => { text += d; saveReply(false); }, onStatus: () => {},
         }));
@@ -1139,7 +1141,7 @@ export function createMessaging({ file, users, agentName, managerOf = () => null
         text = "";
         answer = read(await askAgent({
           onUsage: usage => { try { onUsage({ eventId: `channel:${trigger.seq}:search`, userId: trigger.user_id, source: "channel", text: trigger.text, usage }); } catch { /* stats only */ } },
-          sessionId, userId: trigger.user_id, fresh: false,
+          sessionId, userId: trigger.user_id, agentDm: isAgentDm(conv), fresh: false,
           text: searchForAgent(trigger.user_id, wanted[1], conv, direct),
           attachments: [], onDelta: (d) => { text += d; if (!maybeHidden(text)) saveReply(false); }, onStatus: () => {},
         }));

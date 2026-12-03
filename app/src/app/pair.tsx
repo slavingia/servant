@@ -83,11 +83,12 @@ export default function Pair() {
     }
   };
 
-  const signedIn = (a: Account) => {
+  const signedIn = ({ welcome, ...a }: Account & { welcome?: string }) => {
     setAccount(a);
     // The pairing answer already says what this server uses; land on Home or the agent accordingly.
-    // Someone who has just joined starts with the tour (tour.tsx); leaving it lands where they would have.
-    router.replace(a.tourDue ? "/tour" : landingHref(a.features ? normalizeFeatures(a.features) : ALL_FEATURES));
+    router.replace(landingHref(a.features ? normalizeFeatures(a.features) : ALL_FEATURES));
+    // Someone who has just joined is shown around by the agent: its welcome opens on top, and Back lands there.
+    if (welcome) router.push({ pathname: "/c/[id]", params: { id: welcome } });
   };
   const title = <Stack.Screen options={{ title: existing || claim ? "Signing in" : "Joining" }} />;
 

@@ -100,8 +100,6 @@ export default ({ text }) => { if (/pay now/i.test(text)) { fs.writeFileSync("ap
   const out = await run(process.execPath, [serverEntry, 'invite', '--name', 'Pat Tester', '--role', 'owner'], { env });
   const code = out.stdout.match(/Invite code:\s*(\S+)/)?.[1];
   const paired = await api('POST', '/v1/pair', { code, device: 'Browser E2E', terms: { version: TERMS_VERSION, items: TERMS_ITEMS } });
-  // The tour is marked seen, so it does not open over the screens under test.
-  await api('POST', '/v1/tour/seen', {}, paired.token);
   const owner = { ...paired, serverUrl: apiUrl, serverKey: serverIdentity(data).publicKey, serverName: 'Live prototyping test' };
   assert.equal((await api('GET', `/v1/projects/${PROJECT}`, undefined, owner.token)).project.live, true, 'the project says its app can be prototyped');
 
@@ -121,12 +119,7 @@ export default ({ text }) => { if (/pay now/i.test(text)) { fs.writeFileSync("ap
   };
   const page = await signedIn({ width: 1280, height: 800 });
   const shot = (name, target = page) => target.screenshot({ path: path.join(artifacts, `${name}.png`) });
-  // A new account lands on the tour at any route: skip it, then go where we meant to.
-  const go = async (target, url) => {
-    await target.goto(url);
-    const skip = target.getByRole('button', { name: 'Skip', exact: true });
-    if (await skip.first().isVisible({ timeout: 4000 }).catch(() => false)) { await skip.first().click(); await delay(500); await target.goto(url); }
-  };
+  const go = async (target, url) => { await target.goto(url); };
 
   // 1. The project page offers it.
   await go(page, `${webUrl}/project?id=${PROJECT}&tab=chats`);

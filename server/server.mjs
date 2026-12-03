@@ -66,7 +66,7 @@ import { createChatMediaStore } from "./chat-media.mjs";
 import { createUsageStore, limitMessage, agentTierOf, startOfDay, AGENT_TIERS, RESEARCHER_TIER, TOKEN_LIMIT_CHOICES, MAX_AGENT_TIER } from "./usage.mjs";
 import { tierCosts } from "./usage-cost.mjs";
 import { jobRoleOf, validJobRole } from "./job-roles.mjs";
-import { tourFacts } from "./tour.mjs";
+import { onboardingNote } from "./onboarding-note.mjs";
 import { createAgentTurns, terminalTurn } from "./agent-turns.mjs";
 import { apiSchema } from "./access-token-openapi.mjs";
 import { readTurnResult, RESULT_INSTRUCTION } from "./turn-result.mjs";
@@ -2093,7 +2093,7 @@ async function handle(req, res, cfg) {
       else invite.usedAt = now();
       // The phone that made a sign-in link can show where it was used.
       if (invite.kind === "sign-in-link") invite.usedDevice = String(body.device || "Phone").slice(0, 80);
-      const user = existing || { id: id("usr"), name, role: invite.role, createdAt: now(), tourDue: true, ...(invite.role === "owner" ? {} : { agentTier: Number.isInteger(invite.agentTier) ? invite.agentTier : loadConfig().defaultAgentTier ?? 0, ...(invite.agentTier === 2 ? { vibeCoder: true } : {}) }) };
+      const user = existing || { id: id("usr"), name, role: invite.role, createdAt: now(), ...(invite.role === "owner" ? {} : { agentTier: Number.isInteger(invite.agentTier) ? invite.agentTier : loadConfig().defaultAgentTier ?? 0, ...(invite.agentTier === 2 ? { vibeCoder: true } : {}) }) };
       const token = crypto.randomBytes(32).toString("base64url");
       const deviceId = id("dev");
       // Every acceptance is kept: who, which version, which checks, when, on which device.
@@ -2115,8 +2115,10 @@ async function handle(req, res, cfg) {
     messaging?.joinDefaults(user.id);
     // A new person's first unread: a question from the agent, with quick answers. Never blocks pairing.
     if (verifiedEmail) emailVerifier.consume(body.emailChallenge);
-    if (isNew) { try { messaging?.welcomeFromAgent(user.id); } catch (error) { console.error("[servant] welcome", error); } }
-    return send(res, 201, { token, user: { id: user.id, name: user.name, role: user.role }, server: { name: cfg.name }, hub: { name: cfg.name }, banner: cfg.banner ?? null, features: featuresFor(cfg), theme: normalizeTheme(cfg.theme), deepWork: inDeepWork(user), tour: { due: user.tourDue === true } });
+    // The app opens it straight away: onboarding is a conversation with the agent (onboarding-note.mjs).
+    let welcome = null;
+    if (isNew) { try { welcome = messaging?.welcomeFromAgent(user.id) ?? null; } catch (error) { console.error("[servant] welcome", error); } }
+    return send(res, 201, { token, user: { id: user.id, name: user.name, role: user.role }, server: { name: cfg.name }, hub: { name: cfg.name }, banner: cfg.banner ?? null, features: featuresFor(cfg), theme: normalizeTheme(cfg.theme), deepWork: inDeepWork(user), ...(welcome?.id ? { welcome: { conversationId: welcome.id } } : {}) });
   }
 
   // Build scripts on this Mac post release notes. Tunnel traffic always carries
@@ -2241,8 +2243,7 @@ async function handle(req, res, cfg) {
   if (method === "GET" && url.pathname === "/v1/me") {
     mutateAuthenticated(req, (_state, current) => { current.device.lastSeenAt = now(); });
     return send(res, 200, { user: { id: user.id, name: user.name, role: user.role, ...(user.emailVerifiedAt ? { emailVerified: true } : {}), ...(jobRoleOf(user) ? { jobRole: jobRoleOf(user) } : {}) },
-      // The onboarding tour (tour.mjs): due once for someone who joined since it existed, until they finish or skip it.
-      tour: { due: user.tourDue === true }, emailRequired: emailSettings(cfg).enabled && !user.emailVerifiedAt, device: { id: device.id, label: device.label }, session: sessions.view(device, user), server: { name: cfg.name }, hub: { name: cfg.name }, features: featuresFor(cfg), banner: cfg.banner ?? null, theme: normalizeTheme(cfg.theme), deepWork: inDeepWork(user), ...(recordsPreservationEnabled(cfg.recordsPreservation) ? { recordsKept: true } : {}), ...(user.role === "owner" && cfg.fileDropDir ? { fileDrop: true } : {}) });
+      emailRequired: emailSettings(cfg).enabled && !user.emailVerifiedAt, device: { id: device.id, label: device.label }, session: sessions.view(device, user), server: { name: cfg.name }, hub: { name: cfg.name }, features: featuresFor(cfg), banner: cfg.banner ?? null, theme: normalizeTheme(cfg.theme), deepWork: inDeepWork(user), ...(recordsPreservationEnabled(cfg.recordsPreservation) ? { recordsKept: true } : {}), ...(user.role === "owner" && cfg.fileDropDir ? { fileDrop: true } : {}) });
   }
 
   if (method === "POST" && url.pathname === "/v1/signout") {
@@ -3074,20 +3075,6 @@ async function handle(req, res, cfg) {
     const jobRole = jobRoleOf(roleSet ? { jobRole: body.jobRole } : user);
     return send(res, 200, { user: { id: user.id, name: name || user.name, role: user.role, ...(jobRole ? { jobRole } : {}) }, deepWork });
   }
-  // The onboarding tour (tour.mjs): what is true for this person on this server. Read only.
-  if (method === "GET" && parts[1] === "tour" && parts.length === 2) {
-    res.setHeader("Cache-Control", "no-store");
-    const state = readState();
-    const costs = tierCosts({ upstreams: { owner: cfg.agent, member: cfg.agent, researcher: cfg.agent }, laneOf: tier => agentLane({ agentTier: tier }, cfg), mix: usageStore().mix({ since: now() - 30 * 24 * 60 * 60 * 1000 }) });
-    return send(res, 200, tourFacts({ user, lane: agentLane(user, cfg), limitFor: person => usageStore().limitFor(person), costs, today: usageStore().leaderboard({ since: startOfDay(now()) }),
-      tierOf: userId => agentTierOf(state.users[userId]), manager: managerOf(state, user), capabilities: capabilitySettings(cfg.agentCapabilities).mode, egress: egressSettings(cfg.agentEgress).mode, serverName: cfg.name, agentName: cfg.agentName }));
-  }
-  // Finished or skipped: the tour is not shown by itself again, on this device or any other. It stays in Settings.
-  if (method === "POST" && parts[1] === "tour" && parts[2] === "seen" && parts.length === 3) {
-    await readAuthorizedBody(req);
-    mutateAuthenticated(req, (state, auth) => { delete state.users[auth.user.id].tourDue; });
-    return send(res, 200, { tour: { due: false } });
-  }
   // Someone who joined before email codes attaches a confirmed work email to their account. Once it is on file,
   // joining with that email on a new device signs in as them, and no one else can claim the address.
   if (method === "POST" && parts[1] === "people" && parts[2] === "me" && parts[3] === "email" && (parts.length === 4 || (parts.length === 5 && parts[4] === "confirm"))) {
@@ -3908,7 +3895,7 @@ function createServices(fixedCfg, { externalWorker = false, autoDrain = true } =
       chat.firstTurnId = turn.id;
       return chat;
     },
-    askAgent: async ({ sessionId, fresh, text, restartText, attachments, onDelta, onUsage = () => {}, userId }) => {
+    askAgent: async ({ sessionId, fresh, text, restartText, attachments, onDelta, onUsage = () => {}, userId, agentDm = false }) => {
       if (usageStore().overLimit(readState().users[userId])) return limitText(readState().users[userId]);
       const cfg = fixedCfg || loadConfig();
       const asker = readState().users[userId];
@@ -3926,7 +3913,7 @@ function createServices(fixedCfg, { externalWorker = false, autoDrain = true } =
       const pieces = createTextStream(piece => stripConnectMarkers(hide(piece)), hide);
       const input = agentInput(text, attachments, { full: fullTurn });
       const result = await whileWorkingFor(cfg, userId, () => mote(cfg).run({ lane: up, session: sessionId, text: input.text, images: input.images, who: writerOf(asker),
-        notes: fullTurn ? connectionNotes(userId, sessionId, { ask: false }) : "", env: fullTurn ? turnEnv(cfg, userId, sessionId) : {}, tools: fullTurn ? checkedTools(cfg, asker) : undefined,
+        notes: [agentDm && asker ? onboardingNote({ user: asker, lane, limitFor: person => usageStore().limitFor(person), manager: managerOf(readState(), asker), capabilities: capabilitySettings(cfg.agentCapabilities).mode, egress: egressSettings(cfg.agentEgress).mode, serverName: cfg.name, agentName: cfg.agentName }) : "", fullTurn ? connectionNotes(userId, sessionId, { ask: false }) : ""].filter(Boolean).join("\n\n"), env: fullTurn ? turnEnv(cfg, userId, sessionId) : {}, tools: fullTurn ? checkedTools(cfg, asker) : undefined,
         onEvent: (name, p) => {
           if (name !== "assistant.delta") return;
           const piece = pieces.push(p.delta || "");
