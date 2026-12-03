@@ -1382,6 +1382,22 @@ async function handleTokenApi(req, res, url, parts, cfg) {
       const text = typeof given.text === "string" ? given.text.trim() : "";
       if (!text) return fail(res, 400, "bad_request", "Send text: what you want to ask or tell your agent");
       if (text.length > INLINE_MESSAGE_CHARS) return fail(res, 413, "too_long", "That message is too long");
+      // Idempotency-Key (issue #101): the same key sent again by the same person answers with the first chat and
+      // message instead of starting another, for as long as that chat is kept. The key is stored only as a hash,
+      // in the shape the turns database already deduplicates on.
+      const key = req.headers["idempotency-key"];
+      if (key !== undefined && (typeof key !== "string" || !/^[\x21-\x7e]{1,255}$/.test(key))) return fail(res, 400, "invalid_idempotency_key", "Idempotency-Key is 1 to 255 visible ASCII characters, such as a UUID");
+      const requestId = key === undefined ? undefined : `api_${crypto.createHash("sha256").update(`${user.id}\n${key}`).digest("hex").slice(0, 40)}`;
+      const keyed = () => requestId && given.chatId === undefined ? Object.values(readState().chats).find(c => c.userId === user.id && !c.deletedAt && c.apiRequestId === requestId) : null;
+      // Checked before the usage and personal-information checks, so the retry of a message already taken is never refused.
+      const replayed = (chat, turn) => { res.setHeader("Idempotent-Replayed", "true"); return send(res, 202, { chatId: chat.id, turnId: turn?.id ?? null, status: turn?.status ?? "queued", read: `/api/v1/agent/${chat.id}`, followUp: followUp(chat.id), replayed: true }); };
+      if (requestId) {
+        const target = given.chatId !== undefined ? state.chats[String(given.chatId)] : keyed();
+        if (target && !target.deletedAt && target.userId === user.id) {
+          const prior = agentTurns.replay({ chat: target, text, attachments: [], requestId });
+          if (prior || given.chatId === undefined) return replayed(target, prior);
+        }
+      }
       if (noAgent(user) || usageStore().overLimit(user)) return fail(res, 429, "usage_limit", limitText(user));
       // The same two checks a message typed in the app gets: no credentials in chat, and a warning before personal information.
       const typed = tokenRefusal(text);
@@ -1395,14 +1411,17 @@ async function handleTokenApi(req, res, url, parts, cfg) {
       if (given.chatId !== undefined) {
         const chat = state.chats[String(given.chatId)];
         if (!chat || chat.deletedAt || chat.userId !== user.id || !chat.hermesSessionId) return fail(res, 404, "not_found", "No such chat of yours");
-        const turn = agentTurns.enqueue({ chat, user, device, text, attachments: [] });
+        const turn = agentTurns.enqueue({ chat, user, device, text, attachments: [], requestId });
         mutateState(s => { const active = s.chats[chat.id]; if (active) { active.updatedAt = now(); delete active.archivedAt; } });
         if (privateTimer) void agentTurns.processNext();
         return send(res, 202, { chatId: chat.id, turnId: turn.id, status: turn.status, read: `/api/v1/agent/${chat.id}`, followUp: followUp(chat.id) });
       }
       if (!workChatStarter) return fail(res, 503, "agent_unavailable", "The agent isn't running on this server");
+      // Again, with nothing awaited between this look and the chat being written: two retries sent together make one chat.
+      const raced = keyed();
+      if (raced) return replayed(raced, agentTurns.replay({ chat: raced, text, attachments: [], requestId }));
       let chat;
-      try { chat = await workChatStarter({ userId: user.id, deviceId: device.id, title: text.replace(/\s+/g, " ").slice(0, 60), where: "an access token", transcript: text, shared: false, asWritten: true }); }
+      try { chat = await workChatStarter({ userId: user.id, deviceId: device.id, title: text.replace(/\s+/g, " ").slice(0, 60), where: "an access token", transcript: text, shared: false, asWritten: true, requestId, beforeEnqueue: requestId ? c => { c.apiRequestId = requestId; } : undefined }); }
       catch (error) { if (error?.status) throw error; return fail(res, 503, "agent_unavailable", "The agent didn't take the message. Try again in a moment"); }
       if (privateTimer) void agentTurns.processNext();
       return send(res, 202, { chatId: chat.id, turnId: chat.firstTurnId, status: "queued", read: `/api/v1/agent/${chat.id}`, followUp: followUp(chat.id) });
@@ -3841,7 +3860,7 @@ function createServices(fixedCfg, { externalWorker = false, autoDrain = true } =
     onUsage: recordUsage,
     // @agent in a channel or DM asked for real work: open a shared agent chat for the person who
     // asked, with the conversation as its first message, and start the agent on it.
-    startWorkChat: workChatStarter = async ({ userId, deviceId, title, where, transcript, projectId, shared = true, beforeEnqueue, asWritten = false }) => {
+    startWorkChat: workChatStarter = async ({ userId, deviceId, title, where, transcript, projectId, shared = true, beforeEnqueue, asWritten = false, requestId }) => {
       const cfg = fixedCfg || loadConfig();
       const state = readState();
       const user = state.users[userId];
@@ -3863,7 +3882,7 @@ function createServices(fixedCfg, { externalWorker = false, autoDrain = true } =
       mutateState(s => { s.chats[chatId] = chat; });
       // A message the person wrote themselves (through /api/v1/) goes to the agent as they wrote it.
       const text = (asWritten ? transcript : `${user.name} asked for this in ${where}. Do the work here${shared ? "; others can follow along" : ""}.\n\n${transcript}`).slice(0, INLINE_MESSAGE_CHARS);
-      const turn = serviceTurns.enqueue({ chat, user, device, text, attachments: [] });
+      const turn = serviceTurns.enqueue({ chat, user, device, text, attachments: [], requestId });
       chat.firstTurnId = turn.id;
       return chat;
     },

@@ -113,3 +113,35 @@ test("a token revoked during a wait gets no answer at the end of it (#97)", asyn
   await testFetch(directory, `${base}/v1/tokens/${id}`, { method: "DELETE", headers: { Authorization: `Bearer ${people.pat.device}` } });
   assert.equal((await waiting).status, 401);
 });
+
+test("the same Idempotency-Key sent again makes one chat and one message (#101)", async () => {
+  const key = { "Idempotency-Key": crypto.randomUUID() };
+  const first = await shell(people.pat.token, "POST", "/agent", { text: "Count the refunds" }, key);
+  const again = await shell(people.pat.token, "POST", "/agent", { text: "Count the refunds" }, key);
+  assert.deepEqual([first.status, again.status, again.json.chatId, again.json.turnId, again.json.replayed, again.headers.get("idempotent-replayed")],
+    [202, 202, first.json.chatId, first.json.turnId, true, "true"]);
+  assert.equal(first.json.replayed, undefined);
+  const chat = await settle(first.json.chatId);
+  assert.equal(chat.turns.length, 1, "one message, one reply");
+  assert.equal((await shell(people.pat.token, "POST", "/agent", { text: "Something else" }, key)).json.error.code, "request_conflict");
+  assert.equal((await shell(people.pat.token, "POST", "/agent", { text: "Count the refunds" }, key)).json.turnId, first.json.turnId, "still the first after the reply");
+  // Another person's identical key is theirs alone.
+  const theirs = await shell(people.sam.token, "POST", "/agent", { text: "Count the refunds" }, key);
+  assert.equal(theirs.status, 202); assert.notEqual(theirs.json.chatId, first.json.chatId);
+  // In a chat that exists, a follow-up with a key is sent once.
+  const more = { "Idempotency-Key": "follow-up-0001" };
+  const one = await shell(people.pat.token, "POST", "/agent", { text: "Shorter", chatId: first.json.chatId }, more);
+  const two = await shell(people.pat.token, "POST", "/agent", { text: "Shorter", chatId: first.json.chatId }, more);
+  assert.deepEqual([two.json.turnId, two.json.replayed], [one.json.turnId, true]);
+  assert.equal((await settle(first.json.chatId, 2)).turns.length, 2);
+  for (const bad of ["", "x".repeat(256), "has space"]) assert.equal((await shell(people.pat.token, "POST", "/agent", { text: "Hi" }, { "Idempotency-Key": bad })).json?.error?.code, "invalid_idempotency_key", JSON.stringify(bad));
+});
+
+test("two retries sent at the same moment still make one chat (#101)", async () => {
+  const key = { "Idempotency-Key": crypto.randomUUID() };
+  const both = await Promise.all([1, 2, 3].map(() => shell(people.pat.token, "POST", "/agent", { text: "Race me" }, key)));
+  assert.deepEqual(both.map(r => r.status), [202, 202, 202]);
+  assert.equal(new Set(both.map(r => r.json.chatId)).size, 1);
+  assert.equal(new Set(both.map(r => r.json.turnId)).size, 1);
+  assert.equal((await shell(people.pat.token, "GET", "/agent")).json.chats.filter(c => c.title === "Race me").length, 1);
+});
