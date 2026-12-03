@@ -176,6 +176,30 @@ test('worker shutdown waits for its current answer and leaves queued jobs for re
   } finally { next.close(); }
 });
 
+test('a worker asked to stop while a reply never ends gives up after its patience and takes new work again', async t => {
+  const dir = fixture(t);
+  const started = deferred(), finish = deferred();
+  let asked = 0;
+  const m = messaging(dir, { askAgent: async () => { if (++asked > 1) return 'Second answered'; started.resolve(); return finish.promise; } });
+  const c = channel(m);
+  m.post(c, 'a', '@agent first');
+  const worker = await startWorker({ directory: dir, intervalMs: 0, createServices: () => ({ messaging: m,
+    push: { enqueue: () => {}, drain: async () => {}, shutdown: async () => {} } }) });
+  const running = worker.tickAgent();
+  await started.promise;
+  const stopping = worker.shutdown({ patienceMs: 30 });
+  assert.equal(await worker.tickPrivate(), false);  // while it drains, nothing new starts
+  assert.equal(await stopping, false);  // the reply did not end: the worker did not close
+  assert.throws(() => acquireWorkerLock(dir), /Another Servant worker/);  // and still owns the data
+  finish.resolve('First answered late');
+  await running;
+  m.post(c, 'a', '@agent second');
+  await worker.tickAgent();
+  assert.equal(m.db.prepare("SELECT COUNT(*) AS n FROM agent_jobs WHERE status='done'").get().n, 2);
+  assert.equal(await worker.shutdown({ patienceMs: 1000 }), true);  // asked again with nothing running, it closes
+  const release = acquireWorkerLock(dir); release();
+});
+
 test('production worker entrypoint starts, processes durable work through the configured agent, and exits gracefully', async t => {
   const dir = fixture(t);
   const agent = fakeMote(dir, { reply: 'Production worker fixture complete' });
