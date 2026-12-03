@@ -20,13 +20,16 @@ test("the state is said before the address, so a long address is cut short and t
   assert.ok(line?.text.startsWith("Not verified"));
 });
 
-// The words only help if both places that show the address use them. Guard that wiring: the list row and the person
-// sheet draw the same line, with the icon as the mark (no "!" typed in front) and without turning the whole line red.
-test("People shows the same email line in the list and in the person sheet", () => {
-  const source = fs.readFileSync(path.join(import.meta.dirname, "../app/(tabs)/members.tsx"), "utf8");
-  assert.equal((source.match(/<EmailNote /g) ?? []).length, 2, "one component, used by the list row and the sheet");
-  assert.doesNotMatch(source, /"! "/, "no exclamation mark typed in as an icon");
-  const note = source.slice(source.indexOf("function EmailNote"), source.indexOf("export default function Members"));
+// The words only help if both places that show the address use them. Guard that wiring: the list row on People and
+// the person's page draw the same line, with the icon as the mark (no "!" typed in front) and without turning it red.
+test("People and the person's page show the same email line", () => {
+  const read = (file: string) => fs.readFileSync(path.join(import.meta.dirname, file), "utf8");
+  for (const file of ["../app/(tabs)/members.tsx", "../app/person/[id].tsx"]) {
+    const source = read(file);
+    assert.equal((source.match(/<EmailNote /g) ?? []).length, 1, `${file} draws the one component`);
+    assert.doesNotMatch(source, /"! "/, "no exclamation mark typed in as an icon");
+  }
+  const note = read("../components/EmailNote.tsx");
   assert.match(note, /name="warning"/, "the warning icon is the mark");
-  assert.doesNotMatch(note, /<Text[^>]*colors\.red/, "the words stay in the caption color");
+  assert.doesNotMatch(note, /emailText: \{[^}]*colors\.red/, "the words stay in the caption color");
 });

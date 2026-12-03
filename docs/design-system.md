@@ -437,9 +437,11 @@ status, an owner, a project) is a radio in a `radiogroup`, not a button. A
 button that is on or off (a reaction you added, a muted microphone, dictation)
 sets `aria-pressed`. The open page in the sidebar and the open server set
 `aria-current`. When two parts of
-a sheet compete for room, make them sections with one open at a time, as the
-person sheet does for the role and the daily limit: the closed one says what is
-chosen, the open one has room to explain each choice.
+a sheet compete for room, make them sections with one open at a time: the closed
+one says what is chosen, the open one has room to explain each choice. When a
+person or thing has more to show than a sheet holds, give it a page, as People
+does: tapping someone opens their page with the org chart, log, chats, role and
+daily limit in cards, and the row keeps a one-tap Message button.
 
 ## Screen states
 

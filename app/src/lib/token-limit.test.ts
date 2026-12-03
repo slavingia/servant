@@ -43,11 +43,11 @@ test("no agent, nothing to limit", () => {
 });
 
 // The list only helps if the sheet uses it, and uses nothing else for the limit. Guard that wiring.
-test("the person sheet offers the limit as that one list, with no separate switch", () => {
-  const source = fs.readFileSync(path.join(import.meta.dirname, "../app/(tabs)/members.tsx"), "utf8");
-  assert.match(source, /limitRows\(managed, directory\?\.roleLimits, directory\?\.roleCosts\)\.map/);
+test("the person's page offers the limit as that one list, with no separate switch", () => {
+  const source = fs.readFileSync(path.join(import.meta.dirname, "../app/person/[id].tsx"), "utf8");
+  assert.match(source, /limitRows\(person, directory\?\.roleLimits, directory\?\.roleCosts\)\.map/);
   assert.doesNotMatch(source, /limitChip/, "a list like the roles, not a row of chips");
-  assert.match(source, /limitApplies\(managed\)/, "hidden for someone with no agent");
+  assert.match(source, /limitApplies\(person\)/, "hidden for someone with no agent");
   assert.doesNotMatch(source, /<Switch\b/, "no switch beside the list");
   assert.doesNotMatch(source, /Tier default/, "the sheet calls these roles, not tiers");
 });
@@ -144,12 +144,13 @@ test("one sentence under the limits says what the dollar figures assume", () => 
   assert.equal(costNote(undefined), "");
 });
 
-test("the person sheet shows the cost under each role, beside each limit, and what it assumes", () => {
-  const source = fs.readFileSync(path.join(import.meta.dirname, "../app/(tabs)/members.tsx"), "utf8");
+test("the person's page shows the cost under each role, beside each limit, and what it assumes", () => {
+  const source = fs.readFileSync(path.join(import.meta.dirname, "../app/person/[id].tsx"), "utf8");
   assert.match(source, /roleCosts: result\.tierCosts/, "taken from what the server sends an owner");
   assert.match(source, /const cost = roleCostLine\(t\.tier, directory\?\.roleLimits, directory\?\.roleCosts\);/);
   assert.match(source, /\{cost \? <Text testID=\{`tier-cost-\$\{t\.tier\}`\} style=\{styles\.optionHint\}>\{unbroken\(cost\)\}<\/Text> : null\}/);
   assert.match(source, /accessibilityHint=\{\[t\.hint, cost\]\.filter\(Boolean\)\.join\("\. "\)\}/, "a screen reader hears it too");
-  assert.match(source, /limitSummary\(managed, directory\?\.roleLimits, directory\?\.roleCosts\)/);
-  assert.match(source, /<Text testID="limit-cost-note" style=\{\[styles\.sectionNote, styles\.sectionFootnote\]\}>\{costNote\(directory\?\.roleCosts\?\.\[String\(managed\.agentTier \?\? 0\)\]\)\}<\/Text>/);
+  assert.match(source, /limitSummary\(person, directory\?\.roleLimits, directory\?\.roleCosts\)/);
+  assert.match(source, /const roleCost = directory\?\.roleCosts\?\.\[String\(person\.agentTier \?\? 0\)\];/);
+  assert.match(source, /<Text testID="limit-cost-note" style=\{styles\.cardNote\}>\{costNote\(roleCost\)\}<\/Text>/);
 });

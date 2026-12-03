@@ -75,12 +75,15 @@ try {
     assert.ok(response.ok, `${method} ${route}: ${response.status} ${JSON.stringify(json)}`);
     return json;
   };
-  const account = paired => ({ ...paired, serverUrl: apiUrl, serverKey: serverIdentity(data).publicKey, serverName: 'Example team' });
+  const account = paired => ({ ...paired, serverUrl: apiUrl, serverKey: serverIdentity(data).publicKey, serverName: 'Example team', tourDue: false, tourClosed: true });
   const pair = async (name, role) => {
     const output = await run(process.execPath, [serverEntry, 'invite', '--name', name, '--role', role], { env });
     const code = output.stdout.match(/Invite code:\s*(\S+)/)?.[1];
     assert.ok(code, 'Fixture invite was created');
-    return account(await api('POST', '/v1/pair', { code, device: 'Browser E2E', terms: { version: TERMS_VERSION, items: TERMS_ITEMS } }));
+    const paired = account(await api('POST', '/v1/pair', { code, device: 'Browser E2E', terms: { version: TERMS_VERSION, items: TERMS_ITEMS } }));
+    // The onboarding tour would cover the screen; these people have seen it.
+    await api('POST', '/v1/tour/seen', {}, paired.token);
+    return paired;
   };
   // Ana (owner) > Jo > Pat and Sam; Riley reports straight to Ana.
   const ana = await pair('Ana Ruiz', 'owner');
@@ -108,6 +111,7 @@ try {
     const opened = await context.newPage();
     opened.setDefaultTimeout(60000);
     opened.on('pageerror', error => pageErrors.push(error.message));
+    opened.on('console', message => { if (message.type() === 'error' && /unique "key"/.test(message.text())) pageErrors.push(message.text()); });
     await opened.goto(`${webUrl}/members`);
     await opened.getByText('Riley Kim', { exact: true }).first().waitFor();
     return opened;
@@ -117,7 +121,11 @@ try {
 
   if (before) {
     await shot(await newPage(pat, phone), 'before-people-phone.png');
-    await shot(await newPage(ana, desktop), 'before-people-desktop.png');
+    const ownerBefore = await newPage(ana, desktop);
+    await shot(ownerBefore, 'before-people-desktop.png');
+    await ownerBefore.getByRole('tab', { name: 'Org chart', exact: true }).click();
+    await ownerBefore.getByRole('button', { name: 'Actions for Pat Tester', exact: true }).click();
+    await shot(ownerBefore, 'before-person-sheet-desktop.png');
     console.log(`org-chart-e2e: before captures saved in ${path.relative(repository, shots)}`);
   } else {
     // A member on a phone: the chart, who they report to, and inviting a manager who isn't here yet.
@@ -129,8 +137,15 @@ try {
     assert.equal(await member.getByTestId(`org-line-${pat.user.id}`).innerText(), 'Reports to Jo Park');
     const names = await member.locator('[data-testid^="org-line-"]').evaluateAll(nodes => nodes.map(n => n.getAttribute('data-testid')));
     assert.deepEqual(names, [ana, jo, pat, sam].map(p => `org-line-${p.user.id}`).concat(names.slice(4)), 'each manager is followed by their reports');
-    assert.equal(await member.getByRole('button', { name: 'Actions for Pat Tester' }).count(), 0, 'a member who manages nobody has no sheet for anyone');
     await shot(member, 'org-chart-phone.png');
+    // Tapping someone opens their page. A member who manages nobody can't change anyone's manager there.
+    await member.getByTestId(`person-${pat.user.id}`).first().click();
+    await member.getByTestId('person-reports-to').getByText('Reports to Jo Park', { exact: true }).waitFor();
+    assert.equal(await member.getByTestId('change-manager').count(), 0, 'a member who manages nobody changes no manager');
+    assert.equal(await member.getByText('What their agent can do', { exact: true }).count(), 0);
+    await shot(member, 'person-page-member-phone.png');
+    await member.goBack();
+    await member.getByRole('tab', { name: 'Org chart', exact: true }).click();
     await member.getByTestId('invite-manager').click();
     await shot(member, 'invite-manager-name-phone.png');
     await member.getByTestId('make-manager-invite').click();
@@ -151,28 +166,30 @@ try {
     await member.getByText('You report to Lee Chen. They decide what your agent may reach.', { exact: true }).waitFor();
     await shot(member, 'org-chart-after-invite-phone.png');
 
-    // A manager who isn't an owner: a sheet for their report with the manager choice and nothing else.
+    // A manager who isn't an owner: their report's page offers the manager choice and nothing else.
     const manager = await newPage(jo, phone);
-    await manager.getByRole('tab', { name: 'Org chart', exact: true }).click();
-    await manager.getByRole('button', { name: 'Actions for Pat Tester', exact: true }).click();
+    await manager.getByTestId(`person-${pat.user.id}`).first().click();
+    await manager.getByTestId('change-manager').click();
     await manager.getByRole('radio', { name: 'Jo Park manages Pat Tester', exact: true }).waitFor();
     assert.equal(await manager.getByText('What their agent can do', { exact: true }).count(), 0, "a manager can't change the role");
     assert.equal(await manager.getByRole('button', { name: 'Remove Pat Tester' }).count(), 0, "or remove anyone");
-    await shot(manager, 'manager-sheet-phone.png');
+    await shot(manager, 'person-page-manager-phone.png');
 
     // The owner on a wide screen: the whole chart, then Pat handed from Jo to Riley.
     const owner = await newPage(ana, desktop);
     await owner.getByRole('tab', { name: 'Org chart', exact: true }).click();
     await owner.getByTestId(`org-line-${jo.user.id}`).waitFor();
     await shot(owner, 'org-chart-desktop.png');
-    await owner.getByRole('button', { name: 'Actions for Pat Tester', exact: true }).click();
-    await owner.getByRole('button', { name: /^Manager/ }).click();
+    await owner.getByTestId(`person-${pat.user.id}`).first().click();
+    await owner.getByTestId('person-role').waitFor();
+    await owner.getByRole('button', { name: 'Remove Pat Tester' }).waitFor();
+    await shot(owner, 'person-page-owner-desktop.png');
+    await owner.getByTestId('change-manager').click();
     assert.equal(await owner.getByRole('radio', { name: 'Jo Park manages Pat Tester', exact: true }).getAttribute('aria-checked'), 'true');
-    await shot(owner, 'manager-sheet-desktop.png');
+    await shot(owner, 'person-page-change-manager-desktop.png');
     await owner.getByRole('radio', { name: 'Riley Kim manages Pat Tester', exact: true }).click();
-    await owner.getByRole('radio', { name: 'Riley Kim manages Pat Tester', exact: true, checked: true }).waitFor();
-    await owner.getByRole('button', { name: 'Done', exact: true }).click();
-    await owner.getByText('Reports to Riley Kim', { exact: true }).waitFor();
+    await owner.getByTestId('person-reports-to').getByText('Reports to Riley Kim', { exact: true }).waitFor();
+    await shot(owner, 'person-page-after-change-desktop.png');
     const list = (await api('GET', '/v1/people', undefined, ana.token)).people;
     assert.equal(list.find(p => p.name === 'Pat Tester').managerId, list.find(p => p.name === 'Riley Kim').id, 'the server has the new manager');
     assert.deepEqual(pageErrors, [], 'no page errors');

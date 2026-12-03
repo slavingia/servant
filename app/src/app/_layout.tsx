@@ -148,6 +148,7 @@ function SessionNavigation() {
         <Stack.Screen name="browse" options={{ headerShown: false }} />
         <Stack.Screen name="archived-channels" options={{ title: "Archived", ...sidebarScreen }} />
         <Stack.Screen name="channel-info" options={{ title: "Details", ...childScreen }} />
+        <Stack.Screen name="person/[id]" options={{ title: "", ...childScreen }} />
         <Stack.Screen name="files" options={{ title: "Files", ...childScreen }} />
         <Stack.Screen name="project" options={{ title: "Project", ...childScreen }} />
         <Stack.Screen name="app-preview" options={{ title: "App preview", ...childScreen }} />
