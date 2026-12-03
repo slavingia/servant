@@ -236,7 +236,7 @@ export default function Chats() {
               <Button label="Show active conversations" kind="secondary" onPress={() => setView("active")} style={styles.emptyAction} />
             </View>
           ) : chats === null ? (
-            error ? <Button label="Try again" kind="link" busy={refreshing} onPress={() => { setRefreshing(true); void load().finally(() => setRefreshing(false)); }} style={styles.retry} /> : <ServeLoader accessibilityLabel="Loading agent conversations" style={{ marginTop: space.xl }} />
+            error ? <Button label="Try again" kind="link" busy={refreshing} onPress={() => { setRefreshing(true); void load().finally(() => setRefreshing(false)); }} style={styles.retry} /> : <View />
           ) : (
             <View style={styles.empty}>
               <Text accessibilityRole="header" style={styles.emptyTitle}>No conversations yet</Text>
@@ -328,6 +328,10 @@ export default function Chats() {
         }}
         contentContainerStyle={{ paddingBottom: space.xxl }}
       />
+      {/* First load: the ball sits in the middle of the whole screen, not under the header. */}
+      {chats === null && !error ? <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+        <ServeLoader accessibilityLabel="Loading agent conversations" style={{ flex: 1 }} />
+      </View> : null}
       <ConfirmDialog visible={!!deleting} title="Delete this conversation?"
         description={deleteDescription("agent-chat", account.recordsKept === true)}
         confirmLabel="Delete conversation" busy={busyId !== null} error={actionError}
