@@ -55,7 +55,15 @@ test("the Log is a timeline by day, not a board: no columns, no column picker, n
 });
 
 test("the one thing to do is Change with Agent: a new chat with the first words written, and nothing sent", () => {
-  for (const source of [list, timeline]) assert.match(source, /<Button testID="log-change" label="Change with Agent" compact busy=\{busy\} onPress=\{\(\) => void change\(\)\} \/>/);
+  assert.match(list, /<Button testID="log-change" label="Change with Agent" compact busy=\{busy\} onPress=\{\(\) => void change\(\)\} \/>/);
+  // The owner: "Chat with an agent box à la normal agent chat at bottom of page and copy to clipboard icon. This will get
+  // rid of those two buttons." The Log itself has a message box at the bottom instead of "Change with Agent" and
+  // "Copy update" buttons: what is typed goes to a new chat with Agent, which opens and sends it.
+  assert.doesNotMatch(timeline, /testID="log-change"|label="Copy update"/);
+  assert.match(screen, /<Composer draftKey="log-ask" projectId=\{project\} placeholder="Tell Agent what to change in the log" allowAttachments=\{false\} clearOnSend onSend=\{ask\} \/>/);
+  assert.match(screen, /openNewChat\(account, project \? \{ projectId: project \} : \{\}, \{ ask: `\$\{logDraft\(\)\}\$\{text\.trim\(\)\}` \}\);/);
+  const chatScreen = read("app/chat/[id].tsx");
+  assert.match(chatScreen, /asked\.current = true;\n    router\.setParams\(\{ ask: undefined \}\);\n    void send\(ask\);/, "sent once, and not again on coming back");
   assert.match(timeline, /await changeWithAgent\(account, logDraft\(entry\), entry\?\.projectId\);/);
   assert.match(timeline, /<LogEntry key=\{opened\.id\} account=\{account\} entry=\{opened\} busy=\{busy\} onClose=\{\(\) => setOpenId\(null\)\} onChange=\{\(\) => void change\(opened\)\} \/>/);
   assert.match(list, /<Button testID="log-entry-change" label="Change with Agent" compact busy=\{busy\} onPress=\{onChange\} \/>/, "and from an entry's details, about that entry");
@@ -110,7 +118,8 @@ test("every control is at least 44 points by its own size, and the options are i
     assert.deepEqual(controls.filter(name => !["styles.row", "styles.proposal", "StyleSheet.absoluteFill"].includes(name)), []);
   }
   assert.match(timeline, /icon: \{ type: "sfSymbol" as const, name: "line\.3\.horizontal\.decrease" \}, tintColor: colors\.blue, hidesSharedBackground: true, onPress: openMenu/, "the system's own button on iOS");
-  assert.match(timeline, /: \{ headerRight: \(\) => <View style=\{styles\.headerMenu\}><IconButton testID="log-menu" icon="sort" label=\{menuLabel\} onPress=\{openMenu\} \/><\/View> \}\}/);
+  assert.match(timeline, /icon: \{ type: "sfSymbol" as const, name: "doc\.on\.doc" \}, tintColor: colors\.blue, hidesSharedBackground: true, onPress: openCopy/, "copy is an icon too");
+  assert.match(timeline, /: \{ headerRight: \(\) => <View style=\{styles\.headerMenu\}><IconButton testID="log-copy" icon="copy" label=\{copyLabel\} onPress=\{openCopy\} \/><IconButton testID="log-menu" icon="sort" label=\{menuLabel\} onPress=\{openMenu\} \/><\/View> \}\}/);
 });
 
 test("the screen is called Log everywhere a person reads its name; the address stays /todos", () => {

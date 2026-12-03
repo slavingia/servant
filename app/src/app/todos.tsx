@@ -1,10 +1,12 @@
 import { useCallback, useRef, useState } from "react";
-import { AppState, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { AppState, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { BallRefreshControl } from "../components/BallRefreshControl";
 import { Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { LogTimeline } from "../components/LogTimeline";
+import { Composer } from "../components/Messaging";
+import { openNewChat } from "../lib/new-chat";
 import { mergeDays, type TimelineDay } from "../lib/log-timeline";
-import { todoFilterSummary } from "../lib/todo-list";
+import { logDraft, todoFilterSummary } from "../lib/todo-list";
 import { useFeatures } from "../lib/features";
 import { useProjects } from "../lib/projects-store";
 import { accountId, api, ServerError, type Account, type TodoItem } from "../lib/server";
@@ -13,8 +15,8 @@ import { radius, space, typography, createThemedStyles } from "../lib/theme";
 import { ServeLoader } from "../components/ServeLoader";
 
 // The Log: a timeline of what happened, newest day first, for every entry you can see. Yours, the ones for you, and
-// your projects'. It is read here and changed by telling Agent ("Change with Agent"); nothing on this screen adds,
-// edits, moves or deletes an entry. Filter it by person, project or release, and copy an update to paste elsewhere.
+// your projects'. It is read here and changed by telling Agent in the message box at the bottom, which starts a
+// chat with Agent like any other; nothing on this screen adds, edits, moves or deletes an entry. Filter it by person, project or release, and copy an update to paste elsewhere.
 // ?project= and ?release= open a filtered log (a project page links here) and ?id= opens one entry's details. The
 // route is still /todos, so links and notifications from before the rename keep working.
 type Scope = "mine" | "all";
@@ -115,7 +117,15 @@ function LogScreen({ account, params }: { account: Account; params: { id?: strin
     </> : null}
   </View>;
   const summary = todoFilterSummary({ mine: scope === "mine", project: chosen?.name, release: chosen?.releases.find(r => r.id === release)?.name, done: false });
+  // The message box sends its words to a new chat with Agent (in the chosen project), the chat opens, and the reply is
+  // written there.
+  const ask = async (text: string) => {
+    if (!text.trim()) return false;
+    openNewChat(account, project ? { projectId: project } : {}, { ask: `${logDraft()}${text.trim()}` });
+    return true;
+  };
   return (
+    <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={Platform.OS === "ios" ? 100 : 0}>
     <ScrollView style={styles.root} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" scrollEventThrottle={200}
       onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => { if (contentSize.height - contentOffset.y - layoutMeasurement.height < NEAR_END) void more(); }}
       refreshControl={<BallRefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}>
@@ -125,6 +135,8 @@ function LogScreen({ account, params }: { account: Account; params: { id?: strin
       {shown === null ? <ServeLoader style={{ marginTop: space.xl }} />
         : <LogTimeline account={account} days={shown.days} todos={shown.todos} more={next !== null} loadingMore={loadingMore} onMore={() => void more()} filters={filters} filterSummary={summary} showProject={!project} canPlan={features.channels} openEntry={params.id} onReload={() => void load()} empty={current ? EMPTY : ""} />}
     </ScrollView>
+    <Composer draftKey="log-ask" projectId={project} placeholder="Tell Agent what to change in the log" allowAttachments={false} clearOnSend onSend={ask} />
+    </KeyboardAvoidingView>
   );
 }
 

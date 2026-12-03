@@ -447,7 +447,7 @@ function OptionsSheet({ id, title, onRename, shared, projectId, projectShared, o
 function ChatConversation({ account }: { account: Account }) {
   const styles = useStyles();
   const { colors } = useTheme();
-  const { id, title, compose, forward, forwardAuthor, forwardWhere, forwardText, forwardFiles } = useLocalSearchParams<{ id: string; title?: string; compose?: string; forward?: string; forwardAuthor?: string; forwardWhere?: string; forwardText?: string; forwardFiles?: string }>();
+  const { id, title, compose, ask, forward, forwardAuthor, forwardWhere, forwardText, forwardFiles } = useLocalSearchParams<{ id: string; title?: string; compose?: string; ask?: string; forward?: string; forwardAuthor?: string; forwardWhere?: string; forwardText?: string; forwardFiles?: string }>();
   const { setAccount } = useSession();
   const { refreshAgent } = useLiveActions();
   // What this chat showed the last time it was open (lib/chat-cache.ts): its messages, the "Worked for" lines
@@ -824,6 +824,17 @@ function ChatConversation({ account }: { account: Account }) {
     const command = how !== "queue" && !attachments.length && text.trim().startsWith("/") ? runCommand(text.trim()) : Promise.resolve(null);
     void command.then(handled => handled !== null ? settle(handled) : deliver(text, attachments, () => settle(true), how === "queue").then(settle, () => settle(false)), () => settle(false));
   });
+
+  // A message typed somewhere else to start this chat (the Log's message box) is sent once the chat is open, then
+  // dropped from the address so coming back to the chat does not send it again.
+  const asked = useRef(false);
+  useEffect(() => {
+    if (!ask || asked.current || messages === null || loadError) return;
+    asked.current = true;
+    router.setParams({ ask: undefined });
+    void send(ask);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ask, messages === null, loadError]);
 
   const deliver = async (text: string, attachments: Upload[], onAccepted: () => void, later = false) => {
     const body = text.trim();
