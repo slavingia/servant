@@ -45,7 +45,8 @@ Invoke-RestMethod "$Servant/me" -Headers $Headers
 | `GET /api/v1/work?q=words` | Everything you are working on with the agent: prototypes, the app previews of your projects, and your own agent chats. Each has a `kind` (`prototype`, `app` or `chat`), and `canShare`. |
 | `POST /api/v1/work/<id>/shares` | Send a prototype or a project's app preview for review. The same body and answer as for a prototype. |
 | `POST /api/v1/work` | `{ "project": "permits", "folder": "pages/permit-claim" }` puts a copy of a folder of a project on the server so it can be sent for review. See [A folder from a project](#a-folder-from-a-project). |
-| `POST /api/v1/agent` | `{ "text": "…" }` starts a new private chat with your agent; add `"chatId"` to continue one of yours. Answers at once; the agent works in the background. |
+| `POST /api/v1/agent` | `{ "text": "…" }` starts a new private chat with your agent. To follow up, send the `"chatId"` you were given: a new chat knows nothing of an earlier one, and the answer says so in `followUp`. Answers at once; the agent works in the background. |
+| `GET /api/v1/agent` | Your 20 most recent agent chats, newest first: how a later session finds the chat to continue. |
 | `GET /api/v1/agent/<chatId>` | Whether the agent is still working, and the messages with its replies. |
 | `POST /api/v1/feedback` | `{ "kind": "bug", "text": "…", "where": "…" }` reports something that broke, was slow, got in the way or was confusing. `kind` is `bug`, `friction`, `slow`, `confusing` or `idea`, and can be left out. |
 | `GET /api/v1/feedback` | Your own reports and what became of each. |

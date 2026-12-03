@@ -312,6 +312,11 @@ test("a message to your own agent, and its answer read back", async () => {
   assert.equal((await app("pat", "GET", `chats/${sent.json.chatId}`)).status, 200);
   assert.equal((await shell(people.sam.token, "GET", `/agent/${sent.json.chatId}`)).status, 404, "not someone else's to read");
   assert.equal((await shell(people.ana.token, "GET", `/agent/${sent.json.chatId}`)).status, 404, "not even the owner's, through a token");
+  // The answer says how to follow up, and the chat is in the list a later session reads to find it.
+  assert.match(sent.json.followUp, new RegExp(`"chatId": "${sent.json.chatId}"[^]*knows nothing of this one`));
+  const listed = (await shell(people.pat.token, "GET", "/agent")).json.chats;  // newest first
+  assert.deepEqual(listed.slice(0, 1).map(c => [c.chatId, c.title, c.working, c.read]), [[sent.json.chatId, "Summarize the refund prototype", false, `/api/v1/agent/${sent.json.chatId}`]]);
+  assert.deepEqual((await shell(people.sam.token, "GET", "/agent")).json.chats.map(c => c.chatId).includes(sent.json.chatId), false, "only your own");
   // One more message in the same chat.
   const more = await shell(people.pat.token, "POST", "/agent", { text: "Shorter", chatId: sent.json.chatId });
   assert.equal(more.status, 202);
