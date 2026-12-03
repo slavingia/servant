@@ -32,7 +32,7 @@ Every answer is JSON. An error has \`error.code\` and \`error.message\`; the mes
 | \`POST /work\` | Body \`{ "project": "permits", "folder": "pages/permit-claim", "title": "Permit claim page" }\`. Puts a copy of that folder of a project you are in on the server, so it can be sent for review. The folder needs an \`index.html\`, and it must be a folder inside the project: a whole project is refused. Answers with the \`work\` (its \`id\` and \`url\`) and \`share\`, the address to send it from. Send it again after changes to replace the copy; links stay the same. |
 | \`POST /agent\` | Body \`{ "text": "…" }\` starts a new chat with your agent. To follow up, send the \`"chatId"\` you were given: a new chat knows nothing of an earlier one. Answers at once with \`chatId\` and \`turnId\`; the agent works in the background. |
 | \`GET /agent\` | Your 20 most recent agent chats, newest first, each with its \`chatId\`, \`title\` and whether the agent is \`working\`: how to find a chat to continue from another session. |
-| \`GET /agent/<chatId>\` | \`working\` (true while the agent is busy), and the messages so far with the agent's \`reply\` to each. While a reply runs it has \`partial: true\`, \`activity\` (what the agent is doing now) and \`steps\`; the chat has \`lastActivityAt\` and the server's \`now\`. A long command can be quiet for minutes, so a quiet \`lastActivityAt\` alone doesn't mean it stalled. |
+| \`GET /agent/<chatId>\` | \`working\` (true while the agent is busy), and the messages so far with the agent's \`reply\` to each. While a reply runs it has \`partial: true\`, \`activity\` (what the agent is doing now) and \`steps\`; the chat has \`lastActivityAt\` and the server's \`now\`. A long command can be quiet for minutes, so a quiet \`lastActivityAt\` alone doesn't mean it stalled. Add \`?wait=60\` (seconds, at most 60) to hold the answer until the agent is done or the time is up: no loop of your own. |
 | \`POST /feedback\` | Body \`{ "kind": "bug", "text": "what happened", "where": "what you were doing" }\`. Tells the people who run Servant that something broke, was slow, got in the way or was confusing. \`kind\` is \`bug\`, \`friction\`, \`slow\`, \`confusing\` or \`idea\`. Up to 4,000 characters, five reports an hour. |
 | \`GET /feedback\` | Your own reports and what became of each. |
 
@@ -92,7 +92,7 @@ Ask your agent something and wait for the answer:
 \`\`\`powershell
 $body = @{ text = "Summarize what changed in the refund prototype this week" } | ConvertTo-Json
 $sent = Invoke-RestMethod "$Servant/agent" -Method Post -Headers $Headers -ContentType "application/json" -Body $body
-do { Start-Sleep 5; $chat = Invoke-RestMethod "$Servant/agent/$($sent.chatId)" -Headers $Headers } while ($chat.working)
+do { $chat = Invoke-RestMethod "$Servant/agent/$($sent.chatId)?wait=60" -Headers $Headers } while ($chat.working)
 $chat.turns[-1].reply
 \`\`\`
 

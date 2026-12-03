@@ -83,3 +83,33 @@ test("while a reply runs, the chat says what the agent is doing and when it last
   assert.deepEqual([done.lastActivityAt, last.partial, last.activity, last.steps], [null, undefined, undefined, undefined]);
   assert.equal(typeof last.finishedAt, "number");
 });
+
+test("?wait holds the answer until the reply is done, or until the time is up (#97)", async () => {
+  const quick = await shell(people.pat.token, "POST", "/agent", { text: "Hello" });
+  const waited = await shell(people.pat.token, "GET", `/agent/${quick.json.chatId}?wait=20`);
+  assert.equal(waited.status, 200);
+  assert.deepEqual([waited.json.working, waited.json.turns.at(-1).reply], [false, "You said: Hello"], "one request, the whole answer");
+
+  const slow = await shell(people.pat.token, "POST", "/agent", { text: "SLOW again" });
+  const started = Date.now();
+  const early = await shell(people.pat.token, "GET", `/agent/${slow.json.chatId}?wait=1`);
+  const took = Date.now() - started;
+  assert.equal(early.json.working, true, "the time ran out first");
+  assert.ok(took >= 900 && took < 3000, `waited about a second (${took} ms)`);
+  for (const bad of ["x", "-1", "1.5", "999999"]) assert.equal((await shell(people.pat.token, "GET", `/agent/${slow.json.chatId}?wait=${bad}`)).status, 400, bad);
+  assert.equal((await shell(people.sam.token, "GET", `/agent/${slow.json.chatId}?wait=5`)).status, 404, "not someone else's to wait on");
+  const done = await shell(people.pat.token, "GET", `/agent/${slow.json.chatId}?wait=60`);
+  assert.deepEqual([done.json.working, done.json.turns.at(-1).reply], [false, "Slow done"]);
+});
+
+test("a token revoked during a wait gets no answer at the end of it (#97)", async () => {
+  const response = await testFetch(directory, `${base}/v1/tokens`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${people.pat.device}` }, body: JSON.stringify({ name: "Brief" }) });
+  const brief = await response.json();
+  const slow = await shell(brief.token, "POST", "/agent", { text: "SLOW once more" });
+  const waiting = shell(brief.token, "GET", `/agent/${slow.json.chatId}?wait=30`);
+  await sleep(300);
+  const listed = await (await testFetch(directory, `${base}/v1/tokens`, { headers: { Authorization: `Bearer ${people.pat.device}` } })).json();
+  const id = listed.tokens.find(t => t.name === "Brief").id;
+  await testFetch(directory, `${base}/v1/tokens/${id}`, { method: "DELETE", headers: { Authorization: `Bearer ${people.pat.device}` } });
+  assert.equal((await waiting).status, 401);
+});

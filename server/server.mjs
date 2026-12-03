@@ -1179,6 +1179,27 @@ async function shareAppPreview(project, email, asker, cfg, { name = "" } = {}) {
   return { ...made.share, link: `${origin}/review/${made.token}` };
 }
 
+// GET /api/v1/agent/<chatId>?wait=N: the longest hold (PowerShell gives up after 100 seconds, and proxies drop idle
+// connections near there), how many one token may hold at once (more answer straight away), and the waits now held,
+// which a shutdown ends.
+const API_WAIT_MAX_S = 60, API_WAITS_PER_TOKEN = 4;
+const apiWaitsByToken = new Map();
+const apiWaiters = new Set();
+function waitForIdleChat(chatId, ms, res) {
+  return new Promise(resolve => {
+    const until = Date.now() + ms;
+    let timer;
+    const end = () => { clearTimeout(timer); apiWaiters.delete(end); res.off("close", end); resolve(); };
+    const look = () => {
+      if (res.destroyed || Date.now() >= until || !agentTurns || !agentTurns.latest(chatId).some(t => !terminalTurn(t))) return end();
+      timer = setTimeout(look, Math.min(500, Math.max(0, until - Date.now())));
+      timer.unref?.();
+    };
+    apiWaiters.add(end); res.once("close", end);
+    look();
+  });
+}
+
 /**
  * /api/v1/: what a personal access token can do (docs/access-tokens.md). Plain HTTPS with `Authorization: Bearer
  * svt_…`, for a shell or a script where the app and its encryption can't run. It is a short list on purpose: who
@@ -1388,8 +1409,26 @@ async function handleTokenApi(req, res, url, parts, cfg) {
     }
     // Where a chat of yours stands: whether the agent is still working, and what was said, newest last.
     if (method === "GET" && parts[2] === "agent" && parts.length === 4) {
-      const chat = state.chats[parts[3]];
-      if (!chat || chat.deletedAt || chat.userId !== user.id) return fail(res, 404, "not_found", "No such chat of yours");
+      const mineToRead = () => { const c = readState().chats[parts[3]]; return c && !c.deletedAt && c.userId === user.id ? c : null; };
+      let chat = mineToRead();
+      if (!chat) return fail(res, 404, "not_found", "No such chat of yours");
+      // ?wait=N (issue #97): hold the answer until no reply is running or N seconds (at most 60) pass, so a script
+      // needs no loop of its own. Turns may run in another process, so this looks at the turns database twice a
+      // second rather than waiting for an event. It answers the same way either way; `working` says which it was.
+      const asked = url.searchParams.get("wait");
+      if (asked !== null && !/^\d{1,5}$/.test(asked)) return fail(res, 400, "bad_request", "wait is a whole number of seconds, 0 to 60");
+      const waitMs = Math.min(API_WAIT_MAX_S, Number(asked || 0)) * 1000;
+      if (waitMs && agentTurns.latest(chat.id).some(t => !terminalTurn(t)) && (apiWaitsByToken.get(held.id) || 0) < API_WAITS_PER_TOKEN) {
+        apiWaitsByToken.set(held.id, (apiWaitsByToken.get(held.id) || 0) + 1);
+        try { await waitForIdleChat(chat.id, waitMs, res); }
+        finally { const left = apiWaitsByToken.get(held.id) - 1; if (left > 0) apiWaitsByToken.set(held.id, left); else apiWaitsByToken.delete(held.id); }
+        if (res.destroyed || res.writableEnded) return undefined;
+        // Anything could have changed while it waited: the token, the person, the chat.
+        const still = accessTokens().check(presented), now_ = readState().users[user.id];
+        if (!still || !now_ || isRemoved(now_)) return fail(res, 401, "unauthorized", "That token isn't valid. It may have expired or been revoked. Make a new one in Servant under You, then Access tokens");
+        chat = mineToRead();
+        if (!chat) return fail(res, 404, "not_found", "No such chat of yours");
+      }
       const turns = agentTurns.latest(chat.id).reverse();
       const running = turns.filter(t => !terminalTurn(t));
       const working = running.length > 0;
@@ -4191,6 +4230,7 @@ export function startServer(fixedCfg) {
   // This does not make overlapping API processes safe against the same data.
   server.drain = () => {
     draining = true;
+    for (const end of [...apiWaiters]) end();
     messaging?.closeEvents();
     if (externalWorker) for (const close of [...privateStreams]) close();
   };
