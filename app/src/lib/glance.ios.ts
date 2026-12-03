@@ -3,6 +3,7 @@
 // while the phone is locked (server/live-activities.mjs). glance.ts is the same surface doing nothing elsewhere.
 import { AppState } from 'react-native';
 import { applicationId } from 'expo-application';
+import Constants from 'expo-constants';
 import { after, type LiveActivity } from 'expo-widgets';
 import AgentsWidget from '../../widgets/AgentsWidget';
 import AgentActivity from '../../widgets/AgentActivity';
@@ -12,7 +13,8 @@ import type { Account, Chat } from './server';
 import { getItem, setItem } from './storage';
 import { normalizeTheme } from './theme-colors';
 
-export const glanceSupported = true;
+// A build made with SERVANT_IOS_WIDGETS=0 has no widget extension (app.config.js): do nothing then.
+export const glanceSupported = Constants.expoConfig?.extra?.iosWidgets !== false;
 
 type Props = AgentActivityProps & { accent?: string };
 type Shown = { activity: LiveActivity<Props>; props: Props; token?: string };
@@ -114,12 +116,14 @@ async function sync(a: Account, chats: Chat[]) {
 
 // Called with each fresh list of your agent chats.
 export function syncGlance(a: Account, chats: Chat[]) {
+  if (!glanceSupported) return Promise.resolve();
   queue = queue.then(() => sync(a, chats)).catch(() => {});
   return queue;
 }
 
 // Signed out: nothing about your chats stays on the Home or Lock Screen.
 export function clearGlance() {
+  if (!glanceSupported) return Promise.resolve();
   queue = queue.then(async () => {
     AgentsWidget.updateSnapshot(widgetProps(null, { previews: false, now: Date.now() }));
     await recover();

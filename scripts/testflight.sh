@@ -45,6 +45,8 @@ BUNDLE_ID=${BUNDLE_ID:-com.example.servant}
 APP_PROFILE=${SERVANT_IOS_APP_PROFILE:-"Servant Push App Store"}
 SHARE_PROFILE=${SERVANT_IOS_SHARE_PROFILE:-${SHARE_PROFILE:-"Servant Share App Store"}}
 WIDGETS_PROFILE=${SERVANT_IOS_WIDGETS_PROFILE:-"Servant Widgets App Store"}
+# SERVANT_IOS_WIDGETS=0: no widget extension (app.config.js drops it), so no widgets profile is needed.
+WIDGETS=yes; [ "${SERVANT_IOS_WIDGETS:-}" = 0 ] && WIDGETS=
 SIGNING=${SERVANT_IOS_SIGNING:-manual}
 AUTH=()
 case "$SIGNING" in
@@ -63,7 +65,7 @@ OUT=$HOME/wt/servant-build/$BUILD
 # Check the three profiles before prebuild or CocoaPods does any work. A successful
 # simulator build does not prove these App Store profiles have the App Group.
 [ "$SIGNING" = automatic ] || python3 "$ROOT/scripts/ios-share-release.py" preflight --bundle-id "$BUNDLE_ID" --team-id "$TEAM_ID" \
-  --app-profile "$APP_PROFILE" --share-profile "$SHARE_PROFILE" --widgets-profile "$WIDGETS_PROFILE"
+  --app-profile "$APP_PROFILE" --share-profile "$SHARE_PROFILE" ${WIDGETS:+--widgets-profile "$WIDGETS_PROFILE"}
 mkdir -p "$OUT"
 cd "$APP"
 
@@ -86,7 +88,7 @@ if [ -n "${SERVANT_RUBY:-}" ]; then RUBY=$SERVANT_RUBY; RUBY_GEM_HOME=${GEM_HOME
 elif [ -x /opt/homebrew/opt/ruby/bin/ruby ] && env -u GEM_HOME -u GEM_PATH /opt/homebrew/opt/ruby/bin/ruby -rxcodeproj -e 1 2>/dev/null; then RUBY=/opt/homebrew/opt/ruby/bin/ruby; RUBY_GEM_HOME=; CLEAN=(env -u GEM_HOME -u GEM_PATH)
 elif [ -x /opt/homebrew/opt/ruby/bin/ruby ] && [ -d /opt/homebrew/opt/cocoapods/libexec ]; then RUBY=/opt/homebrew/opt/ruby/bin/ruby; RUBY_GEM_HOME=/opt/homebrew/opt/cocoapods/libexec
 else RUBY=ruby; RUBY_GEM_HOME=${GEM_HOME:-}; fi
-"${CLEAN[@]}" ${RUBY_GEM_HOME:+GEM_HOME=$RUBY_GEM_HOME} ${RUBY_GEM_HOME:+GEM_PATH=$RUBY_GEM_HOME} SIGNING="$SIGNING" TEAM_ID="$TEAM_ID" APP_PROFILE="$APP_PROFILE" SHARE_PROFILE="$SHARE_PROFILE" WIDGETS_PROFILE="$WIDGETS_PROFILE" BUILD="$BUILD" "$RUBY" -rxcodeproj -e 'p=Xcodeproj::Project.open("ios/Servant.xcodeproj"); sign=lambda{|name,profile,extra| t=p.targets.find{|x|x.name==name} or abort("no target #{name}"); t.build_configurations.each{|c| c.build_settings.merge!((ENV["SIGNING"]=="automatic" ? {"CODE_SIGN_STYLE"=>"Automatic","DEVELOPMENT_TEAM"=>ENV["TEAM_ID"],"PROVISIONING_PROFILE_SPECIFIER"=>""} : {"CODE_SIGN_STYLE"=>"Manual","DEVELOPMENT_TEAM"=>ENV["TEAM_ID"],"PROVISIONING_PROFILE_SPECIFIER"=>profile,"CODE_SIGN_IDENTITY"=>"Apple Distribution"}).merge(extra))}}; sign.("Servant",ENV["APP_PROFILE"],{}); sign.("expo-sharing-extension",ENV["SHARE_PROFILE"],{"CURRENT_PROJECT_VERSION"=>ENV["BUILD"]}); sign.("ExpoWidgetsTarget",ENV["WIDGETS_PROFILE"],{"CURRENT_PROJECT_VERSION"=>ENV["BUILD"]}); p.save'
+"${CLEAN[@]}" ${RUBY_GEM_HOME:+GEM_HOME=$RUBY_GEM_HOME} ${RUBY_GEM_HOME:+GEM_PATH=$RUBY_GEM_HOME} SIGNING="$SIGNING" TEAM_ID="$TEAM_ID" APP_PROFILE="$APP_PROFILE" SHARE_PROFILE="$SHARE_PROFILE" WIDGETS_PROFILE="$WIDGETS_PROFILE" WIDGETS="$WIDGETS" BUILD="$BUILD" "$RUBY" -rxcodeproj -e 'p=Xcodeproj::Project.open("ios/Servant.xcodeproj"); sign=lambda{|name,profile,extra| t=p.targets.find{|x|x.name==name} or abort("no target #{name}"); t.build_configurations.each{|c| c.build_settings.merge!((ENV["SIGNING"]=="automatic" ? {"CODE_SIGN_STYLE"=>"Automatic","DEVELOPMENT_TEAM"=>ENV["TEAM_ID"],"PROVISIONING_PROFILE_SPECIFIER"=>""} : {"CODE_SIGN_STYLE"=>"Manual","DEVELOPMENT_TEAM"=>ENV["TEAM_ID"],"PROVISIONING_PROFILE_SPECIFIER"=>profile,"CODE_SIGN_IDENTITY"=>"Apple Distribution"}).merge(extra))}}; sign.("Servant",ENV["APP_PROFILE"],{}); sign.("expo-sharing-extension",ENV["SHARE_PROFILE"],{"CURRENT_PROJECT_VERSION"=>ENV["BUILD"]}); sign.("ExpoWidgetsTarget",ENV["WIDGETS_PROFILE"],{"CURRENT_PROJECT_VERSION"=>ENV["BUILD"]}) unless ENV["WIDGETS"].to_s.empty?; p.save'
 
 cat > "$OUT/ExportOptions.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -95,7 +97,7 @@ cat > "$OUT/ExportOptions.plist" <<EOF
   <key>method</key><string>app-store-connect</string>
   <key>teamID</key><string>$TEAM_ID</string>
   <key>signingStyle</key><string>$SIGNING</string>
-$([ "$SIGNING" = automatic ] || printf '  <key>provisioningProfiles</key><dict><key>%s</key><string>%s</string><key>%s.share</key><string>%s</string><key>%s.widgets</key><string>%s</string></dict>\n' "$BUNDLE_ID" "$APP_PROFILE" "$BUNDLE_ID" "$SHARE_PROFILE" "$BUNDLE_ID" "$WIDGETS_PROFILE")  <key>destination</key><string>export</string>
+$([ "$SIGNING" = automatic ] || printf '  <key>provisioningProfiles</key><dict><key>%s</key><string>%s</string><key>%s.share</key><string>%s</string>%s</dict>\n' "$BUNDLE_ID" "$APP_PROFILE" "$BUNDLE_ID" "$SHARE_PROFILE" "${WIDGETS:+<key>$BUNDLE_ID.widgets</key><string>$WIDGETS_PROFILE</string>}")  <key>destination</key><string>export</string>
 </dict></plist>
 EOF
 

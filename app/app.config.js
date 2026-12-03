@@ -53,8 +53,20 @@ function withOptionalFirebase(config) {
 // when building. The address is fixed in the build; the app never changes it
 // at runtime, so the version built into the app always remains as the fallback
 // if the server is unreachable or has nothing for this build. See docs/ota.md.
+// The iPhone widget and Live Activities need their own App ID and an App Store profile carrying the
+// app group. SERVANT_IOS_WIDGETS=0 builds iOS without that extension (Android keeps its widget): the
+// app then hides the Lock Screen setting and never touches widgets (lib/glance.ios.ts).
+function withoutIosWidgets(config) {
+  if ((process.env.SERVANT_IOS_WIDGETS || "").trim() !== "0") return config;
+  return {
+    ...config,
+    plugins: (config.plugins || []).filter(plugin => (Array.isArray(plugin) ? plugin[0] : plugin) !== "expo-widgets"),
+    extra: { ...config.extra, iosWidgets: false },
+  };
+}
+
 module.exports = ({ config: base }) => {
-  const config = withOptionalFirebase(withBundleId(base, bundleId()));
+  const config = withoutIosWidgets(withOptionalFirebase(withBundleId(base, bundleId())));
   const url = (process.env.SERVANT_OTA_URL || "").trim();
   if (!url) return config;
   if (!/^https:\/\/[^\s/]+\/ota\/manifest$/.test(url) && !/^http:\/\/(127\.0\.0\.1|localhost|10\.0\.2\.2)(:\d+)?\/ota\/manifest$/.test(url)) {
