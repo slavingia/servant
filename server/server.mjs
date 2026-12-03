@@ -68,6 +68,7 @@ import { tierCosts } from "./usage-cost.mjs";
 import { jobRoleOf, validJobRole } from "./job-roles.mjs";
 import { tourFacts } from "./tour.mjs";
 import { createAgentTurns, terminalTurn } from "./agent-turns.mjs";
+import { readTurnResult, RESULT_INSTRUCTION } from "./turn-result.mjs";
 import { createEgressProxy, createEgressStore, egressSettings } from "./egress.mjs";
 import { capabilitySettings, createEntitlements, grantDaysSetting, NATIVE, SOCIAL_ENTITLEMENT } from "./entitlements.mjs";
 import { checkGithubToken, cleanValues, createConnections, createTextStream, publicTool, readConnectMarkers, redactor, stripConnectMarkers, tokenInChatMessage, tokenInText, toolCatalog } from "./connections.mjs";
@@ -1187,7 +1188,8 @@ function viaNote(turn) {
   if (turn?.via !== "access-token") return "";
   const token = turn.via_token ? ` "${turn.via_token}"` : "";
   const client = turn.via_client ? ` The sender calls itself "${turn.via_client}" (its own words, not checked).` : "";
-  return `This message came through Servant's HTTP API (/api/v1) with this person's personal access token${token}, not typed in the Servant app: they or a script or agent they gave the token to wrote it.${client} The token acts as them and holds no more than their access.`;
+  const asked = turn.structured ? `\n\n${RESULT_INSTRUCTION}` : "";
+  return `This message came through Servant's HTTP API (/api/v1) with this person's personal access token${token}, not typed in the Servant app: they or a script or agent they gave the token to wrote it.${client} The token acts as them and holds no more than their access.${asked}`;
 }
 
 // GET /api/v1/agent/<chatId>?wait=N: the longest hold (PowerShell gives up after 100 seconds, and proxies drop idle
@@ -1400,7 +1402,8 @@ async function handleTokenApi(req, res, url, parts, cfg) {
       if (key !== undefined && (typeof key !== "string" || !/^[\x21-\x7e]{1,255}$/.test(key))) return fail(res, 400, "invalid_idempotency_key", "Idempotency-Key is 1 to 255 visible ASCII characters, such as a UUID");
       // What the sender calls itself ("deploy-bot"): passed on to the agent as the sender's own words, never as a fact.
       if (given.client !== undefined && (typeof given.client !== "string" || !/^[A-Za-z0-9 ._-]{1,40}$/.test(given.client))) return fail(res, 400, "bad_request", "client is 1 to 40 letters, digits, spaces, dots, dashes or underscores: what is sending this, such as deploy-bot");
-      const via = { kind: "access-token", token: String(held.name || "").replace(/["\n\r]/g, "").slice(0, 60), client: given.client?.trim() || null };
+      if (given.structured !== undefined && typeof given.structured !== "boolean") return fail(res, 400, "bad_request", "structured is true or false");
+      const via = { kind: "access-token", token: String(held.name || "").replace(/["\n\r]/g, "").slice(0, 60), client: given.client?.trim() || null, structured: given.structured === true };
       const requestId = key === undefined ? undefined : `api_${crypto.createHash("sha256").update(`${user.id}\n${key}`).digest("hex").slice(0, 40)}`;
       const keyed = () => requestId && given.chatId === undefined ? Object.values(readState().chats).find(c => c.userId === user.id && !c.deletedAt && c.apiRequestId === requestId) : null;
       // Checked before the usage and personal-information checks, so the retry of a message already taken is never refused.
@@ -1472,7 +1475,9 @@ async function handleTokenApi(req, res, url, parts, cfg) {
       const progress = t => terminalTurn(t) ? {} : { partial: true, activity: t.activity ? hide(t.activity) : null, steps: (t.steps || []).map(step => ({ label: hide(step.label), at: step.at })) };
       return send(res, 200, { chatId: chat.id, title: chat.title, working, now: now(), lastActivityAt: working ? Math.max(...running.map(t => t.updatedAt || 0)) : null,
         turns: turns.map(t => ({ id: t.id, status: t.status, via: t.via, text: t.text, ...(t.assistantText ? { reply: t.assistantText } : {}),
-          createdAt: t.createdAt, startedAt: t.startedAt, updatedAt: t.updatedAt, finishedAt: t.finishedAt, ...progress(t) })) });
+          createdAt: t.createdAt, startedAt: t.startedAt, updatedAt: t.updatedAt, finishedAt: t.finishedAt, ...progress(t),
+          // Typed results (issue #99): read from the finished reply's servant-result block, when the sender asked.
+          ...(t.structured && t.status === "completed" ? { result: readTurnResult(t.assistantText) } : {}) })) });
     }
   } catch (error) {
     if (!error?.status) throw error;
