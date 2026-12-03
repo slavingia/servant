@@ -1,10 +1,11 @@
-import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, Menu, Notification, nativeTheme, net, protocol, safeStorage, session, shell, systemPreferences } from 'electron';
+import { app, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, Menu, Notification, nativeTheme, net, protocol, safeStorage, session, shell, ShareMenu, systemPreferences } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { APP_URL, DOWNLOAD_PAGE, accountFileName, activeAccountKey, desktopNotification, desktopPage, allowedPermission, assetPath, contentSecurityPolicy, externalUrl, frameOrigins, inviteLink, isAppUrl, workspaceConfig } from './policy.mjs';
 import { createUpdates } from './updates.mjs';
 import { createWebUpdates } from './ota.mjs';
+import { checkAnswers, checkAnthropicKey, createSetup, DEFAULT_RUNTIME, hostsServer, needsSetup, shareText } from './setup.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const bundledRoot = path.join(here, 'web');
@@ -154,16 +155,8 @@ else {
       while (notices.size > 100) { const [oldId, old] = notices.entries().next().value; old.close(); notices.delete(oldId); }
       return true;
     });
-    Menu.setApplicationMenu(Menu.buildFromTemplate([
-      { role: 'appMenu', submenu: [
-        { role: 'about' }, { label: 'Check for Updates…', click: () => void checkEverything() }, { type: 'separator' },
-        { role: 'services' }, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' },
-      ] },
-      { role: 'editMenu' },
-      { label: 'View', submenu: [{ role: 'reload' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'togglefullscreen' }] },
-      { role: 'windowMenu' },
-      { role: 'help', submenu: [{ label: 'Download the latest Servant', click: () => openExternal(DOWNLOAD_PAGE) }] },
-    ]));
+    registerSetup();
+    buildMenu();
     if (webUpdatesEnabled) {
       webUpdates = createWebUpdates({
         dir: path.join(app.getPath('userData'), 'ota-web'),
@@ -174,7 +167,9 @@ else {
       const chosen = webUpdates.chooseRoot();
       if (chosen) { webRoot = chosen.root; console.log('Running interface update', chosen.id); }
     }
-    createWindow();
+    // First launch with nothing to sign in to: set up a server on this Mac (setup.mjs), or join one.
+    if (needsSetup({ workspace, userData: app.getPath('userData'), runtime: setupRuntime })) openSetup();
+    else createWindow();
     updates.start();
     startWebUpdates();
     app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) createWindow(); else window?.show(); });
@@ -250,4 +245,92 @@ async function checkEverything() {
     }
   }
   await updates.check({ manual: true });
+}
+
+// ---------- First-run setup (setup.mjs) ----------
+// A test run can point setup at its own runtime, launchd label and port, so it never touches a real install.
+const testSetup = !app.isPackaged && !!process.env.SERVANT_SETUP_RUNTIME;
+const setupRuntime = testSetup ? path.resolve(process.env.SERVANT_SETUP_RUNTIME) : DEFAULT_RUNTIME;
+let setupWindow = null;
+let setupRunner = null;
+let setupOwnerLink = null;
+const setupLog = [];
+
+function setup() {
+  setupRunner ??= createSetup({
+    resources: app.isPackaged ? path.join(process.resourcesPath, 'servant') : path.join(here, '..'),
+    execPath: process.execPath,
+    runtime: setupRuntime,
+    label: testSetup ? process.env.SERVANT_SETUP_LABEL || 'com.example.servant.setup-test' : undefined,
+    port: testSetup ? Number(process.env.SERVANT_SETUP_PORT || 8797) : 8787,
+    log: text => { setupLog.push(text); setupWindow?.webContents.send('setup:log', text); },
+  });
+  return setupRunner;
+}
+
+function openSetup(hash = '') {
+  if (setupWindow) { setupWindow.show(); setupWindow.focus(); return; }
+  setupWindow = new BrowserWindow({
+    width: 560, height: 720, minWidth: 480, minHeight: 600, title: 'Set up Servant', show: false,
+    titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 16 }, backgroundColor: '#0B0D10',
+    webPreferences: { preload: path.join(here, 'setup-preload.cjs'), nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true, webviewTag: false },
+  });
+  setupWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  setupWindow.webContents.on('will-navigate', event => event.preventDefault());
+  setupWindow.on('ready-to-show', () => setupWindow?.show());
+  setupWindow.on('closed', () => { setupWindow = null; });
+  void setupWindow.loadFile(path.join(here, 'setup', 'index.html'), { hash: hash.replace(/^#/, '') });
+}
+
+function leaveSetup() {
+  setupWindow?.close();
+  buildMenu();
+  if (!window) createWindow(); else { window.show(); window.focus(); }
+  if (setupOwnerLink) { openInvite(setupOwnerLink); setupOwnerLink = null; }
+}
+
+function registerSetup() {
+  const handle = (name, fn) => ipcMain.handle('setup:' + name, (event, ...args) => {
+    if (!setupWindow || event.sender !== setupWindow.webContents) throw new Error('Invalid setup request');
+    return fn(...args);
+  });
+  const withShare = invite => ({ ...invite, share: shareText({ team: setup().team(), invite }) });
+  handle('state', () => ({ ...setup().state(), team: setup().team(), hosts: hostsServer(setupRuntime) }));
+  handle('check-answers', answers => checkAnswers(answers));
+  handle('check-key', key => checkAnthropicKey(String(key)));
+  handle('start', async input => {
+    const answers = checkAnswers(input);
+    if (answers.error) return { error: answers.error };
+    // The server runs on the Node inside this app, so the app has to stay where it is.
+    if (app.isPackaged && !app.isInApplicationsFolder()) {
+      const { response } = await dialog.showMessageBox(setupWindow, { type: 'info', buttons: ['Move to Applications', 'Cancel'], defaultId: 0, cancelId: 1, message: 'Move Servant to Applications first', detail: 'Your server runs from the Servant app, so the app needs to stay in one place. Servant reopens after the move; then choose Start again.' });
+      if (response === 0) app.moveToApplicationsFolder();
+      return { failed: 'move' };
+    }
+    const result = await setup().start({ ...answers, version: app.getVersion() }, progress => setupWindow?.webContents.send('setup:progress', progress));
+    if (result.ownerLink) setupOwnerLink = result.ownerLink;
+    return { ok: !!result.ownerLink, failed: result.failed, ownerLink: !!result.ownerLink };
+  });
+  handle('skip', step => setup().skip(step));
+  handle('invite', async name => withShare(await setup().invite({ name: typeof name === 'string' ? name : '' })));
+  handle('people', () => setup().people());
+  handle('copy', text => { clipboard.writeText(String(text).slice(0, 4000)); return true; });
+  handle('share', text => { new ShareMenu({ texts: [String(text).slice(0, 4000)] }).popup({ window: setupWindow }); return true; });
+  handle('console', () => openExternal('https://console.anthropic.com/settings/keys'));
+  handle('join', () => { setupOwnerLink = null; leaveSetup(); });
+  handle('open', () => leaveSetup());
+}
+
+function buildMenu() {
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    { role: 'appMenu', submenu: [
+      { role: 'about' }, { label: 'Check for Updates…', click: () => void checkEverything() }, { type: 'separator' },
+      hostsServer(setupRuntime) ? { label: 'Invite People…', click: () => openSetup('#invite') } : { label: 'Set Up a Server on This Mac…', click: () => openSetup() }, { type: 'separator' },
+      { role: 'services' }, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' },
+    ] },
+    { role: 'editMenu' },
+    { label: 'View', submenu: [{ role: 'reload' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'togglefullscreen' }] },
+    { role: 'windowMenu' },
+    { role: 'help', submenu: [{ label: 'Download the latest Servant', click: () => openExternal(DOWNLOAD_PAGE) }] },
+  ]));
 }

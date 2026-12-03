@@ -36,6 +36,9 @@
       "policy.mjs",
       "updates.mjs",
       "ota.mjs",
+      "setup/**/*",
+      "setup-preload.cjs",
+      "setup.mjs",
       "ota-certificate.pem",
       "web/**/*",
       "workspace.json",
@@ -84,6 +87,26 @@
         "owner": "slavingia",
         "repo": "servant-desktop-releases",
         "releaseType": "prerelease"
+      }
+    ],
+    "extraResources": [
+      {
+        "from": "../server",
+        "to": "servant/server",
+        "filter": [
+          "*.mjs",
+          "*.sh",
+          "package.json",
+          "!*.test.mjs"
+        ]
+      },
+      {
+        "from": "../deploy/mac",
+        "to": "servant/deploy/mac",
+        "filter": [
+          "install.sh",
+          "servant"
+        ]
       }
     ]
   },

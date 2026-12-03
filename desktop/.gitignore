@@ -3,3 +3,4 @@ workspace.json
 frame-origins.json
 .firebase/
 ota-certificate.pem
+setup/icon.png

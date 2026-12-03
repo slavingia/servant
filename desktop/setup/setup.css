@@ -1,0 +1,48 @@
+:root { color-scheme: dark; --bg: #0B0D10; --surface: #161A20; --line: #262C35; --ink: #F0F3F7; --muted: #ADB8C7; --blue: #0071BC; --link: #80C7FF; --green: #3FB950; --red: #FF6B6B; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 14px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif; -webkit-user-select: none; }
+body { -webkit-app-region: drag; }
+main { max-width: 460px; margin: 0 auto; padding: 64px 28px 32px; -webkit-app-region: no-drag; }
+[hidden] { display: none !important; }
+.mark { width: 64px; height: 64px; border-radius: 15px; margin-bottom: 20px; }
+h1 { font-size: 24px; line-height: 1.2; margin: 0 0 8px; font-weight: 650; letter-spacing: -0.01em; }
+h2 { font-size: 13px; font-weight: 600; color: var(--muted); margin: 28px 0 10px; }
+p { color: var(--muted); margin: 0 0 24px; }
+label { display: block; font-weight: 550; margin: 0 0 16px; }
+input:not([type=radio]) { display: block; width: 100%; margin-top: 6px; padding: 10px 12px; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; outline: none; -webkit-user-select: text; }
+input:focus { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(0,113,188,.35); }
+.row { display: flex; gap: 8px; align-items: flex-end; }
+.row input { margin-top: 0; flex: 1; }
+.actions { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; margin-top: 28px; }
+button { font: inherit; cursor: pointer; border: 1px solid transparent; border-radius: 8px; padding: 10px 18px; font-weight: 600; white-space: nowrap; }
+button.primary { background: var(--blue); color: #fff; }
+button.primary:disabled { opacity: .5; cursor: default; }
+button.secondary { background: var(--surface); color: var(--ink); border: 1px solid var(--line); }
+button.link { background: none; color: var(--link); padding: 0; border: 0; font-weight: 500; }
+button.link.inline { margin: -6px 0 12px; }
+.error { color: var(--red); min-height: 0; margin: 0; }
+.error:not(:empty) { margin: 4px 0 8px; }
+.choice { display: flex; gap: 12px; align-items: flex-start; padding: 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; font-weight: 400; }
+.choice:has(input:checked) { border-color: var(--blue); }
+.choice input { margin-top: 3px; accent-color: var(--blue); }
+.choice small { display: block; color: var(--muted); margin-top: 2px; }
+ol#steps { list-style: none; padding: 0; margin: 8px 0 20px; }
+ol#steps li { display: flex; align-items: center; gap: 12px; padding: 10px 0; color: var(--muted); border-bottom: 1px solid var(--line); }
+ol#steps li::before { content: ""; width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--line); flex: none; }
+ol#steps li.running { color: var(--ink); }
+ol#steps li.running::before { border-color: var(--blue) var(--line) var(--line); animation: spin .8s linear infinite; }
+ol#steps li.done { color: var(--ink); }
+ol#steps li.done::before { border: 0; background: var(--green) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.5 2.5L12 5.5' fill='none' stroke='white' stroke-width='2'/%3E%3C/svg%3E") center/14px no-repeat; }
+ol#steps li.failed { color: var(--red); }
+ol#steps li.failed::before { border-color: var(--red); }
+ol#steps li small { margin-left: auto; color: var(--muted); }
+@keyframes spin { to { transform: rotate(360deg); } }
+pre#log { max-height: 180px; overflow: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px; font: 11px/1.4 ui-monospace, Menlo, monospace; color: var(--muted); white-space: pre-wrap; -webkit-user-select: text; }
+.link-box { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px; margin-bottom: 12px; }
+.link-box code { font: 12px/1.4 ui-monospace, Menlo, monospace; word-break: break-all; color: var(--ink); -webkit-user-select: text; }
+ul#people-links, ul#joined { list-style: none; padding: 0; margin: 10px 0 0; }
+ul#people-links li, ul#joined li { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+ul#people-links li span, ul#joined li span { flex: 1; }
+ul#people-links li button { padding: 6px 12px; font-size: 13px; }
+ul#joined li.new span { color: var(--green); }
+.muted { color: var(--muted); }

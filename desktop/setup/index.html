@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:">
+<title>Set up Servant</title>
+<link rel="stylesheet" href="setup.css">
+</head>
+<body>
+<main>
+  <section data-screen="welcome">
+    <img class="mark" src="icon.png" alt="">
+    <h1>Set up Servant for your team</h1>
+    <p>This Mac will run your team's server. It takes about five minutes.</p>
+    <div class="actions">
+      <button class="primary" data-go="team">Start a server on this Mac</button>
+      <button class="link" data-action="join">Join a server instead (paste an invite link)</button>
+    </div>
+  </section>
+
+  <section data-screen="team" hidden>
+    <h1>Name your team</h1>
+    <p>People see this name when they join.</p>
+    <label>Team name<input id="team" maxlength="40" placeholder="Front Desk" autocomplete="off"></label>
+    <label>Your name<input id="name" maxlength="40" placeholder="Pat Tester" autocomplete="name"></label>
+    <p class="error" id="team-error" role="alert"></p>
+    <div class="actions">
+      <button class="primary" data-action="team-next">Continue</button>
+      <button class="link" data-go="welcome">Back</button>
+    </div>
+  </section>
+
+  <section data-screen="claude" hidden>
+    <h1>Connect Claude</h1>
+    <p>Agent answers with Claude, billed to your Anthropic account. The key stays on this Mac.</p>
+    <label>Anthropic API key<input id="key" type="password" placeholder="sk-ant-…" autocomplete="off" spellcheck="false"></label>
+    <button class="link inline" data-action="console">Get a key from Anthropic</button>
+    <p class="error" id="key-error" role="alert"></p>
+    <div class="actions">
+      <button class="primary" data-action="key-next">Check key and continue</button>
+      <button class="link" data-action="key-later">Set up Agent later</button>
+    </div>
+  </section>
+
+  <section data-screen="reach" hidden>
+    <h1>Let your team reach this Mac</h1>
+    <p>Servant gives this Mac an address so phones and other computers can connect.</p>
+    <label class="choice"><input type="radio" name="reach" value="anywhere" checked><span><b>From anywhere</b><small>Phones and computers anywhere can join. Traffic stays encrypted to this Mac.</small></span></label>
+    <label class="choice"><input type="radio" name="reach" value="local"><span><b>Only this Mac for now</b><small>Try Servant by yourself first. You can add an address later.</small></span></label>
+    <div class="actions">
+      <button class="primary" data-action="install">Set up the server</button>
+      <button class="link" data-go="claude">Back</button>
+    </div>
+  </section>
+
+  <section data-screen="progress" hidden>
+    <h1 id="progress-title">Setting up your server</h1>
+    <ol id="steps"></ol>
+    <p class="error" id="progress-error" role="alert"></p>
+    <div class="actions" id="progress-actions" hidden>
+      <button class="primary" data-action="retry">Try again</button>
+      <button class="secondary" data-action="skip" id="skip" hidden></button>
+      <button class="link" data-action="details">Show details</button>
+    </div>
+    <pre id="log" hidden></pre>
+  </section>
+
+  <section data-screen="invite" hidden>
+    <h1>Invite your team</h1>
+    <p id="invite-note">Anyone with this link can join. It works while this Mac is on and awake.</p>
+    <div class="link-box"><code id="team-link">…</code></div>
+    <div class="row">
+      <button class="primary" data-action="copy-team">Copy link</button>
+      <button class="secondary" data-action="share-team">Share…</button>
+    </div>
+    <h2>Invite one person</h2>
+    <div class="row">
+      <input id="person" maxlength="40" placeholder="Their name" autocomplete="off">
+      <button class="secondary" data-action="person">Make their link</button>
+    </div>
+    <ul id="people-links"></ul>
+    <h2>Joined</h2>
+    <ul id="joined"><li class="muted">No one yet. This updates as people join.</li></ul>
+    <div class="actions">
+      <button class="secondary" data-action="open" id="open-team">Open Servant</button>
+    </div>
+  </section>
+</main>
+<script src="setup.js"></script>
+</body>
+</html>
