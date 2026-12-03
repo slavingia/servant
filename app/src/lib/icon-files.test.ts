@@ -54,7 +54,7 @@ test("the icon is a white ball whose S is the field's navy, and the app's ball a
   }
 });
 
-test("the seam is two equal arcs through the ball's middle", () => {
+test("the seam is two equal arcs through the ball's middle, and the loading ball draws the same one", () => {
   const svg = fs.readFileSync(path.join(app, "assets/icon.svg"), "utf8");
   const seam = svg.match(/id="seam" d="([^"]+)"/)![1]!;
   const arcs = seam.match(/^M([\d.]+) ([\d.]+) A([\d.]+) \3 0 0 0 50 50 A\3 \3 0 0 1 ([\d.]+) ([\d.]+)$/);
@@ -63,10 +63,13 @@ test("the seam is two equal arcs through the ball's middle", () => {
   // The ends are opposite each other, a full arc's width from the middle, and past the ball's edge (radius 50).
   assert.ok(Math.abs(x1 + x2 - 100) < 0.01 && Math.abs(y1 + y2 - 100) < 0.01);
   assert.ok(Math.abs(Math.hypot(x1 - 50, y1 - 50) - 2 * r) < 0.01 && 2 * r > 50);
+  const loader = fs.readFileSync(path.join(app, "src/components/ServeLoader.tsx"), "utf8");
+  assert.equal(loader.match(/const SEAM = "([^"]+)"/)![1], seam);
 });
 
-test("the loading ball is a silhouette: the primary color on light, white on dark, with no S", () => {
+test("the loading ball is a silhouette: the primary color on light, white on dark, its S in the page's color", () => {
   const loader = fs.readFileSync(path.join(app, "src/components/ServeLoader.tsx"), "utf8");
-  assert.doesNotMatch(loader, /SEAM|onPrimary/);
+  assert.doesNotMatch(loader, /onPrimary/);
+  assert.match(loader, /d=\{SEAM\} stroke=\{colors\.background\}/);
   assert.match(loader, /scheme === "dark" \? colors\.white : colors\.primary/);
 });
