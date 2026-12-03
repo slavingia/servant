@@ -75,6 +75,26 @@ The last row of every release is **Shipped**, the final box. It stays locked, wi
 
 Who can do what: anyone who can read sees releases; anyone who can write adds, renames and removes releases and items and changes any cell; the person a cell is assigned to, or one of its stage's reviewers when it has no owner, can change that cell (status, owner, note) even with read access only; stages are the owners' call, like the rules. The page re-reads the project every few seconds while open, so teammates' changes show up without a pull.
 
+## Issues
+
+A project with a `repo` gets an **Issues** tab: a board of the repo's issues, one column per release. It reads the issues from Markdown files in the repo's `issues/` folder on the default branch (not GitHub Issues, which a repo may have turned off), one file per issue named `<number>-<slug>.md`. Each file opens with a frontmatter block, one field per line, values as JSON where they need quoting:
+
+```
+---
+number: 101
+title: "Sign-in screen loses the email after an error"
+blocker: ""
+author: pat-tester
+assignees: ["pat-tester"]
+labels: ["bug"]
+milestone: ""
+---
+```
+
+`milestone` names the issue's release. The columns are **No release** first, then the project's releases that haven't shipped (soonest first), then any other milestone an issue names, so no issue is hidden; names match in any case. Within a column, blocked issues (a non-empty `blocker`) come first with the blocker in a red box, then by number. A filter box narrows by title, number, label or assignee, and tapping a card opens its file on GitHub. There's no Closed column: an issue is done when its file is deleted.
+
+Anyone who can write holds a card, then drags it to another column (the row scrolls when the card nears an edge; screen readers get a "Move to …" action per column). The move shows at once and goes back if the save fails. The server rewrites only that file's `milestone` line and commits it straight to the default branch with its own `gh` login, as "Issues: #101 to 6.1" plus who moved it. The board re-reads the folder every 15 seconds while open; the server keeps the folder for 30 seconds and falls back to its last copy (`stale: true`) when GitHub can't be reached.
+
 ## What the agent is told
 
 Every turn of a chat in a project starts with the project's instructions (they are never saved in the transcript). In order:
@@ -203,4 +223,5 @@ Shared abbreviations are unique without regard to letter case.
 - `POST /v1/projects/<id>/files` `{ name, data }` and `DELETE /v1/projects/<id>/files/<fileId>` with write access.
 - Releases, all with write access and all answering with the whole project again: `POST /v1/projects/<id>/releases` `{ name, date }`, `PATCH /v1/projects/<id>/releases/<rid>` `{ name?, date? }`, `DELETE /v1/projects/<id>/releases/<rid>`; items: `POST …/releases/<rid>/items` `{ title }`, `PATCH …/items/<iid>` `{ title?, done? }` (`done` ticks or unticks the whole feature), `DELETE …/items/<iid>`; parts: `POST …/items/<iid>/parts` `{ title }`, `PATCH …/parts/<pid>` `{ title?, done? }`, `DELETE …/parts/<pid>`. The final box is `PATCH …/releases/<rid>` `{ shipped: true | false }`; `true` answers `409 not_ready` until every feature is checked.
 - `PATCH /v1/projects/<id>/releases/<rid>/items/<iid>/stages` `{ stage, status?, owner?, note? }` sets one cell (the stage goes in the body because stage names can contain slashes, like `QA/508`). Allowed for the cell's current owner or anyone with write access; `owner` must be someone in the project (or `null`), `status` one of the four words, unknown stages are rejected.
+- `GET /v1/projects/<id>/issues` (read access) returns `{ board }`: `{ repo, branch, folder, issues, fetchedAt, stale }`, each issue `{ number, file, title, milestone, blocker, labels, assignees, author, jira, updated, url }`, or `null` when the project has no repo; 502 `github_unreachable` when the folder can't be read. `PATCH /v1/projects/<id>/issues/<number>` `{ milestone }` (write access; a release name up to 100 characters, or `""` for none) commits the change and returns `{ issue }`; 404 `not_found` for an issue with no file.
 - `POST /v1/chats` `{ projectId }` starts a chat in a project; `PATCH /v1/chats/<id>` `{ projectId }` moves one (null takes it out), `{ projectShared: true }` opens it, read only, to everyone in the project.
