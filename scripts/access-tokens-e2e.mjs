@@ -53,7 +53,7 @@ try {
   fs.writeFileSync(path.join(scratch, 'prototypes', FOLDER, 'index.html'), '<html><body><h1>Refund tracker</h1></body></html>');
   const pat = { id: 'usr_pat', name: 'Pat Tester', token: crypto.randomBytes(32).toString('base64url') };
   mod.mutateStateForTest(state => {
-    state.users[pat.id] = { id: pat.id, name: pat.name, role: 'member', createdAt: Date.now(), agentTier: 2, termsAcceptances: [{ version: TERMS_VERSION, items: TERMS_ITEMS, acceptedAt: Date.now(), deviceId: 'dev_pat' }] };
+    state.users[pat.id] = { id: pat.id, name: pat.name, role: 'member', email: 'pat.tester@example.gov', emailVerifiedAt: Date.now(), createdAt: Date.now(), agentTier: 2, termsAcceptances: [{ version: TERMS_VERSION, items: TERMS_ITEMS, acceptedAt: Date.now(), deviceId: 'dev_pat' }] };
     state.devices[crypto.createHash('sha256').update(pat.token).digest('hex')] = { id: 'dev_pat', userId: pat.id, label: 'Browser E2E', createdAt: Date.now(), lastSeenAt: Date.now() };
     state.chats.cht_proto = { id: 'cht_proto', userId: pat.id, title: 'Refund tracker', role: 'member', hermesSessionId: 'servant_usr_pat_cht_proto', mode: 'vibe', vibeFolder: FOLDER, hosted: 'server', createdAt: Date.now(), updatedAt: Date.now(), startedAt: Date.now() };
   });
@@ -98,9 +98,23 @@ try {
     await page.getByText('Name the token after where you will use it, for example Work laptop', { exact: true }).waitFor();
     await page.getByTestId('token-name').fill('Work laptop');
     await page.getByTestId('token-days-30').click();
+    // The setup by email is on as offered, to Pat's own confirmed address; the token in it is off until Pat turns it on.
+    await page.getByText('Email the setup to pat.tester@example.gov', { exact: true }).waitFor();
+    assert.deepEqual([await page.getByTestId('token-email-setup').getAttribute('aria-checked'), await page.getByTestId('token-email-token').getAttribute('aria-checked')], ['true', 'false']);
     await page.screenshot({ path: path.join(shots, 'new-desktop.png'), animations: 'disabled' });
+    const small = await open(phone, '/access-tokens');
+    await small.getByTestId('token-name').fill('Work laptop');
+    await small.getByTestId('token-email-token').scrollIntoViewIfNeeded();
+    await small.screenshot({ path: path.join(shots, 'new-phone.png'), animations: 'disabled' });
+    await small.close();
     await page.getByTestId('token-create').click();
     await page.getByTestId('token-made').waitFor();
+    assert.equal(await page.getByTestId('token-emailed').innerText(), 'The setup was emailed to pat.tester@example.gov, without the token. Copy the token here and paste it into the first line.');
+    assert.deepEqual(mail.map(m => [m.to, m.subject]), [['pat.tester@example.gov', 'Example team: use Servant from a shell (Work laptop)']]);
+    assert.match(mail[0].text, /paste your token here/);
+    assert.doesNotMatch(mail[0].text, /svt_/);
+    fs.writeFileSync(path.join(shots, 'email.txt'), `To: ${mail[0].to}\nSubject: ${mail[0].subject}\n\n${mail[0].text.replaceAll(base, 'https://team.example.gov')}\n`);
+    mail.length = 0;
     const token = (await page.getByTestId('token-value').innerText()).trim();
     assert.match(token, /^svt_[A-Za-z0-9_-]{43}$/);
     assert.equal(await page.getByTestId('token-setup').innerText(), `$env:SERVANT_TOKEN = "${token}"\n$Servant = "${base}/api/v1"\n$Headers = @{ Authorization = "Bearer $env:SERVANT_TOKEN" }\nInvoke-RestMethod "$Servant/me" -Headers $Headers`);
@@ -114,6 +128,11 @@ try {
     await page.getByTestId('token-made').waitFor({ state: 'detached' });
     assert.equal((await page.content()).includes(token), false, 'once put away, the token is nowhere on the page');
     await page.getByText(/Ends .* · never used/).waitFor();
+    // The setup again, for a token made earlier: the address and the lines, never a token.
+    await page.getByTestId('token-email-again').click();
+    await page.getByText('Sent to pat.tester@example.gov. Your token is not in it: paste it into the first line.', { exact: true }).waitFor();
+    assert.deepEqual([mail.length, mail[0].to, /svt_/.test(mail[0].text)], [1, 'pat.tester@example.gov', false]);
+    mail.length = 0;
     await page.screenshot({ path: path.join(shots, 'list-desktop.png'), animations: 'disabled' });
 
     // From a shell, with nothing but the token: who am I, what prototypes are there, send one for review.
@@ -139,6 +158,25 @@ try {
     await page.getByText(/^svt_.* · Revoked /).waitFor();
     assert.equal((await curl(`${base}/api/v1/me`)).error.code, 'unauthorized');
     await page.screenshot({ path: path.join(shots, 'revoked-desktop.png'), animations: 'disabled' });
+    // Asked for: the token goes in the one email sent as it is made, to the same address.
+    mail.length = 0;
+    await page.getByTestId('token-name').fill('Lab computer');
+    await page.getByTestId('token-email-token').click();
+    await page.getByTestId('token-create').click();
+    await page.getByText('The setup was emailed to pat.tester@example.gov, with this token in it. Delete that email once you have pasted the token.', { exact: true }).waitFor();
+    const second = (await page.getByTestId('token-value').innerText()).trim();
+    assert.deepEqual([mail.length, mail[0].to, mail[0].text.includes(`$env:SERVANT_TOKEN = "${second}"`)], [1, 'pat.tester@example.gov', true]);
+    await page.screenshot({ path: path.join(shots, 'made-with-token-desktop.png'), mask: [page.getByTestId('token-value'), page.getByTestId('token-setup')], animations: 'disabled' });
+    // Turning the email off turns the token in it off too, and nothing is sent.
+    mail.length = 0;
+    await page.getByTestId('token-done').click();
+    await page.getByTestId('token-name').fill('No email');
+    await page.getByTestId('token-email-setup').click();
+    await page.getByTestId('token-email-token').waitFor({ state: 'detached' });
+    await page.getByTestId('token-create').click();
+    await page.getByTestId('token-made').waitFor();
+    assert.equal(await page.getByTestId('token-emailed').count(), 0);
+    assert.equal(mail.length, 0);
     assert.deepEqual(pageErrors, [], 'no page errors');
     console.log(`access-tokens-e2e: OK, captures saved in ${path.relative(repository, shots)}`);
   }

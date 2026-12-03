@@ -5,9 +5,10 @@ import * as Clipboard from "expo-clipboard";
 import { Button, ButtonGroup } from "../components/Button";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { ServeLoader } from "../components/ServeLoader";
+import { Toggle } from "../components/Toggle";
 import { api, ServerError } from "../lib/server";
 import { useSession } from "../lib/session";
-import { daysLabel, OFF_LINE, orderTokens, shellSetup, tokenLine, TOKEN_DAYS, WHAT_LINE, type AccessToken, type AccessTokensPage } from "../lib/access-tokens";
+import { daysLabel, EMAIL_SETUP_HINT, EMAIL_TOKEN_HINT, EMAIL_TOKEN_LABEL, emailedLine, emailSetupLabel, OFF_LINE, orderTokens, shellSetup, tokenLine, TOKEN_DAYS, WHAT_LINE, type AccessToken, type AccessTokensPage, type Emailed } from "../lib/access-tokens";
 import { createThemedStyles, radius, space, typography, useTheme } from "../lib/theme";
 
 // Access tokens (docs/access-tokens.md): make a token to use Servant from a script or a shell on a computer where
@@ -23,7 +24,13 @@ export default function AccessTokensScreen() {
   const [days, setDays] = useState<number>(90);
   const [busy, setBusy] = useState(false);
   // The token that was just made: on screen until the person says they have it.
-  const [made, setMade] = useState<{ token: string; name: string } | null>(null);
+  const [made, setMade] = useState<{ token: string; name: string; emailed: Emailed | null } | null>(null);
+  // The setup by email (docs/access-tokens.md): on unless the person turns it off, whenever the server can send it
+  // to their own confirmed address. The token goes in that email only when they turn that on themselves, here,
+  // before the token is made: it is the one moment it can.
+  const [emailOff, setEmailOff] = useState(false);
+  const [emailToken, setEmailToken] = useState(false);
+  const [again, setAgain] = useState<{ busy: boolean; line: string | null }>({ busy: false, line: null });
   const [copied, setCopied] = useState<"token" | "setup" | null>(null);
   const [revoking, setRevoking] = useState<AccessToken | null>(null);
   const [revokeBusy, setRevokeBusy] = useState(false);
@@ -42,8 +49,9 @@ export default function AccessTokensScreen() {
     if (!name.trim()) { setError("Name the token after where you will use it, for example Work laptop"); return; }
     setBusy(true); setError(null);
     try {
-      const result = await api.createAccessToken(account, name.trim(), days);
-      setMade({ token: result.token, name: result.record.name }); setCopied(null); setName("");
+      const emailing = !!page?.email?.ready && !emailOff;
+      const result = await api.createAccessToken(account, name.trim(), days, { setup: emailing, token: emailing && emailToken });
+      setMade({ token: result.token, name: result.record.name, emailed: result.emailed ?? null }); setCopied(null); setName(""); setEmailToken(false);
       await load();
     } catch (e) { setError(e instanceof ServerError ? e.message : "Couldn't make the token. Try again"); }
     finally { setBusy(false); }
@@ -52,6 +60,12 @@ export default function AccessTokensScreen() {
     if (!made) return;
     try { await Clipboard.setStringAsync(what === "token" ? made.token : shellSetup(page?.address ?? null, made.token)); setCopied(what); }
     catch { setError("Couldn't copy. Select the text and copy it yourself"); }
+  };
+  const sendAgain = async () => {
+    if (again.busy) return;
+    setAgain({ busy: true, line: null });
+    try { const { emailed } = await api.emailAccessTokenSetup(account); setAgain({ busy: false, line: `Sent to ${emailed.to}. Your token is not in it: paste it into the first line.` }); }
+    catch (e) { setAgain({ busy: false, line: e instanceof ServerError ? e.message : "The email could not be sent. Try again" }); }
   };
   const revoke = async () => {
     if (!revoking || revokeBusy) return;
@@ -70,6 +84,7 @@ export default function AccessTokensScreen() {
     {made ? <View testID="token-made" style={styles.made}>
       <Text accessibilityRole="header" style={styles.section}>{`Your new token: ${made.name}`}</Text>
       <Text style={styles.body}>This is the only time it is shown. Copy it now.</Text>
+      {emailedLine(made.emailed) ? <Text testID="token-emailed" accessibilityRole={made.emailed?.sent ? undefined : "alert"} style={styles.body}>{emailedLine(made.emailed)}</Text> : null}
       <Text testID="token-value" selectable style={styles.value}>{made.token}</Text>
       <Text style={styles.label}>To use it in PowerShell</Text>
       <Text testID="token-setup" selectable style={styles.value}>{shellSetup(page?.address ?? null, made.token)}</Text>
@@ -92,12 +107,32 @@ export default function AccessTokensScreen() {
           <Text style={[styles.chipText, days === value && styles.chipTextOn]}>{daysLabel(value)}</Text>
         </Pressable>)}
       </View>
+      {page.email?.ready ? <View style={styles.switches}>
+        <View style={styles.switchRow}>
+          <View style={styles.rowCopy}>
+            <Text style={styles.name}>{emailSetupLabel(page.email)}</Text>
+            <Text style={styles.meta}>{EMAIL_SETUP_HINT}</Text>
+          </View>
+          <Toggle testID="token-email-setup" label={emailSetupLabel(page.email)} hint={EMAIL_SETUP_HINT} value={!emailOff} disabled={busy} onValueChange={on => { setEmailOff(!on); if (!on) setEmailToken(false); }} />
+        </View>
+        {!emailOff ? <View style={styles.switchRow}>
+          <View style={styles.rowCopy}>
+            <Text style={styles.name}>{EMAIL_TOKEN_LABEL}</Text>
+            <Text style={styles.meta}>{EMAIL_TOKEN_HINT}</Text>
+          </View>
+          <Toggle testID="token-email-token" label={EMAIL_TOKEN_LABEL} hint={EMAIL_TOKEN_HINT} value={emailToken} disabled={busy} onValueChange={setEmailToken} />
+        </View> : null}
+      </View> : page.email?.why ? <Text testID="token-email-why" style={styles.meta}>{`The setup can't be emailed to you. ${page.email.why}.`}</Text> : null}
       <ButtonGroup><Button testID="token-create" label="Make token" busy={busy} onPress={() => void create()} /></ButtonGroup>
       {page.address ? <Text testID="token-address" selectable style={styles.meta}>{`It works at ${page.address}. Opening that address in a browser shows how to use it.`}</Text> : null}
     </View> : null}
 
     {page?.tokens.length ? <View>
       <Text accessibilityRole="header" style={styles.section}>Your tokens</Text>
+      {page.enabled && page.email?.ready && page.tokens.some(token => token.state === "active") ? <View style={styles.again}>
+        <ButtonGroup><Button testID="token-email-again" label="Send the setup again" kind="secondary" compact busy={again.busy} onPress={() => void sendAgain()} /></ButtonGroup>
+        <Text testID="token-email-again-line" accessibilityLiveRegion="polite" style={styles.meta}>{again.line ?? `The address and the PowerShell lines, to ${page.email.to}. Never a token: one is shown only when it is made.`}</Text>
+      </View> : null}
       <View style={styles.list}>
         {orderTokens(page.tokens).map(token => <View key={token.id} testID={`token-${token.id}`} style={styles.row}>
           <View style={styles.rowCopy}>
@@ -123,6 +158,9 @@ const useStyles = createThemedStyles(({ colors, controls }) => StyleSheet.create
   made: { gap: space.xs, padding: space.sm, borderRadius: radius.md, backgroundColor: colors.blueSoft },
   value: { ...typography.caption, fontFamily: "monospace", color: colors.ink, padding: space.sm, borderRadius: radius.sm, backgroundColor: colors.background },
   form: { gap: space.xs },
+  switches: { marginTop: space.xs, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
+  switchRow: { flexDirection: "row", alignItems: "center", gap: space.sm, paddingVertical: space.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
+  again: { gap: space.xs, marginTop: space.xs },
   section: { ...typography.heading, color: colors.ink },
   label: { ...typography.label, color: colors.muted },
   input: controls.input,

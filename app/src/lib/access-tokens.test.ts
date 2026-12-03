@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { daysLabel, orderTokens, shellSetup, tokenLine, TOKEN_DAYS, type AccessToken } from "./access-tokens.ts";
+import { daysLabel, emailedLine, emailSetupLabel, orderTokens, shellSetup, tokenLine, TOKEN_DAYS, type AccessToken } from "./access-tokens.ts";
 import { DESTINATIONS } from "./destinations.ts";
 
 const NOW = new Date(2026, 10, 20, 12).getTime();
@@ -23,6 +23,15 @@ test("live tokens come first, and the lengths on offer read plainly", () => {
 test("the setup lines for a shell use the server's own address", () => {
   assert.equal(shellSetup("https://team.example.gov/api/v1", "svt_x"), '$env:SERVANT_TOKEN = "svt_x"\n$Servant = "https://team.example.gov/api/v1"\n$Headers = @{ Authorization = "Bearer $env:SERVANT_TOKEN" }\nInvoke-RestMethod "$Servant/me" -Headers $Headers');
   assert.match(shellSetup(null, "svt_x"), /\$Servant = "https:\/\/your-server\/api\/v1"/);
+});
+
+test("the setup by email names the address it goes to, and says plainly whether the token went with it", () => {
+  assert.equal(emailSetupLabel({ to: "pat.tester@example.gov", ready: true, why: null }), "Email the setup to pat.tester@example.gov");
+  assert.equal(emailSetupLabel(undefined), "Email the setup to me");
+  assert.equal(emailedLine(null), null);
+  assert.equal(emailedLine({ sent: true, to: "pat.tester@example.gov", withToken: false }), "The setup was emailed to pat.tester@example.gov, without the token. Copy the token here and paste it into the first line.");
+  assert.equal(emailedLine({ sent: true, to: "pat.tester@example.gov", withToken: true }), "The setup was emailed to pat.tester@example.gov, with this token in it. Delete that email once you have pasted the token.");
+  assert.equal(emailedLine({ sent: false, to: null, error: "This server can't send email yet. Ask an owner to set up email, or copy the lines yourself" }), "The setup was not emailed. This server can't send email yet. Ask an owner to set up email, or copy the lines yourself");
 });
 
 test("Access tokens is a place on You, found by what people would type", () => {

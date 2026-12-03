@@ -18,6 +18,18 @@ While it is off, `/api/v1/` does not exist (every request gets the same 404 as a
 
 In the app: **You**, then **Access tokens**. Name it after where you will use it, choose how long it lasts (a week to a year; 90 days unless you say), and press **Make token**. The token is shown once, with the lines to paste into PowerShell. After that the screen shows only its first and last characters, when it ends and when it was last used. **Revoke** stops it at once.
 
+### The setup by email
+
+The token is made on one computer and used on another, so the app offers to email you the setup as you make it: the server's address and the lines to paste into PowerShell.
+
+- **On unless you turn it off**, when your account has a confirmed work email and the server can send email. Pressing **Make token** sends it; there is no second step.
+- **Only to your own confirmed address.** The request names no address, and one typed into it is ignored.
+- **Without the token**, unless you turn on **Also put this token in the email** before you make it. That switch is off every time. With it on, the token is in the first line of that one email.
+- **Send the setup again**, beside your tokens, sends the address and the lines for a token made earlier. It never has a token in it: the server does not have one to send.
+- Five of these emails an hour for each person. When one can't be sent (no confirmed email, no mailer, the limit), the token is still made and the screen says why and what to do.
+
+**The decision this records.** A token in an email is a secret that leaves the server through the owner's mailer and sits in a mailbox. It is allowed in one case only: the person the token acts as turned it on themselves, for that token, at the moment it was made, and it goes to their own confirmed address. The server does not keep the token for this (it keeps a hash, as before), writes neither the token nor the message to a log, and cannot send a token later. Leave the switch off where the mailbox is read by anyone else or where policy keeps credentials out of email; copy the token from the screen instead. Anyone who can read that email can act as you until the token ends or you revoke it.
+
 From the server's own terminal, for someone who can't get to the app:
 
 ```sh
@@ -93,7 +105,9 @@ Use the server's `https://` address. A token sent to an `http://` address crosse
 
 `access-tokens.db` in the data directory holds, for each token: its hash (never the token), whose it is, its name, its first eight and last four characters, when it was made, when it ends, when it was last used (to the minute) and when it was revoked. Tokens are revoked, never deleted; the table refuses deletes.
 
-`node scripts/access-tokens-e2e.mjs` makes a token in the app in a browser against a temporary server, uses it with `curl`, and saves captures to `docs/shots/access-tokens`.
+Nothing more is kept for the setup email: not the message, not the token, not the address it went to (that is the account's own). How many were sent in the last hour is held in memory only.
+
+`node scripts/access-tokens-e2e.mjs` makes a token in the app in a browser against a temporary server, checks the email it sends, uses the token with `curl`, and saves captures to `docs/shots/access-tokens` (the email as sent is `email.txt`).
 
 ## A folder from a project
 

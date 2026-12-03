@@ -14,7 +14,7 @@ import { isDesktop } from './desktop';
 import { createAccountsStore, createLegacyAccountsStore, accountId, type Account, type AccountStorage } from './accounts-store';
 import type { SourceDevice } from './message-device';
 import { normalizeFeatures } from './features.ts';
-import type { AccessToken, AccessTokensPage } from './access-tokens.ts';
+import type { AccessToken, AccessTokensPage, Emailed } from './access-tokens.ts';
 import { deepWorkFromServer } from './deep-work.ts';
 import { bannerFromServer } from './banner.ts';
 import { normalizeTheme } from './theme-colors.ts';
@@ -519,7 +519,8 @@ export const api = {
   setAppPreviewCommentAside: (a: Account, projectId: string, commentId: string) => request(a, `/v1/projects/${encodeURIComponent(projectId)}/app-preview/comments/${encodeURIComponent(commentId)}/set-aside`, { method: "POST", body: "{}" }).then(json<{ ok: boolean }>),
   // Personal access tokens (docs/access-tokens.md): your own, made and revoked here. A token is returned once.
   accessTokens: (a: Account) => request(a, "/v1/tokens").then(json<AccessTokensPage>),
-  createAccessToken: (a: Account, name: string, days: number) => request(a, "/v1/tokens", { method: "POST", body: JSON.stringify({ name, days }) }).then(json<{ token: string; record: AccessToken }>),
+  createAccessToken: (a: Account, name: string, days: number, email?: { setup: boolean; token: boolean }) => request(a, "/v1/tokens", { method: "POST", body: JSON.stringify({ name, days, ...(email?.setup ? { email } : {}) }) }).then(json<{ token: string; record: AccessToken; emailed?: Emailed }>),
+  emailAccessTokenSetup: (a: Account) => request(a, "/v1/tokens/email", { method: "POST", body: "{}" }).then(json<{ emailed: Emailed }>),
   revokeAccessToken: (a: Account, id: string) => request(a, `/v1/tokens/${encodeURIComponent(id)}`, { method: "DELETE" }).then(json<{ tokens: AccessToken[] }>),
   /** Whether the agent starts on one reviewer's comments as they arrive. */
   setPrototypeShareAutoWork: (a: Account, id: string, shareId: string, autoWork: boolean) => request(a, `/v1/chats/${encodeURIComponent(id)}/prototype/shares/${encodeURIComponent(shareId)}`, { method: "PATCH", body: JSON.stringify({ autoWork }) }).then(json<{ shares: PrototypeShare[] }>),
