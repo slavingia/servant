@@ -1179,6 +1179,17 @@ async function shareAppPreview(project, email, asker, cfg, { name = "" } = {}) {
   return { ...made.share, link: `${origin}/review/${made.token}` };
 }
 
+// Where a message came from, for the agent (issue #100). The account line already says whose it is; this says that
+// it arrived through that person's access token rather than typed in the app, so a script or another agent of
+// theirs may have written it. It names the token as the server holds it and quotes what the sender calls itself.
+// It changes nothing about what the person may do: their token, their access.
+function viaNote(turn) {
+  if (turn?.via !== "access-token") return "";
+  const token = turn.via_token ? ` "${turn.via_token}"` : "";
+  const client = turn.via_client ? ` The sender calls itself "${turn.via_client}" (its own words, not checked).` : "";
+  return `This message came through Servant's HTTP API (/api/v1) with this person's personal access token${token}, not typed in the Servant app: they or a script or agent they gave the token to wrote it.${client} The token acts as them and holds no more than their access.`;
+}
+
 // GET /api/v1/agent/<chatId>?wait=N: the longest hold (PowerShell gives up after 100 seconds, and proxies drop idle
 // connections near there), how many one token may hold at once (more answer straight away), and the waits now held,
 // which a shutdown ends.
@@ -1387,6 +1398,9 @@ async function handleTokenApi(req, res, url, parts, cfg) {
       // in the shape the turns database already deduplicates on.
       const key = req.headers["idempotency-key"];
       if (key !== undefined && (typeof key !== "string" || !/^[\x21-\x7e]{1,255}$/.test(key))) return fail(res, 400, "invalid_idempotency_key", "Idempotency-Key is 1 to 255 visible ASCII characters, such as a UUID");
+      // What the sender calls itself ("deploy-bot"): passed on to the agent as the sender's own words, never as a fact.
+      if (given.client !== undefined && (typeof given.client !== "string" || !/^[A-Za-z0-9 ._-]{1,40}$/.test(given.client))) return fail(res, 400, "bad_request", "client is 1 to 40 letters, digits, spaces, dots, dashes or underscores: what is sending this, such as deploy-bot");
+      const via = { kind: "access-token", token: String(held.name || "").replace(/["\n\r]/g, "").slice(0, 60), client: given.client?.trim() || null };
       const requestId = key === undefined ? undefined : `api_${crypto.createHash("sha256").update(`${user.id}\n${key}`).digest("hex").slice(0, 40)}`;
       const keyed = () => requestId && given.chatId === undefined ? Object.values(readState().chats).find(c => c.userId === user.id && !c.deletedAt && c.apiRequestId === requestId) : null;
       // Checked before the usage and personal-information checks, so the retry of a message already taken is never refused.
@@ -1411,7 +1425,7 @@ async function handleTokenApi(req, res, url, parts, cfg) {
       if (given.chatId !== undefined) {
         const chat = state.chats[String(given.chatId)];
         if (!chat || chat.deletedAt || chat.userId !== user.id || !chat.hermesSessionId) return fail(res, 404, "not_found", "No such chat of yours");
-        const turn = agentTurns.enqueue({ chat, user, device, text, attachments: [], requestId });
+        const turn = agentTurns.enqueue({ chat, user, device, text, attachments: [], requestId, via });
         mutateState(s => { const active = s.chats[chat.id]; if (active) { active.updatedAt = now(); delete active.archivedAt; } });
         if (privateTimer) void agentTurns.processNext();
         return send(res, 202, { chatId: chat.id, turnId: turn.id, status: turn.status, read: `/api/v1/agent/${chat.id}`, followUp: followUp(chat.id) });
@@ -1421,7 +1435,7 @@ async function handleTokenApi(req, res, url, parts, cfg) {
       const raced = keyed();
       if (raced) return replayed(raced, agentTurns.replay({ chat: raced, text, attachments: [], requestId }));
       let chat;
-      try { chat = await workChatStarter({ userId: user.id, deviceId: device.id, title: text.replace(/\s+/g, " ").slice(0, 60), where: "an access token", transcript: text, shared: false, asWritten: true, requestId, beforeEnqueue: requestId ? c => { c.apiRequestId = requestId; } : undefined }); }
+      try { chat = await workChatStarter({ userId: user.id, deviceId: device.id, title: text.replace(/\s+/g, " ").slice(0, 60), where: "an access token", transcript: text, shared: false, asWritten: true, requestId, via, beforeEnqueue: requestId ? c => { c.apiRequestId = requestId; } : undefined }); }
       catch (error) { if (error?.status) throw error; return fail(res, 503, "agent_unavailable", "The agent didn't take the message. Try again in a moment"); }
       if (privateTimer) void agentTurns.processNext();
       return send(res, 202, { chatId: chat.id, turnId: chat.firstTurnId, status: "queued", read: `/api/v1/agent/${chat.id}`, followUp: followUp(chat.id) });
@@ -1457,7 +1471,7 @@ async function handleTokenApi(req, res, url, parts, cfg) {
       const hide = replyCleaner([user.id]);
       const progress = t => terminalTurn(t) ? {} : { partial: true, activity: t.activity ? hide(t.activity) : null, steps: (t.steps || []).map(step => ({ label: hide(step.label), at: step.at })) };
       return send(res, 200, { chatId: chat.id, title: chat.title, working, now: now(), lastActivityAt: working ? Math.max(...running.map(t => t.updatedAt || 0)) : null,
-        turns: turns.map(t => ({ id: t.id, status: t.status, text: t.text, ...(t.assistantText ? { reply: t.assistantText } : {}),
+        turns: turns.map(t => ({ id: t.id, status: t.status, via: t.via, text: t.text, ...(t.assistantText ? { reply: t.assistantText } : {}),
           createdAt: t.createdAt, startedAt: t.startedAt, updatedAt: t.updatedAt, finishedAt: t.finishedAt, ...progress(t) })) });
     }
   } catch (error) {
@@ -3725,7 +3739,7 @@ async function executePrivateTurn(turn, hooks, cfg) {
   const logs = logChat(chat, turn.user_id);
   if (logs && !chat.logTalk && mentionsLog(turn.text)) mutateState(state => { if (state.chats[turn.chat_id]) state.chats[turn.chat_id].logTalk = true; });
   const logNotes = logs ? logAgent.notes({ id: turn.user_id, ...user }, { chatId: turn.chat_id, entries: !!chat.logTalk || mentionsLog(turn.text) }) : "";
-  const instructions = [chatContext(chat), full ? connectionNotes(turn.user_id, turn.chat_id) : "", logNotes].filter(Boolean).join("\n\n");
+  const instructions = [chatContext(chat), viaNote(turn), full ? connectionNotes(turn.user_id, turn.chat_id) : "", logNotes].filter(Boolean).join("\n\n");
   let assistantMessage;
   let todoFinished = false;
   const saveAssistant = content => {
@@ -3860,7 +3874,7 @@ function createServices(fixedCfg, { externalWorker = false, autoDrain = true } =
     onUsage: recordUsage,
     // @agent in a channel or DM asked for real work: open a shared agent chat for the person who
     // asked, with the conversation as its first message, and start the agent on it.
-    startWorkChat: workChatStarter = async ({ userId, deviceId, title, where, transcript, projectId, shared = true, beforeEnqueue, asWritten = false, requestId }) => {
+    startWorkChat: workChatStarter = async ({ userId, deviceId, title, where, transcript, projectId, shared = true, beforeEnqueue, asWritten = false, requestId, via }) => {
       const cfg = fixedCfg || loadConfig();
       const state = readState();
       const user = state.users[userId];
@@ -3882,7 +3896,7 @@ function createServices(fixedCfg, { externalWorker = false, autoDrain = true } =
       mutateState(s => { s.chats[chatId] = chat; });
       // A message the person wrote themselves (through /api/v1/) goes to the agent as they wrote it.
       const text = (asWritten ? transcript : `${user.name} asked for this in ${where}. Do the work here${shared ? "; others can follow along" : ""}.\n\n${transcript}`).slice(0, INLINE_MESSAGE_CHARS);
-      const turn = serviceTurns.enqueue({ chat, user, device, text, attachments: [], requestId });
+      const turn = serviceTurns.enqueue({ chat, user, device, text, attachments: [], requestId, via });
       chat.firstTurnId = turn.id;
       return chat;
     },

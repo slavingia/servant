@@ -66,6 +66,9 @@ export function createAgentTurns({ file, execute, clock = Date.now, concurrency 
     if (!columns.has('usual_ms')) db.exec('ALTER TABLE private_turns ADD COLUMN usual_ms INTEGER');
     // Waiting for the person's OK is not work: since when it has been waiting, and how long it has waited in all.
     if (!columns.has('waiting_since')) db.exec('ALTER TABLE private_turns ADD COLUMN waiting_since INTEGER');
+    // Where the message came from (issue #100): 'access-token' for /api/v1, else null (the app). With it, the
+    // token's own name and what the sender says it is, so the agent can be told.
+    for (const column of ['via', 'via_token', 'via_client']) if (!columns.has(column)) db.exec(`ALTER TABLE private_turns ADD COLUMN ${column} TEXT`);
     if (!columns.has('waited_ms')) db.exec('ALTER TABLE private_turns ADD COLUMN waited_ms INTEGER NOT NULL DEFAULT 0');
     // Unused since conversations stopped closing themselves; kept so older journals open unchanged.
     for (const column of ['closed_by', 'closed_reason']) if (!columns.has(column)) db.exec(`ALTER TABLE private_turns ADD COLUMN ${column} TEXT`);
@@ -145,6 +148,7 @@ export function createAgentTurns({ file, execute, clock = Date.now, concurrency 
     // While it runs, and only when the history could say: how long replies like it usually work, and the time
     // this one has spent waiting for an OK (pausedAt while it waits now), which the app leaves out of the count.
     ...(active(t.status) && t.usual_ms ? { usualMs: t.usual_ms, pausedMs: t.waited_ms || 0, pausedAt: t.waiting_since ?? null } : {}),
+    via: t.via || 'app',
     createdAt: t.created_at, updatedAt: t.updated_at });
   // How long this person's finished replies worked, newest first: ones that ran past the first minute, less the
   // time they waited for an OK. Only their own replies are read, and only the times.
@@ -215,7 +219,7 @@ export function createAgentTurns({ file, execute, clock = Date.now, concurrency 
     if (prior.request_hash !== fingerprint) throw fault(409, 'request_conflict', 'This request ID was already used for a different message');
     return view(prior);
   }
-  function enqueue({ chat, user, device, text, attachments, requestId }) {
+  function enqueue({ chat, user, device, text, attachments, requestId, via }) {
     const { payload, fingerprint } = requestFingerprint(text, attachments, requestId);
     return tx(() => {
       if (requestId) {
@@ -229,8 +233,9 @@ export function createAgentTurns({ file, execute, clock = Date.now, concurrency 
         throw fault(409, 'queue_full', `Up to ${WORDS[MAX_QUEUED] ?? MAX_QUEUED} messages can wait. Remove one, or wait for the reply`);
       }
       const id = `turn_${crypto.randomBytes(12).toString('base64url')}`;
-      db.prepare(`INSERT INTO private_turns(id,chat_id,user_id,role,device_id,session_id,text,payload,status,created_at,updated_at,request_id,request_hash,source_device_kind)
-        VALUES (?,?,?,?,?,?,?,?,'queued',?,?,?,?,?)`).run(id, chat.id, user.id, chat.role, device.id, chat.hermesSessionId, text, payload, clock(), clock(), requestId || null, fingerprint, sourceDeviceKind(device));
+      db.prepare(`INSERT INTO private_turns(id,chat_id,user_id,role,device_id,session_id,text,payload,status,created_at,updated_at,request_id,request_hash,source_device_kind,via,via_token,via_client)
+        VALUES (?,?,?,?,?,?,?,?,'queued',?,?,?,?,?,?,?,?)`).run(id, chat.id, user.id, chat.role, device.id, chat.hermesSessionId, text, payload, clock(), clock(), requestId || null, fingerprint, sourceDeviceKind(device),
+        via?.kind || null, via?.token || null, via?.client || null);
       const turn = view(row(id));
       event(id, 'turn', { turn });
       return turn;

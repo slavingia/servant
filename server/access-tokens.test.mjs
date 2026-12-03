@@ -37,7 +37,7 @@ test("a token is shown once, kept only as a hash, and stands for its person unti
   assert.equal(JSON.stringify(raw).includes(made.token), false);
   assert.equal(JSON.stringify(store.list("usr_pat")).includes(made.token.slice(8, 40)), false);
 
-  assert.deepEqual(store.check(made.token), { userId: "usr_pat", id: made.record.id });
+  assert.deepEqual(store.check(made.token), { userId: "usr_pat", id: made.record.id, name: made.record.name });
   assert.equal(store.list("usr_pat")[0].lastUsedAt, time.now);
   for (const wrong of ["", "svt_short", made.token.slice(0, -1) + (made.token.endsWith("A") ? "B" : "A"), made.token.replace("svt_", "xyz_"), null]) assert.equal(store.check(wrong), null);
   assert.deepEqual(store.list("usr_jo"), [], "one person's tokens are not another's");

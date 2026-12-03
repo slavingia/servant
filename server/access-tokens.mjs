@@ -75,7 +75,7 @@ export function createAccessTokens(file, { clock = Date.now } = {}) {
       if (!r || r.revoked_at || r.expires_at <= now) return null;
       // Written at most once a minute: "last used" is for the person to see, not a counter.
       if (!r.last_used_at || now - r.last_used_at > 60_000) db.prepare("UPDATE tokens SET last_used_at=? WHERE id=?").run(now, r.id);
-      return { userId: r.user_id, id: r.id };
+      return { userId: r.user_id, id: r.id, name: r.name };
     },
     /** Count one request against a token's minute. False when it has used the minute up. */
     allow(id, perMinute) {
