@@ -271,6 +271,46 @@ test("merge to main: one commit on top of the latest main, checked, pushed, and 
   assert.equal(fs.readFileSync(path.join(f.checkout, "app.txt"), "utf8"), "What do you need?\n", "the project's own checkout was not touched");
 });
 
+test("a repository with no origin: the worktree starts from its own main, and Merge lands there, moving a checkout that has main open", async t => {
+  const f = fixture(t);
+  sh(f.checkout, "git", "remote", "remove", "origin");
+  sh(f.checkout, "git", "switch", "--quiet", "-c", "someone-elses-work");
+  fs.writeFileSync(path.join(f.checkout, "theirs.txt"), "Not committed\n");
+  const live = f.make();
+  const land = async (chatId, words) => {
+    live.open(chatId, f.project);
+    await until(live, chatId, ["running"]);
+    assert.equal(sh(live.paths(chatId).worktree, "git", "rev-parse", "HEAD"), sh(f.checkout, "git", "rev-parse", "main"), "it starts from main, not the branch the checkout is on");
+    fs.writeFileSync(path.join(live.paths(chatId).worktree, "app.txt"), words);
+    return live.merge(chatId, f.project, { title: `Say ${words.trim()}`, body: "", author: pat });
+  };
+  const first = await land("cht_l1", "Pay now\n");
+  assert.deepEqual({ ok: first.ok, kind: first.kind, branch: first.branch }, { ok: true, kind: "main", branch: "main" });
+  assert.equal(sh(f.checkout, "git", "rev-parse", "main"), first.sha);
+  assert.equal(sh(f.checkout, "git", "show", "main:app.txt"), "Pay now");
+  assert.equal(sh(f.checkout, "git", "branch", "--show-current"), "someone-elses-work", "the checkout stays on its branch");
+  assert.equal(fs.readFileSync(path.join(f.checkout, "app.txt"), "utf8"), "What do you need?\n");
+
+  // With main open in the checkout, the checkout moves with it and keeps what was not committed.
+  sh(f.checkout, "git", "switch", "--quiet", "main");
+  const second = await land("cht_l2", "Pay later\n");
+  assert.equal(second.ok, true, JSON.stringify(second));
+  assert.equal(sh(f.checkout, "git", "rev-parse", "HEAD"), second.sha);
+  assert.equal(fs.readFileSync(path.join(f.checkout, "app.txt"), "utf8"), "Pay later\n");
+  assert.equal(fs.readFileSync(path.join(f.checkout, "theirs.txt"), "utf8"), "Not committed\n");
+
+  // Uncommitted changes in the same file: nothing moves, and it says why.
+  fs.writeFileSync(path.join(f.checkout, "app.txt"), "Half typed\n");
+  const third = await land("cht_l3", "Pay soon\n");
+  assert.equal(third.ok, false);
+  assert.match(third.error, /main is open in .*uncommitted changes are in the same files/);
+  assert.equal(sh(f.checkout, "git", "rev-parse", "main"), second.sha);
+  assert.equal(fs.readFileSync(path.join(f.checkout, "app.txt"), "utf8"), "Half typed\n");
+
+  const pr = await live.merge("cht_l3", { ...f.project, workflow: "pr" }, { title: "x", body: "", author: pat });
+  assert.match(pr.error, /no origin to open a pull request on/);
+});
+
 test("a check that fails stops the merge: nothing is pushed, the output is kept, and the chat carries on", async t => {
   const f = fixture(t, fakeLive({ checks: [{ name: "Types", command: ["node", "-e", "setTimeout(() => { console.error('app.txt(1): heading is not a number'); process.exit(2); }, 400)"] }, { name: "Never", command: ["node", "-e", "require('fs').writeFileSync('never.txt','')"] }] }));
   const live = f.make();

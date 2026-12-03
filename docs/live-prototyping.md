@@ -123,6 +123,8 @@ A server run behind the supervisor (`server/supervisor.mjs`) needs nothing more:
 
 The chat is saved at once with where its worktree and branch will be, and the work starts behind it: fetch the default branch, `git worktree add` from `origin/<default branch>`, the install, then the development server. Only the repository's `.git` is written to; the project's own checkout, and whatever is uncommitted in it, is not touched. A first message sent before the worktree exists waits for it (up to three minutes).
 
+A repository with no origin works too: the worktree starts from its own `main` (or `master`), and Merge commits onto that branch locally. If a checkout has that branch open, Merge moves it forward, and only when its uncommitted changes are not in the same files; a workflow of pull requests needs an origin.
+
 ## What the agent is told
 
 Every turn of a live prototype starts with this, in place of the project's usual "where to work" and workflow lines (the rules, notes and files follow as always):

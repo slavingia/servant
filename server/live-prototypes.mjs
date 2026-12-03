@@ -117,6 +117,8 @@ export function createLivePrototypes({ root = path.join(os.homedir(), "wt"), max
     const head = await git(repo, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]);
     if (head.code === 0 && head.out.startsWith("origin/")) return { name: head.out.slice(7), remote: true };
     for (const name of ["main", "master"]) if ((await git(repo, ["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${name}`])).code === 0) return { name, remote: true };
+    // A repository with no origin (kept only on this computer): its own main, whatever branch its checkout is on.
+    for (const name of ["main", "master"]) if ((await git(repo, ["rev-parse", "--verify", "--quiet", `refs/heads/${name}`])).code === 0) return { name, remote: false };
     const local = await git(repo, ["symbolic-ref", "--short", "HEAD"]);
     return { name: local.code === 0 && local.out ? local.out : "main", remote: false };
   }
@@ -387,15 +389,19 @@ export function createLivePrototypes({ root = path.join(os.homedir(), "wt"), max
     if (!settings || !fs.existsSync(p.worktree)) return no("This chat's copy of the code is not on the server any more");
     const tree = (args, options) => git(p.worktree, args, options);
     const base = await defaultBranch(repo);
-    if (!base.remote) return no(`${project.name}'s checkout has no origin to land work on`);
+    // No origin: the work lands on the repository's own branch, and only for a project that commits to main.
+    if (!base.remote && project.workflow === "pr") return no(`${project.name}'s checkout has no origin to open a pull request on`);
     const subject = String(title || "").replace(/\s+/g, " ").trim().slice(0, 100) || "Changes from a live prototype";
     const who = ["-c", `user.name=${String(author.name || "Servant").replace(/[\r\n<>]/g, " ").trim() || "Servant"}`, "-c", `user.email=${/^[^\s<>@]+@[^\s<>@]+$/.test(author.email || "") ? author.email : "servant@localhost"}`, "-c", "commit.gpgsign=false"];
 
     // A merge that was cut short (the server stopped) may have left a rebase half done.
     await tree(["rebase", "--abort"]);
-    const fetched = await tree(["fetch", "--quiet", "origin", base.name]);
-    if (fetched.code !== 0) return no(`The latest ${base.name} could not be fetched: ${said(fetched.out)}`, fetched.out);
-    const onto = `origin/${base.name}`;
+    if (base.remote) {
+      const fetched = await tree(["fetch", "--quiet", "origin", base.name]);
+      if (fetched.code !== 0) return no(`The latest ${base.name} could not be fetched: ${said(fetched.out)}`, fetched.out);
+    }
+    const onto = base.remote ? `origin/${base.name}` : base.name;
+    const ontoAt = base.remote ? "" : (await tree(["rev-parse", `refs/heads/${base.name}`])).out.trim();
     // What is in the folder is saved first. That also finishes a merge of main the agent settled and left open, so
     // the branch then starts from the main it brought in.
     await tree(["add", "-A"]);
@@ -442,9 +448,20 @@ export function createLivePrototypes({ root = path.join(os.homedir(), "wt"), max
       if (closed) return no("The server stopped while the checks ran, so nothing was merged. Press Merge again");
       if (ran.code !== 0) return no(`${check.name} did not pass, so nothing was merged`, ran.out);
     }
-    at.step = `Pushing to ${base.name}`;
-    const pushed = await tree(["push", "--quiet", "origin", `HEAD:refs/heads/${base.name}`]);
-    if (pushed.code !== 0) return no(/rejected|non-fast-forward|fetch first/.test(pushed.out) ? `${base.name} changed while the checks ran. Press Merge again` : `The push to ${base.name} did not go through: ${said(pushed.out)}`, pushed.out);
+    at.step = `${base.remote ? "Pushing" : "Committing"} to ${base.name}`;
+    if (base.remote) {
+      const pushed = await tree(["push", "--quiet", "origin", `HEAD:refs/heads/${base.name}`]);
+      if (pushed.code !== 0) return no(/rejected|non-fast-forward|fetch first/.test(pushed.out) ? `${base.name} changed while the checks ran. Press Merge again` : `The push to ${base.name} did not go through: ${said(pushed.out)}`, pushed.out);
+    } else {
+      // A checkout that has main open is moved forward with it (git keeps its other uncommitted changes, and refuses
+      // if they are in the same files); moving only the branch would leave that checkout's files behind it.
+      const listed = (await tree(["worktree", "list", "--porcelain"])).out.split("\n\n").map(block => block.split("\n"));
+      const holder = listed.find(lines => lines.includes(`branch refs/heads/${base.name}`))?.find(line => line.startsWith("worktree "))?.slice(9);
+      const moved = holder
+        ? ((await git(holder, ["rev-parse", "HEAD"])).out.trim() === ontoAt ? await git(holder, ["merge", "--ff-only", "--quiet", sha]) : { code: 1, out: "" })
+        : await tree(["update-ref", "-m", "Merged from a Servant live prototype", `refs/heads/${base.name}`, sha, ontoAt]); // only if main has not moved
+      if (moved.code !== 0) return no(holder && moved.out ? `${base.name} is open in ${holder}, and its uncommitted changes are in the same files. Commit or put them away there, then press Merge again` : `${base.name} changed while the checks ran. Press Merge again`, moved.out);
+    }
     at.step = "Tidying up";
     const left = await remove(chatId, project, { deleteBranch: true });
     return { ok: true, kind: "main", sha, branch: base.name, ...(left ? { left } : {}) };

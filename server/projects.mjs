@@ -518,7 +518,7 @@ function liveLines(project, chat) {
   return [
     `This chat is a live prototype of the app in the project "${project.name}"${project.description ? ` (${project.description})` : ""}. You work in a git worktree made for this chat, ${chat.live.worktree} (branch ${chat.live.branch}), not in the project's own checkout. Make every change there and nowhere else, and follow its AGENTS.md if it has one.${chat.live.app ? ` The app is in ${dir}.` : ""}`,
     "The app is already running from that worktree in a development server that Servant started, and the person sees it beside this chat at phone size. It updates by itself a moment after you save a file. Don't start another development server, don't stop that one, and don't open a browser to look: say what you changed and which screen to look at. Its dependencies may still be installing when the chat is new.",
-    `Don't commit, push, switch branches or open a pull request. When the person is happy they press Merge in this chat, and Servant runs the project's checks and ${project.workflow === "pr" ? "opens a pull request" : "pushes to main"}. Keep the checks passing as you go.`,
+    `Don't commit, push, switch branches or open a pull request. When the person is happy they press Merge in this chat, and Servant runs the project's checks and ${project.workflow === "pr" ? "opens a pull request" : project.repo ? "pushes to main" : "commits it to main"}. Keep the checks passing as you go.`,
     "The preview runs on sample data. Never add real accounts, credentials or people's data, and don't point it at a live service.",
     "Keep replies short: what changed and what they might try next.",
     // The last Merge did not go through: the agent is told what stopped it, since it was not there to see.
