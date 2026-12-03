@@ -47,9 +47,10 @@ The follow-ups under a voice memo's notes are the same entries, shown as a plain
 
 ## Changing it
 
-**Change with Agent**, on the Log and in an entry's details, opens a new private agent chat with the first words
-written ("About EA-42 … in the log: "). Say what should change and send it. You can also say it in any agent chat
-of your own.
+The message box at the bottom of the Log works like any agent chat: type what should change and send it, and a new
+private agent chat opens with your message ("About the log: …") and Agent's reply. **Change with Agent**, in an
+entry's details, opens a new chat with the first words written ("About EA-42 … in the log: "). You can also say it
+in any agent chat of your own.
 
 Agent can add an entry; change its words, kind, priority, points, description, who it is for, project, release,
 epic or due date; start it, finish it, reopen it; mark it blocked with a reason, or no longer blocked; comment on
@@ -116,7 +117,7 @@ details say it in its status, and since when is kept. Finishing the entry clears
 
 ## Copy an update
 
-**Copy update** on the Log writes plain text from the entries shown (so the filters apply) and copies it. Servant
+The copy icon at the top right of the Log (**Copy update**) writes plain text from the entries shown (so the filters apply) and copies it. Servant
 sends it nowhere; paste it where you report.
 
 | Update | What it says |

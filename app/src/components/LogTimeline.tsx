@@ -3,7 +3,7 @@ import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "
 import * as Clipboard from "expo-clipboard";
 import { router, Stack } from "expo-router";
 import { AppIcon } from "./AppIcon";
-import { Button, ButtonGroup, IconButton } from "./Button";
+import { Button, IconButton } from "./Button";
 import { LogEntry } from "./LogList";
 import { changeWithAgent } from "../lib/log-chat";
 import { LOG_REPORTS, logReport, type LogReportKind } from "../lib/log-reports";
@@ -16,8 +16,8 @@ import { radius, space, typography, useTheme, createThemedStyles } from "../lib/
 // started, blocked, time spent, logged, proposed, accepted, commented, reopened. The row says it as a sentence, with
 // the time, who gets the credit and the project under it. Finished work reads as the main thing.
 //
-// Nothing here adds, edits, moves, ticks off or deletes an entry: the log is changed by telling Agent, and "Change
-// with Agent" opens that chat with the first words written. A row opens its entry's details. "Copy update" writes a
+// Nothing here adds, edits, moves, ticks off or deletes an entry: the log is changed by telling Agent: the message box at the
+// bottom of the screen starts that chat, and an entry's "Change with Agent" opens one with the first words written. A row opens its entry's details. The copy icon in the header ("Copy update") writes a
 // check-in, a weekly update, blockers, a release plan or a Teams update from the log's entries and copies it.
 type Props = {
   account: Account;
@@ -128,19 +128,17 @@ export function LogTimeline({ account, days, todos, more = false, loadingMore = 
 
   const menuLabel = "Filter and options";
   const openMenu = () => { setPlanning(null); setMenu(true); };
+  const copyLabel = "Copy update";
+  const openCopy = () => { setCopied(null); setReports(true); };
   return (
     <View>
-      {/* The options button is in the screen's header: the system's own button on iOS, ours elsewhere. */}
+      {/* Copy update and the options are icons in the screen's header: the system's own buttons on iOS, ours elsewhere.
+          Changing the log is the message box at the bottom of the screen (app/todos.tsx). */}
       <Stack.Screen options={Platform.OS === "ios"
-        ? { unstable_headerRightItems: () => [{ type: "button" as const, label: menuLabel, accessibilityLabel: menuLabel, icon: { type: "sfSymbol" as const, name: "line.3.horizontal.decrease" }, tintColor: colors.blue, hidesSharedBackground: true, onPress: openMenu }] }
-        : { headerRight: () => <View style={styles.headerMenu}><IconButton testID="log-menu" icon="sort" label={menuLabel} onPress={openMenu} /></View> }} />
-      {/* The one way to change anything, and the updates to paste elsewhere. */}
-      <View testID="log-actions" style={styles.actions}>
-        <ButtonGroup>
-          <Button testID="log-change" label="Change with Agent" compact busy={busy} onPress={() => void change()} />
-          <Button testID="log-copy" label="Copy update" kind="secondary" compact onPress={() => { setCopied(null); setReports(true); }} />
-        </ButtonGroup>
-      </View>
+        ? { unstable_headerRightItems: () => [
+          { type: "button" as const, label: copyLabel, accessibilityLabel: copyLabel, icon: { type: "sfSymbol" as const, name: "doc.on.doc" }, tintColor: colors.blue, hidesSharedBackground: true, onPress: openCopy },
+          { type: "button" as const, label: menuLabel, accessibilityLabel: menuLabel, icon: { type: "sfSymbol" as const, name: "line.3.horizontal.decrease" }, tintColor: colors.blue, hidesSharedBackground: true, onPress: openMenu }] }
+        : { headerRight: () => <View style={styles.headerMenu}><IconButton testID="log-copy" icon="copy" label={copyLabel} onPress={openCopy} /><IconButton testID="log-menu" icon="sort" label={menuLabel} onPress={openMenu} /></View> }} />
       {filterSummary ? <Text testID="log-count" style={styles.count}>{filterSummary}</Text> : null}
       {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
       {proposed.length ? (
@@ -210,8 +208,7 @@ export function LogTimeline({ account, days, todos, more = false, loadingMore = 
 }
 
 const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
-  actions: { flexDirection: "row", alignItems: "center", gap: space.sm, marginBottom: space.xs },
-  headerMenu: { paddingRight: Platform.OS === "web" ? space.xs : 0 },
+  headerMenu: { flexDirection: "row", alignItems: "center", gap: space.xs, paddingRight: Platform.OS === "web" ? space.xs : 0 },
   count: { ...typography.caption, color: colors.muted, marginBottom: space.xs },
   error: { ...typography.caption, color: colors.red, backgroundColor: colors.redSoft, padding: space.sm, borderRadius: radius.sm, marginVertical: space.xs },
   empty: { ...typography.body, color: colors.muted, paddingVertical: space.sm },
