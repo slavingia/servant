@@ -1320,6 +1320,14 @@ async function handleTokenApi(req, res, url, parts, cfg) {
         return send(res, 202, { report: { id: report.id, kind: report.context.kind || "", text: report.text, status: report.status, createdAt: report.createdAt }, read: "/api/v1/feedback" });
       }
     }
+    // A script, or a coding agent in another session, has only what the answer says: without this it starts a new chat
+    // for each follow-up and names the earlier one in words, and the new chat knows nothing of it.
+    const followUp = chatId => `To say more about this, send POST /api/v1/agent with "chatId": "${chatId}". A message without chatId starts a new chat, and the agent there knows nothing of this one.`;
+    // Your own agent chats, newest first: how a later session finds the chat to continue.
+    if (method === "GET" && parts[2] === "agent" && parts.length === 3) {
+      const mine = Object.values(state.chats).filter(c => c.userId === user.id && !c.deletedAt && c.hermesSessionId).sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0)).slice(0, 20);
+      return send(res, 200, { chats: mine.map(c => ({ chatId: c.id, title: c.title, updatedAt: c.updatedAt || c.createdAt, working: agentTurns.latest(c.id).some(t => ["queued", "running", "stopping"].includes(t.status)), read: `/api/v1/agent/${c.id}` })) });
+    }
     // A message to your own agent: a new chat, or one more message in a chat of yours. The answer is read back below.
     if (method === "POST" && parts[2] === "agent" && parts.length === 3) {
       const given = await body();
@@ -1342,14 +1350,14 @@ async function handleTokenApi(req, res, url, parts, cfg) {
         const turn = agentTurns.enqueue({ chat, user, device, text, attachments: [] });
         mutateState(s => { const active = s.chats[chat.id]; if (active) { active.updatedAt = now(); delete active.archivedAt; } });
         if (privateTimer) void agentTurns.processNext();
-        return send(res, 202, { chatId: chat.id, turnId: turn.id, status: turn.status, read: `/api/v1/agent/${chat.id}` });
+        return send(res, 202, { chatId: chat.id, turnId: turn.id, status: turn.status, read: `/api/v1/agent/${chat.id}`, followUp: followUp(chat.id) });
       }
       if (!workChatStarter) return fail(res, 503, "agent_unavailable", "The agent isn't running on this server");
       let chat;
       try { chat = await workChatStarter({ userId: user.id, deviceId: device.id, title: text.replace(/\s+/g, " ").slice(0, 60), where: "an access token", transcript: text, shared: false, asWritten: true }); }
       catch (error) { if (error?.status) throw error; return fail(res, 503, "agent_unavailable", "The agent didn't take the message. Try again in a moment"); }
       if (privateTimer) void agentTurns.processNext();
-      return send(res, 202, { chatId: chat.id, turnId: chat.firstTurnId, status: "queued", read: `/api/v1/agent/${chat.id}` });
+      return send(res, 202, { chatId: chat.id, turnId: chat.firstTurnId, status: "queued", read: `/api/v1/agent/${chat.id}`, followUp: followUp(chat.id) });
     }
     // Where a chat of yours stands: whether the agent is still working, and what was said, newest last.
     if (method === "GET" && parts[2] === "agent" && parts.length === 4) {
