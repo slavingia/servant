@@ -1382,6 +1382,8 @@ const entitlementStore = () => entitlementDb ??= createEntitlements(path.join(DA
 });
 // Everyone but an owner has a manager, who decides their entitlement requests: whoever was chosen for them, else
 // whoever invited them, else the server's first owner. Someone who has left is skipped.
+// Who a reply is for, for the agent: the account, its role, and who decides for it (server/mote.mjs accountLine).
+const writerOf = user => (user ? { id: user.id, name: user.name, role: user.role, manager: managerOf(readState(), user)?.name } : undefined);
 function managerOf(state, user) {
   if (!user || user.role === "owner" || isRemoved(user)) return null;
   const here = userId => { const m = userId && state.users[userId]; return m && !isRemoved(m) && m.id !== user.id ? m : null; };
@@ -3683,7 +3685,7 @@ async function executePrivateTurn(turn, hooks, cfg) {
       hooks.steered?.(steerId);
     };
     try {
-      result = await mote(cfg).run({ lane, session: turn.session_id, text: input.text, images: input.images, notes: instructions, cwd: workdir,
+      result = await mote(cfg).run({ lane, session: turn.session_id, text: input.text, images: input.images, notes: instructions, who: writerOf(user), cwd: workdir,
         earlier: mote(cfg).has(turn.session_id, lane) ? "" : earlierTalk(turn.chat_id, user.name, cfg),
         env: full ? turnEnv(cfg, turn.user_id, turn.chat_id) : {}, tools: full ? checkedTools(cfg, user) : undefined, onAccepted, onEvent, checkpoint: hooks.checkpoint, controls: hooks.controls, steered });
     } catch (error) {
@@ -3790,7 +3792,7 @@ function createServices(fixedCfg, { externalWorker = false, autoDrain = true } =
       const hide = replyCleaner([userId]);
       const pieces = createTextStream(piece => stripConnectMarkers(hide(piece)), hide);
       const input = agentInput(text, attachments, { full: fullTurn });
-      const result = await whileWorkingFor(cfg, userId, () => mote(cfg).run({ lane: up, session: sessionId, text: input.text, images: input.images,
+      const result = await whileWorkingFor(cfg, userId, () => mote(cfg).run({ lane: up, session: sessionId, text: input.text, images: input.images, who: writerOf(asker),
         notes: fullTurn ? connectionNotes(userId, sessionId, { ask: false }) : "", env: fullTurn ? turnEnv(cfg, userId, sessionId) : {}, tools: fullTurn ? checkedTools(cfg, asker) : undefined,
         onEvent: (name, p) => {
           if (name !== "assistant.delta") return;

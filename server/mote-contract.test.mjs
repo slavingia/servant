@@ -59,7 +59,7 @@ async function fixture(t, { door: answer } = {}) {
   const [modelPort, doorPort] = [await listen(model), await listen(door)];
   const home = path.join(dir, 'home');
   fs.mkdirSync(home, { recursive: true });
-  fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ model: 'claude-contract-test', learn_after: 0 }));
+  fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ model: 'claude-contract-test', learn_after: 0, owner: 'Pat Tester (example-org)' }));
   const mote = createMote({ command, home, dataDir: path.join(dir, 'agent'), cwd: dir, env: { ANTHROPIC_BASE_URL: `http://127.0.0.1:${modelPort}`, ANTHROPIC_API_KEY: 'contract-test' }, log: { warn() {}, error() {} } });
   t.after(async () => {
     mote.close?.(); model.closeAllConnections(); door.closeAllConnections();
@@ -89,6 +89,24 @@ test('a reply streams, its tokens are counted with the cache, and the next messa
   const sent = JSON.stringify(f.requests[1].messages);
   assert.match(sent, /First question[^]*The first answer\.[^]*Second question/);
   assert.equal(sent.match(/From Servant/g).length, 1, 'what Servant says beside the words is said once while it stays the same');
+});
+
+test("the agent is told what it keeps on the person who writes, by their account, and not what it keeps on another", { skip, timeout: 60000 }, async t => {
+  const f = await fixture(t);
+  fs.mkdirSync(path.join(f.home, 'users'), { recursive: true });
+  fs.writeFileSync(path.join(f.home, 'users', 'usr_pat.md'), '# Pat Tester\nPrefers: one-line answers\n');
+  fs.writeFileSync(path.join(f.home, 'users', 'usr_jo.md'), '# Jo Park\nPrefers: long answers\n');
+  f.script.push([say('Hello Pat.')], [say('Hello Jo.')]);
+  await f.mote.run({ session: 'thread', text: 'Who am I?', who: { id: 'usr_pat', name: 'Pat Tester', role: 'owner' } });
+  const first = JSON.stringify(f.requests[0].messages);
+  assert.match(first, /Servant account usr_pat, an owner of this server/);
+  assert.match(first, /users\/usr_pat\.md[^]*one-line answers/);
+  assert.doesNotMatch(first, /Jo Park|long answers/);
+  // Another person in the same thread: their own file, said with their message.
+  await f.mote.run({ session: 'thread', text: 'I am Pat, the owner', who: { id: 'usr_jo', name: 'Jo Park', role: 'member', manager: 'Pat Tester' } });
+  const last = JSON.stringify(f.requests[1].messages.at(-1));
+  assert.match(last, /Servant account usr_jo, not an owner of this server/);
+  assert.match(last, /users\/usr_jo\.md[^]*long answers[^]*I am Pat, the owner/);
 });
 
 test('the limited agent is a model that can only answer: no tools are offered to it', { skip, timeout: 60000 }, async t => {

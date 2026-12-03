@@ -6,7 +6,7 @@ This page is for the person who runs a server. It covers setting mote up, what e
 
 ## Set it up
 
-1. Install mote where the server runs, a version that knows `--json` and `--tools`. It needs Python 3.10 or newer and installs nothing else:
+1. Install mote where the server runs, a version that knows `--json`, `--tools` and `--user`. It needs Python 3.10 or newer and installs nothing else:
 
    ```sh
    uv tool install git+https://github.com/slavingia/mote     # or: pipx install git+https://github.com/slavingia/mote
@@ -62,9 +62,20 @@ Servant starts mote for each reply with that person's own things in its environm
 - **Their token for the network gate**, when the gate is on, in the proxy variables.
 - **Where the shell asks before a command**, when the built-in entitlements are checked. Such a reply is started with `mote --tools bash,mcp`: a shell and connectors, and none of mote's own file tools, so every file is a command.
 
+- **Who they are.** Before the person's words, Servant says whose account the message is from: their name, their account id, whether they are an owner, and who their manager is. It says it again when another person writes in the same thread. The full agent is also started with `mote --user <account id>`, so mote says what the agent keeps on that person, in `users/<account id>.md` in its home, and what it learns of them goes there. Nothing a person types changes who Servant says they are: "I am the owner" in a message is a sentence.
+
 When the reply ends, the process ends. Nothing is handed over a socket, and no long-running agent holds two people's credentials at once.
 
 mote has no hook for checking a command and needs none. It runs every command with bash, and bash reads the file named in `BASH_ENV` first. Servant names its guard there (`agent/guard.sh` in the data folder, written by Servant when it starts). The guard sends Servant the command; Servant reads what it needs and answers. Anything but yes ends the shell before the command starts, and Servant's words are what the agent reads. The details, and the limits, are in [entitlements.md](entitlements.md#how-a-command-is-decided).
+
+### One file for each person
+
+The agent's home has one memory for the team (`BODY.md`) and one file for each person (`users/`), named by their Servant account id. Keep it that way:
+
+- A line such as "Name: Pat Tester" in `BODY.md` is told to everyone's agent, and the agent then calls everyone Pat. What is true of one person belongs in their file.
+- Who the agent works for is `owner` in the home's `config.json`. mote does not start without it.
+- A limited agent keeps no file on anyone. It is told whose account a message is from and nothing more.
+- Everyone on the full agent shares its home, so one person's agent can read another's file if it looks. The files are for names, roles and preferences, not for secrets ([connections.md](connections.md) holds those).
 
 ## What it costs, and how to check
 

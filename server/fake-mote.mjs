@@ -2,7 +2,7 @@
 // A stand-in for `mote --json` in tests: the same lines in and out, no model. What it answers comes from a module
 // named in FAKE_MOTE_SCRIPT, whose default export gets the prompt and returns the reply:
 //
-//   export default ({ text, images, session, home, tools, env, turn, history }) => 'the answer'
+//   export default ({ text, images, session, home, tools, user, env, turn, history }) => 'the answer'
 //   …or { text, pieces, steps: [{ kind, title }], thought, usage, delayMs, stop, fail, hang }
 //
 // Without one it answers $FAKE_MOTE_REPLY, or "Echo: <prompt>". Sessions are kept as files in $MOTE_HOME/sessions, as
@@ -30,6 +30,7 @@ if (args.includes('--session')) {
 const file = path.join(sessions, `${id}.jsonl`);
 let config = {};
 try { config = JSON.parse(fs.readFileSync(path.join(home, 'config.json'), 'utf8')); } catch { /* defaults */ }
+const user = args.includes('--user') ? args[args.indexOf('--user') + 1] : null;
 const only = args.includes('--tools') ? args[args.indexOf('--tools') + 1].split(',') : null;
 const tools = (Array.isArray(config.tools) ? config.tools : ['bash', 'read', 'edit', 'mcp']).filter(tool => !only || only.includes(tool));
 const script = process.env.FAKE_MOTE_SCRIPT ? (await import(pathToFileURL(process.env.FAKE_MOTE_SCRIPT).href)).default : null;
@@ -48,12 +49,12 @@ async function turn(prompt) {
   const before = history();
   keep({ role: 'user', content: prompt.text, ...(prompt.images?.length ? { images: prompt.images.length } : {}) });
   state({ state: 'running', session: id });
-  const seen = { session: id, home, tools, text: prompt.text, images: prompt.images || [], turn: turns,
+  const seen = { session: id, home, tools, user, text: prompt.text, images: prompt.images || [], turn: turns,
     env: Object.fromEntries(Object.entries(process.env).filter(([name]) => /^(SERVANT_|GH_|GITHUB_|JIRA_|BASH_ENV$|(HTTPS?|ALL|NO)_PROXY$)/i.test(name) || (process.env.FAKE_MOTE_ENV || '').split(',').includes(name))) };
   if (process.env.FAKE_MOTE_LOG) fs.appendFileSync(process.env.FAKE_MOTE_LOG, `${JSON.stringify(seen)}\n`);
   if (process.env.FAKE_MOTE_CONTROL) return controlled(seen);
   let reply;
-  try { reply = script ? await script({ text: prompt.text, images: prompt.images || [], session: id, home, tools, env: process.env, turn: turns, history: before }) : process.env.FAKE_MOTE_REPLY ?? `Echo: ${prompt.text}`; }
+  try { reply = script ? await script({ text: prompt.text, images: prompt.images || [], session: id, home, tools, user, env: process.env, turn: turns, history: before }) : process.env.FAKE_MOTE_REPLY ?? `Echo: ${prompt.text}`; }
   catch (error) { reply = { fail: error.message }; }
   if (typeof reply === 'string') reply = { text: reply };
   const used = reply.usage || { in: 10, out: 5, read: 100, write: 20 };

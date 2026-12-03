@@ -771,10 +771,13 @@ test("each agent chat is its own session: a separate agent session per chat, con
   assert.equal(notes(again), "", "what Servant says beside the person's words is said once, not with every message");
   // No project: the only instructions are how to ask this person for a connection of their own (docs/connections.md)
   // and how to change their log for them (docs/log.md).
-  const [connections, log] = notes(sa).split("\n\n");
+  // First of all, whose account the message is from, and the agent is started as that account (docs/agent.md).
+  const [account, connections, log] = notes(sa).split("\n\n");
+  assert.match(account, /^This message is from Sol Sessions, Servant account usr_\S+, not an owner of this server \(member\); their manager here is Sam\./);
+  assert.equal(sa.user, account.match(/account (usr_[^,]+),/)[1]);
   assert.deepEqual(connections.split("\n").map(line => line.slice(0, 20)), ["Only when a task nee", "Only when a task nee"], "no project, no project instructions");
   assert.match(log, /^Servant keeps a log of this person's work/);
-  assert.equal(notes(sa).split("\n\n").length, 2);
+  assert.equal(notes(sa).split("\n\n").length, 3);
   // Deleting a chat deletes what the agent kept of it, and nothing of the other chat.
   const kept = sent => fs.existsSync(path.join(sent.home, "sessions", `${sent.session}.jsonl`));
   assert.deepEqual([kept(sa), kept(sb)], [true, true]);
