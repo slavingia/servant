@@ -43,7 +43,7 @@ import { PiiDeclined, withPiiConfirm } from "../../lib/pii-warning";
 import { usePiiConfirm } from "../../components/PiiConfirm";
 import { chatLoad, chatTurns, forgetChat, keepChat, keptChat, peekChatLoad, takeChatLoad } from "../../lib/chat-cache";
 import { chatBeingMade, chatMade } from "../../lib/new-chat";
-import { api, sendMessage, ServerError, uploadPost, type Account, type Chat, type Project, type Message, type PrototypeChanges, type Upload } from "../../lib/server";
+import { api, sendMessage, ServerError, uploadPost, type Account, type Chat, type LiveState, type Project, type Message, type PrototypeChanges, type Upload } from "../../lib/server";
 import { useSession } from "../../lib/session";
 import { anyTalk, useFeatures } from "../../lib/features";
 import { useLiveActions } from "../../lib/live";
@@ -558,7 +558,7 @@ function ChatConversation({ account }: { account: Account }) {
   const readSteers = useRef(new Set<string>());
   // Messages this phone has just asked to add to the reply; the server may not have heard yet.
   const joining = useRef(new Set<string>());
-  const refreshNow = useRef<(turnsOnly?: boolean) => Promise<void>>(async () => {});
+  const refreshNow = useRef<(turnsOnly?: boolean, all?: boolean) => Promise<void>>(async () => {});
   // The reply the last look at the turns found running, to notice when it ends.
   const replying = useRef<string | null>(null);
   // Everything on screen has been seen: clear this conversation's unread count
@@ -667,7 +667,8 @@ function ChatConversation({ account }: { account: Account }) {
         if (again && active) { again = false; void refresh(); }
       }
     };
-    refreshNow.current = turnsOnly => refresh(false, turnsOnly);
+    // `all` reads the conversation again even when no turn changed (a line the server wrote by itself).
+    refreshNow.current = (turnsOnly, all) => refresh(!!all, turnsOnly);
     const timer = setInterval(() => { void refresh(); }, 2500);
     const subscription = AppState.addEventListener('change', state => {
       if (state === 'active') {
@@ -1019,6 +1020,15 @@ function ChatConversation({ account }: { account: Account }) {
   }, [previewUrl, readOnly, reviewing, account, id, reviewRead]);
   // The app beside the chat, while the live prototype is being worked on and this build can show a page in a frame.
   const livePane = (liveMode === "open" || liveMode === "merging") && made && canShowAppFrame;
+  // What a Merge or Discard came to is written in the chat by the server, not by a reply: when the panel sees one
+  // end (or a merge stop), the conversation is read again.
+  const liveWas = useRef<string | null>(null);
+  const liveChanged = (live: LiveState) => {
+    const was = liveWas.current;
+    liveWas.current = live.state;
+    if (live.state === "merged" || live.state === "discarded") { setLiveMode(live.state); setLiveTab("chat"); }
+    if ((was === "merging" && live.state !== "merging") || ((live.state === "merged" || live.state === "discarded") && was !== live.state)) void refreshNow.current(false, true);
+  };
   const savePrototype = (path: string, changes: PrototypeChanges) => api.savePrototype(account, String(id), path, changes);
   const loadSteps = useStableCallback((turnId: string) => api.agentTurn(account, String(id), turnId).then(found => found?.steps ?? []));
   const headerLinks: HeaderLink[] = [
@@ -1203,7 +1213,7 @@ function ChatConversation({ account }: { account: Account }) {
       </View>
       {previewOpen && previewUrl && canSplitPreview ? <PreviewPane url={previewUrl} version={0} stacked={stacked} onSave={savePrototype} onShare={readOnly ? undefined : () => setReviewing(true)} comments={reviewComments} /> : null}
       {livePane ? <LivePreview account={account} chatId={String(id)} stacked={stacked} readOnly={readOnly} hidden={stacked && liveTab === "chat"}
-        onAsk={text => { void send(text); }} onState={live => { if (live.state === "merged" || live.state === "discarded") setLiveMode(live.state); }} /> : null}
+        onAsk={text => { void send(text); }} onState={liveChanged} /> : null}
       </View>
     </View>
     </MediaGalleryProvider>

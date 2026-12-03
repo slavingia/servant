@@ -88,7 +88,7 @@ import { draftWikiPage } from "./wiki-draft.mjs";
 import { createSocial, socialSettings, SOCIAL_LIMITS } from "./social.mjs";
 import { createSocialRunner } from "./social-run.mjs";
 import { addLesson, cleanInstruction, readLesson, readSocialDraft, socialDraftMessages, socialLessonMessages, socialPostMessages, SOCIAL_GUIDE, SOCIAL_GUIDE_KIND } from "./social-draft.mjs";
-import { cleanOutsideReviewers, outsideReviewers, MAX_ITEMS, MAX_PARTS, MAX_PEOPLE, MAX_PROJECTS, MAX_RELEASES, VIBE_PROJECT, accessOf, configureProjects, accessibleProjects, cleanDate, cleanDescription, cleanLevel, cleanLogin, cleanName, cleanNotes, cleanPath, cleanReleaseName, cleanRepo, cleanRules, cleanReviewers, cleanStage, cleanStages, cleanTitle, ownsCell, cleanUrl, cleanWorkflow, createProjectFiles, createProjectStore, expandPath, migrateFolders, needsMigration, newItem, newPart, newProject, newRelease, patchCell, cleanPartTitle, releaseReady, setItemDone, projectInstructions, projectPeople, projectSharedWith, projectView, removeAccess, setAccess, validProjectId, vibeFolder, vibePreview } from "./projects.mjs";
+import { cleanOutsideReviewers, outsideReviewers, MAX_ITEMS, MAX_PARTS, MAX_PEOPLE, MAX_PROJECTS, MAX_RELEASES, VIBE_PROJECT, accessOf, rank, configureProjects, accessibleProjects, cleanDate, cleanDescription, cleanLevel, cleanLogin, cleanName, cleanNotes, cleanPath, cleanReleaseName, cleanRepo, cleanRules, cleanReviewers, cleanStage, cleanStages, cleanTitle, ownsCell, cleanUrl, cleanWorkflow, createProjectFiles, createProjectStore, expandPath, migrateFolders, needsMigration, newItem, newPart, newProject, newRelease, patchCell, cleanPartTitle, releaseReady, setItemDone, projectInstructions, projectPeople, projectSharedWith, projectView, removeAccess, setAccess, validProjectId, vibeFolder, vibePreview } from "./projects.mjs";
 import { validTermsAcceptance } from "./terms.mjs";
 import { autoTitle, cleanChatTitle } from "./chat-title.mjs";
 import { cleanGuessRequest, guessAbbreviations, learnAbbreviations, LEARN_SOURCE } from "./lexicon-guess.mjs";
@@ -253,6 +253,9 @@ export function loadConfig() {
     projectsFile: path.resolve(DATA_DIR, expandPath(process.env.SERVANT_PROJECTS_FILE || cfg.projectsFile || "projects.json")),
     // The project Prototyping chats build in (projects.mjs VIBE_PROJECT). Applied here so every reader sees the same id.
     prototypesProject: configureProjects({ prototypesProject: cfg.prototypesProject }),
+    // Live prototyping (docs/live-prototyping.md): how many development servers run at once, how long an unused one
+    // runs, and where their worktrees go.
+    livePrototypes: cfg.livePrototypes && typeof cfg.livePrototypes === "object" && !Array.isArray(cfg.livePrototypes) ? cfg.livePrototypes : undefined,
     // The agent is mote (docs/agent.md): the command to start it, the home of the full agent, and the folder it works in.
     agent: agentSettings(cfg),
   };
@@ -680,7 +683,7 @@ function chatView(chat, viewer, users = {}) {
       ...(chat.projectShared ? { projectShared: true, folderShared: true } : {}) } : {}),
     ...(chat.mode === "vibe" ? { mode: "vibe", previewUrl: prototypePreview(chat) } : {}),
     // A live prototype (docs/live-prototyping.md): open while it is being worked on, then merged or discarded.
-    ...(chat.mode === "live" && chat.live ? { mode: "live", live: { status: chat.live.status, branch: chat.live.branch } } : {}) };
+    ...(chat.mode === "live" && chat.live ? { mode: "live", live: { status: chat.live.status, branch: chat.live.branch, ...(chat.live.result ? { result: chat.live.result } : {}) } } : {}) };
   try { const u = usageStore().chatTotals(chat.id); if (u.turns) view.usage = u; } catch { /* stats never block a chat */ }
   if (viewer && chat.userId === viewer.id) {
     view.archived = !!chat.archivedAt;
@@ -804,6 +807,8 @@ function live(cfg = loadConfig()) {
   const set = cfg.livePrototypes && typeof cfg.livePrototypes === "object" ? cfg.livePrototypes : {};
   livePrototypes ??= createLivePrototypes({
     root: path.resolve(expandPath(typeof set.root === "string" && set.root ? set.root : "~/wt")),
+    // The GitHub CLI that opens pull requests, when it is not the one on the server's PATH.
+    ...(typeof set.gh === "string" && set.gh ? { gh: expandPath(set.gh) } : {}),
     // The agent working in a chat counts as use of its development server.
     busy: chatId => { try { return !!agentTurns?.latest(chatId).some(turn => turn.canStop); } catch { return false; } },
   });
@@ -824,7 +829,45 @@ function liveView(chat, viewer, cfg) {
   const project = projectFor(viewer, chat.projectId);
   const ended = chat.live.status !== "open";
   const at = ended ? { state: chat.live.status } : live(cfg).status(chat.id);
-  return { ...at, branch: chat.live.branch, workflow: project?.workflow || "main" };
+  const may = liveMay(chat, viewer, project);
+  return { ...at, branch: chat.live.branch, workflow: project?.workflow || "main", ...(project ? { projectName: project.name } : {}), canMerge: !ended && may.merge, canDiscard: !ended && may.discard,
+    ...(!ended && !may.merge ? { mergeNeeds: may.needs } : {}), ...(chat.live.result ? { result: chat.live.result } : {}), ...(!ended && chat.live.failed ? { failed: chat.live.failed } : {}) };
+}
+/**
+ * Who may land or throw away a live prototype's work. Merge follows the project: pushing to main needs merge access,
+ * opening a pull request needs write. Discard is for whoever's chat it is, and the project's owners.
+ */
+function liveMay(chat, viewer, project) {
+  const state = readState();
+  const access = project ? accessOf(project, state.users[viewer.id] || viewer, state.users, projects().read().people) : { canEdit: false, canWrite: false, level: null };
+  const pr = project?.workflow === "pr";
+  return { merge: pr ? access.canWrite : access.canEdit || rank(access.level) >= rank("merge"), needs: pr ? "write" : "merge", discard: chat.userId === viewer.id || access.canEdit };
+}
+// A line from Servant in the chat: what a Merge or Discard came to. Shown as the agent's, like every reply.
+function liveSay(chatId, text) {
+  try { chatMediaStore().accept(chatId, "assistant", text, [], id("live")); mutateState(state => { if (state.chats[chatId]) state.chats[chatId].updatedAt = now(); }); }
+  catch (error) { console.error("[servant] live prototype: its result could not be written in the chat:", error.message); }
+}
+const fenced = text => "```\n" + String(text).replace(/`{3}/g, "` ` `").trim() + "\n```";
+/** Merge, after the request has been answered: the work is landed, and the chat is told how it went. */
+async function liveMerge(chat, project, viewer, cfg) {
+  const person = readState().users[viewer.id] || viewer;
+  const title = chat.title && chat.title !== "New chat" ? chat.title : `Changes to ${project.name} from a live prototype`;
+  const result = await live(cfg).merge(chat.id, project, { title, body: `Prototyped in a Servant chat by ${person.name}.`, author: { name: person.name, email: person.emailVerifiedAt ? person.email : "" } });
+  if (!result.ok) {
+    // Kept on the chat so the agent's next turn is told what went wrong (projects.mjs), and the panel can say so.
+    const failed = { step: result.step, error: result.error, ...(result.output ? { output: result.output } : {}), at: now() };
+    mutateState(state => { const c = state.chats[chat.id]; if (c?.live) c.live.failed = failed; });
+    liveSay(chat.id, [`Merge did not finish. ${result.error}${/[.!?]$/.test(result.error) ? "" : "."}`, result.output ? fenced(result.output) : "", "The preview is as it was."].filter(Boolean).join("\n\n"));
+    return;
+  }
+  const done = { kind: result.kind, sha: result.sha, ...(result.url ? { url: result.url } : {}), branch: result.branch, by: viewer.id, at: now() };
+  mutateState(state => { const c = state.chats[chat.id]; if (c?.live) { c.live.status = "merged"; c.live.result = done; delete c.live.failed; c.updatedAt = now(); } });
+  const checks = liveSettings(project)?.checks.map(c => c.name) || [];
+  liveSay(chat.id, [result.kind === "pr"
+    ? `${person.name} opened a pull request: ${result.url}\n\nIt has one commit, \`${result.sha.slice(0, 7)}\`, on the branch \`${result.branch}\`. Nothing was merged: that is for the pull request.`
+    : `${person.name} merged this to ${result.branch} as \`${result.sha.slice(0, 7)}\`.${checks.length ? ` The checks passed: ${checks.join(", ")}.` : ""}`,
+    `The preview is closed and its copy of the code removed.${result.left ? ` One thing was left behind: ${result.left}.` : ""}`].join("\n\n"));
 }
 // Old per-person folders become projects the first time a server with them starts (docs/projects.md).
 function migrateProjects() {
@@ -1640,6 +1683,9 @@ const recordUsage = entry => { try { usageStore().record(entry); } catch (error)
  * /v1/chats/<id>/live (docs/live-prototyping.md), for anyone who can read the chat and see its project:
  *   GET        where the development server is at
  *   POST open  start it if it is not running, and get a token for the preview frame once it is
+ *   POST merge    land the work as the project's workflow says (202; the chat is told how it went)
+ *   POST discard  throw the work away
+ * Merge and Discard have their own rules for who (liveMay).
  */
 async function handleLive(req, res, { chat, viewer, device, parts, method, cfg, readAuthorizedBody }) {
   if (chat.mode !== "live" || !chat.live) return fail(res, 404, "not_found", "This chat is not prototyping an app");
@@ -1654,8 +1700,37 @@ async function handleLive(req, res, { chat, viewer, device, parts, method, cfg, 
     const grant = live(cfg).grant(chat.id, { userId: viewer.id, deviceId: device?.id || "" });
     return send(res, 200, { live: { ...liveView(chat, viewer, cfg), ...(grant ? { path: grant.path, url: `${publicOrigin(cfg)}${grant.path}`, expiresAt: grant.expiresAt } : {}) } });
   }
+  const finishing = method === "POST" && parts.length === 5 && (parts[4] === "merge" || parts[4] === "discard");
+  if (finishing) {
+    await readAuthorizedBody(req);
+    const merge = parts[4] === "merge", may = liveMay(chat, viewer, project);
+    if (!liveOpen(chat)) return fail(res, 409, "live_ended", `This prototype was already ${chat.live.status}`);
+    if (merge && !may.merge) return fail(res, 403, "forbidden", project.workflow === "pr" ? `Opening a pull request needs write access to ${project.name}` : `Merging to main needs merge access to ${project.name}. Someone who has it can open this chat and press Merge`);
+    if (!merge && !may.discard) return fail(res, 403, "forbidden", "Only the person whose chat this is, or an owner of the project, can discard it");
+    if (live(cfg).merging(chat.id)) return fail(res, 409, "live_merging", "A merge of this chat is under way");
+    // The agent is still changing files there: what would be merged, or pulled from under it, is not settled.
+    if (agentTurns?.latest(chat.id).some(turn => turn.canStop)) return fail(res, 409, "live_busy", `The agent is still working. ${merge ? "Merge" : "Discard"} when it has finished, or stop it first`);
+    if (merge) {
+      mutateState(state => { const c = state.chats[chat.id]; if (c?.live) delete c.live.failed; });
+      // Checks can take minutes: the answer is "under way", and the app follows it the way it follows a start.
+      const going = liveMerge(chat, project, viewer, cfg).catch(error => { console.error("[servant] live prototype: merge failed:", error.message); liveSay(chat.id, "Merge did not finish: something went wrong on the server. Nothing was merged. Try again."); });
+      liveJobs.add(going); void going.finally(() => liveJobs.delete(going));
+      return send(res, 202, { live: liveView(readState().chats[chat.id], viewer, cfg) });
+    }
+    // Discard. On a server that keeps records the work is not destroyed: it is committed to the chat's branch,
+    // which stays (docs/records-management.md). Otherwise the branch goes with the worktree.
+    const keep = recordsPreservationEnabled(cfg.recordsPreservation);
+    const person = readState().users[viewer.id] || viewer;
+    const done = { kind: "discarded", ...(keep ? { branch: chat.live.branch } : {}), by: viewer.id, at: now() };
+    mutateState(state => { const c = state.chats[chat.id]; if (!liveOpen(c)) throw requestError(409, "live_ended", "This prototype was already finished with"); c.live.status = "discarded"; c.live.result = done; delete c.live.failed; c.updatedAt = now(); });
+    const left = await live(cfg).remove(chat.id, project, keep ? { keepWork: true } : { deleteBranch: true });
+    liveSay(chat.id, `${person.name} discarded this prototype. The preview is closed and its copy of the code removed. ${keep ? `The work is kept on the branch \`${chat.live.branch}\`, because this server keeps records.` : "Its changes were not kept."}${left ? ` One thing was left behind: ${left}.` : ""}`);
+    return send(res, 200, { live: liveView(readState().chats[chat.id], viewer, cfg) });
+  }
   return fail(res, 404, "not_found", "Not found");
 }
+// Merges still running, so shutdown can wait for them.
+const liveJobs = new Set();
 
 async function handle(req, res, cfg) {
   const url = new URL(req.url, "http://server");
@@ -4011,7 +4086,7 @@ export function startServer(fixedCfg) {
     tokenDb?.close(); tokenDb = null;
     entitlementDb?.close(); entitlementDb = null; egressDb?.close(); egressDb = null; reviewDb?.close(); reviewDb = null;
     moteAgent?.close(); moteAgent = null;
-    await livePrototypes?.close(); livePrototypes = null;
+    await Promise.allSettled([...liveJobs]); await livePrototypes?.close(); livePrototypes = null;
     connectionDb?.close(); connectionDb = null; toolsCache = null;
     secureTransport?.close(); secureTransport = null;
     stateStore?.close(); stateStore = null;

@@ -17,6 +17,7 @@ function fixture(t, live = fakeLive()) {
   sh(dir, "git", "init", "--quiet", "--bare", "--initial-branch=main", origin);
   sh(dir, "git", "clone", "--quiet", origin, checkout);
   fs.writeFileSync(path.join(checkout, "app.txt"), "What do you need?\n");
+  fs.writeFileSync(path.join(checkout, ".gitignore"), "installed.txt\n"); // what the stand-in install leaves, as node_modules would be
   for (const [k, v] of [["user.name", "Pat Tester"], ["user.email", "pat@example.gov"], ["commit.gpgsign", "false"]]) sh(checkout, "git", "config", k, v);
   sh(checkout, "git", "add", "-A"); sh(checkout, "git", "commit", "--quiet", "-m", "Start"); sh(checkout, "git", "push", "--quiet", "origin", "HEAD:main");
   sh(checkout, "git", "remote", "set-head", "origin", "main");
@@ -229,4 +230,144 @@ test("shutting down stops every development server and leaves the worktrees", as
   assert.deepEqual(pids.map(alive), [false, false]);
   assert.equal(live.ready("cht_x"), true);
   assert.equal(live.open("cht_x", f.project).state, "stopped", "nothing starts after that");
+});
+
+// Merge (docs/live-prototyping.md#merge).
+const originLog = (f, ref = "main") => sh(f.dir, "git", "-C", f.origin, "log", "--format=%s|%an|%ae", ref).split("\n");
+const originFile = (f, file, ref = "main") => sh(f.dir, "git", "-C", f.origin, "show", `${ref}:${file}`);
+// Someone else lands work on main while the chat is open.
+function elsewhere(f, file, text) {
+  fs.writeFileSync(path.join(f.checkout, file), text);
+  sh(f.checkout, "git", "add", "-A"); sh(f.checkout, "git", "commit", "--quiet", "-m", `Change ${file}`); sh(f.checkout, "git", "push", "--quiet", "origin", "HEAD:main");
+}
+const pat = { name: "Pat Tester", email: "pat@example.gov" };
+
+test("merge to main: one commit on top of the latest main, checked, pushed, and the worktree and branch are gone", async t => {
+  const ran = "ran.txt";
+  const f = fixture(t, fakeLive({ checks: [{ name: "Words", command: ["node", "-e", `require("fs").appendFileSync(${JSON.stringify(path.join(os.tmpdir(), "x"))}.slice(0,0)+process.env.RAN, process.env.CI + "\\n")`] }], env: { RAN: "" } }));
+  f.project.live.env.RAN = path.join(f.dir, ran);
+  const live = f.make();
+  live.open("cht_m", f.project);
+  await until(live, "cht_m", ["running"]);
+  const p = live.paths("cht_m"), pid = live._sessions.get("cht_m").child.pid, grant = live.grant("cht_m", { userId: "usr_pat" });
+  fs.writeFileSync(path.join(p.worktree, "app.txt"), "Pay now\n");
+  // The agent committed part of it along the way, against what it was told. It still lands as one commit.
+  sh(p.worktree, "git", "-c", "user.name=Agent", "-c", "user.email=agent@example.gov", "commit", "--quiet", "-am", "wip");
+  fs.writeFileSync(path.join(p.worktree, "new-screen.txt"), "Refund status\n");
+  elsewhere(f, "other.txt", "Landed meanwhile\n");
+  const result = await live.merge("cht_m", f.project, { title: "Make the heading say Pay now", body: "From a live prototype chat", author: pat });
+  assert.deepEqual({ ok: result.ok, kind: result.kind, branch: result.branch }, { ok: true, kind: "main", branch: "main" });
+  assert.deepEqual(originLog(f), ["Make the heading say Pay now|Pat Tester|pat@example.gov", "Change other.txt|Pat Tester|pat@example.gov", "Start|Pat Tester|pat@example.gov"]);
+  assert.equal(sh(f.dir, "git", "-C", f.origin, "rev-parse", "main"), result.sha);
+  assert.equal(originFile(f, "app.txt"), "Pay now");
+  assert.equal(originFile(f, "new-screen.txt"), "Refund status");
+  assert.equal(originFile(f, "other.txt"), "Landed meanwhile");
+  assert.throws(() => originFile(f, "installed.txt"), "what the install left is not part of the work");
+  assert.equal(fs.readFileSync(path.join(f.dir, ran), "utf8"), "1\n", "the check ran once, with CI set");
+  assert.equal(fs.existsSync(p.worktree), false);
+  assert.ok(!sh(f.checkout, "git", "branch", "--format=%(refname:short)").split("\n").includes(p.branch));
+  assert.equal(alive(pid), false);
+  assert.equal(live.resolve(grant.token), null);
+  assert.equal(fs.readFileSync(path.join(f.checkout, "app.txt"), "utf8"), "What do you need?\n", "the project's own checkout was not touched");
+});
+
+test("a check that fails stops the merge: nothing is pushed, the output is kept, and the chat carries on", async t => {
+  const f = fixture(t, fakeLive({ checks: [{ name: "Types", command: ["node", "-e", "setTimeout(() => { console.error('app.txt(1): heading is not a number'); process.exit(2); }, 400)"] }, { name: "Never", command: ["node", "-e", "require('fs').writeFileSync('never.txt','')"] }] }));
+  const live = f.make();
+  live.open("cht_c", f.project);
+  await until(live, "cht_c", ["running"]);
+  const p = live.paths("cht_c");
+  fs.writeFileSync(path.join(p.worktree, "app.txt"), "Pay now\n");
+  const going = live.merge("cht_c", f.project, { title: "Pay now", author: pat });
+  const during = await until(live, "cht_c", ["merging"]);
+  assert.ok(during.step);
+  assert.equal((await live.merge("cht_c", f.project, { title: "Again" })).error, "A merge of this chat is already under way");
+  const result = await going;
+  assert.equal(result.ok, false);
+  assert.equal(result.step, "Checking: Types");
+  assert.equal(result.error, "Types did not pass, so nothing was merged");
+  assert.match(result.output, /heading is not a number/);
+  assert.deepEqual(originLog(f), ["Start|Pat Tester|pat@example.gov"]);
+  assert.equal(fs.existsSync(path.join(p.worktree, "never.txt")), false, "later checks did not run");
+  assert.equal(live.status("cht_c").state, "running", "the app is still up");
+  assert.equal(fs.readFileSync(path.join(p.worktree, "app.txt"), "utf8"), "Pay now\n");
+  // Put right, the same chat merges.
+  f.project.live.checks = [];
+  assert.equal((await live.merge("cht_c", f.project, { title: "Pay now", author: pat })).ok, true);
+  assert.equal(originLog(f)[0], "Pay now|Pat Tester|pat@example.gov");
+});
+
+test("main changed in the same place: the merge says so, and leaves the work as it was", async t => {
+  const f = fixture(t), live = f.make();
+  live.open("cht_x", f.project);
+  await until(live, "cht_x", ["running"]);
+  const p = live.paths("cht_x");
+  fs.writeFileSync(path.join(p.worktree, "app.txt"), "Pay now\n");
+  elsewhere(f, "app.txt", "Pay later\n");
+  const result = await live.merge("cht_x", f.project, { title: "Pay now", author: pat });
+  assert.equal(result.ok, false);
+  assert.match(result.error, /^main has changed in the same places since this chat started\. Ask the agent to bring in origin\/main/);
+  assert.match(result.output, /app\.txt/);
+  assert.equal(fs.readFileSync(path.join(p.worktree, "app.txt"), "utf8"), "Pay now\n");
+  assert.equal(sh(p.worktree, "git", "status", "--porcelain"), "", "no rebase left half done");
+  assert.equal(originFile(f, "app.txt"), "Pay later");
+  // The agent brings main in and settles it; the next Merge lands one commit.
+  try { sh(p.worktree, "git", "merge", "origin/main"); } catch { /* the conflict */ }
+  fs.writeFileSync(path.join(p.worktree, "app.txt"), "Pay now or later\n");
+  const again = await live.merge("cht_x", f.project, { title: "Pay now", author: pat });
+  assert.equal(again.ok, true, JSON.stringify(again));
+  assert.equal(originFile(f, "app.txt"), "Pay now or later");
+  assert.deepEqual(originLog(f).slice(0, 2), ["Pay now|Pat Tester|pat@example.gov", "Change app.txt|Pat Tester|pat@example.gov"]);
+});
+
+test("nothing changed, nothing to merge", async t => {
+  const f = fixture(t), live = f.make();
+  live.open("cht_n", f.project);
+  await until(live, "cht_n", ["running"]);
+  const result = await live.merge("cht_n", f.project, { title: "Nothing" });
+  assert.deepEqual(result, { ok: false, step: "Saving the changes", error: "Nothing has changed yet, so there is nothing to merge" });
+  assert.equal(live.status("cht_n").state, "running");
+  assert.equal((await live.merge("cht_gone", f.project, { title: "x" })).error, "This chat's copy of the code is not on the server any more");
+});
+
+test("a pull request project: the branch is pushed and a pull request opened, and main is left alone", async t => {
+  const f = fixture(t, fakeLive({ checks: [{ name: "Never", command: ["node", "-e", "process.exit(1)"] }] }));
+  f.project.workflow = "pr";
+  // A stand-in gh: it writes down what it was asked and answers with the pull request's address.
+  const asked = path.join(f.dir, "gh.json"), gh = path.join(f.dir, "gh");
+  fs.writeFileSync(gh, `#!${process.execPath}\nrequire("fs").writeFileSync(${JSON.stringify(asked)}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), servant: Object.keys(process.env).filter(k => k.startsWith("SERVANT_")) }));\nif (process.env.GH_FAILS) { console.error("gh: not signed in"); process.exit(1); }\nconsole.log("https://github.com/example-org/example-app/pull/12");\n`, { mode: 0o755 });
+  const live = f.make({ gh });
+  live.open("cht_p", f.project);
+  await until(live, "cht_p", ["running"]);
+  const p = live.paths("cht_p");
+  fs.writeFileSync(path.join(p.worktree, "app.txt"), "Pay now\n");
+  process.env.GH_FAILS = "1";
+  t.after(() => { delete process.env.GH_FAILS; });
+  const failed = await live.merge("cht_p", f.project, { title: "Pay now", author: pat });
+  assert.equal(failed.ok, false);
+  assert.match(failed.error, /was pushed, but the pull request could not be opened: gh: not signed in/);
+  assert.equal(fs.existsSync(p.worktree), true);
+  delete process.env.GH_FAILS;
+  const result = await live.merge("cht_p", f.project, { title: "Pay now", body: "Asked for in chat", author: pat });
+  assert.deepEqual({ ok: result.ok, kind: result.kind, url: result.url, branch: result.branch }, { ok: true, kind: "pr", url: "https://github.com/example-org/example-app/pull/12", branch: p.branch });
+  const said = JSON.parse(fs.readFileSync(asked, "utf8"));
+  assert.deepEqual(said.args, ["pr", "create", "--base", "main", "--head", p.branch, "--title", "Pay now", "--body", "Asked for in chat"]);
+  assert.deepEqual(said.servant, []);
+  assert.deepEqual(originLog(f), ["Start|Pat Tester|pat@example.gov"], "main is not pushed to, and the checks are the pull request's to run");
+  assert.deepEqual(originLog(f, p.branch), ["Pay now|Pat Tester|pat@example.gov", "Start|Pat Tester|pat@example.gov"]);
+  assert.equal(fs.existsSync(p.worktree), false);
+});
+
+test("shutting down ends a check that is running, and the merge says why it stopped", async t => {
+  const f = fixture(t, fakeLive({ checks: [{ name: "Slow", command: ["node", "-e", "setTimeout(() => {}, 60000)"] }] })), live = f.make();
+  live.open("cht_s", f.project);
+  await until(live, "cht_s", ["running"]);
+  fs.writeFileSync(path.join(live.paths("cht_s").worktree, "app.txt"), "Pay now\n");
+  const going = live.merge("cht_s", f.project, { title: "Pay now", author: pat });
+  while (live.status("cht_s").step !== "Checking: Slow") await sleep(25);
+  await sleep(200);
+  await live.close();
+  const result = await going;
+  assert.equal(result.error, "The server stopped while the checks ran, so nothing was merged. Press Merge again");
+  assert.deepEqual(originLog(f), ["Start|Pat Tester|pat@example.gov"]);
 });

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { liveCommentAsk, liveEditsAsk, liveFrame, livePollMs, liveSrc, liveStatus } from "./live-preview.ts";
+import { LIVE_DISCARD_CONFIRM, liveCommentAsk, liveEditsAsk, liveFrame, liveMergeConfirm, liveMergeLabel, liveMergeNote, livePollMs, liveSrc, liveStatus } from "./live-preview.ts";
 import type { LiveState } from "./server.ts";
 
 const live = (state: LiveState["state"], extra: Partial<LiveState> = {}): LiveState => ({ state, branch: "live/0123456789", workflow: "main", ...extra });
@@ -66,4 +66,29 @@ test("edits made on the screen are written out one a line", () => {
   assert.match(text, /nearest value the app's design system already has/);
   assert.doesNotMatch(text, /screenshots|https?:/);
   assert.match(liveEditsAsk({ changes: { page: "/notices", edits: [{ from: "a", to: "b" }], styles: [] } }), /^I changed these on the screen \/notices in the live preview/);
+});
+
+test("Merge is named for what it does in the project, and says so before it starts", () => {
+  assert.equal(liveMergeLabel(live("running")), "Merge");
+  assert.equal(liveMergeLabel(live("running", { workflow: "pr" })), "Open pull request");
+  assert.equal(liveMergeLabel(null), "Merge");
+  const main = liveMergeConfirm({ workflow: "main" }, "Example app");
+  assert.equal(main.title, "Merge to main?");
+  assert.match(main.description, /^Example app's checks run first\. If they pass, everything changed in this chat is pushed to main as one commit/);
+  const pr = liveMergeConfirm({ workflow: "pr" }, "Example app");
+  assert.deepEqual([pr.title, pr.confirmLabel], ["Open a pull request?", "Open pull request"]);
+  assert.match(pr.description, /Nothing is merged/);
+  assert.match(liveMergeConfirm({ workflow: "main" }).description, /^the project's checks/);
+  assert.match(LIVE_DISCARD_CONFIRM.description, /thrown away.*The conversation stays/);
+});
+
+test("while merging the panel says the step; afterwards a note says why Merge is missing or did not finish", () => {
+  assert.deepEqual(liveStatus(live("merging", { step: "Checking: Types" })), { line: "Merging", detail: "Checking: Types. The result is posted in the chat", busy: true });
+  assert.equal(liveStatus(live("merging", { workflow: "pr" })).line, "Opening a pull request");
+  assert.equal(liveMergeNote(null), null);
+  assert.equal(liveMergeNote(live("running", { canMerge: true })), null);
+  assert.equal(liveMergeNote(live("running", { canMerge: false, mergeNeeds: "merge" })), "Merging to main needs merge access to the project");
+  assert.equal(liveMergeNote(live("running", { canMerge: false, mergeNeeds: "write", workflow: "pr" })), "Opening a pull request needs write access to the project");
+  assert.equal(liveMergeNote(live("running", { canMerge: true, failed: { step: "Checking: Types", error: "Types did not pass", at: 1 } })), "Merge did not finish. The chat says why");
+  assert.equal(liveMergeNote(live("merged", { failed: { step: "x", error: "y", at: 1 } })), null);
 });

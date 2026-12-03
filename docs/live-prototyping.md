@@ -148,6 +148,28 @@ The frame and its three modes are the ones App preview uses (`components/AppFram
 
 `node scripts/live-prototyping-e2e.mjs` walks all of it in a browser against a stand-in app and a stand-in agent, and saves screenshots.
 
+## Merge
+
+**Merge** is under the app, beside **Discard**. Both ask first. Neither runs while the agent is still working in the chat.
+
+What Merge does follows the project's `workflow`:
+
+| Workflow | Button | What happens | Who |
+| --- | --- | --- | --- |
+| `main` | **Merge** | Everything changed in the chat becomes one commit on top of the default branch as `origin` has it now. The project's `checks` run in order. If they all pass, the commit is pushed to the default branch | **merge** access to the project, or an owner |
+| `pr` | **Open pull request** | The same one commit, pushed as the chat's branch (`live/<short>`), and `gh pr create` opens a pull request for it. Nothing is merged, and the checks are the pull request's to run | **write** access to the project |
+
+Anyone who can read the chat and has that access can press it, so someone who can write but not merge can prototype and a colleague who can merge can land it. The app says which access is missing instead of offering the button.
+
+- The commit's title is the chat's title; its author is the person who pressed Merge (their verified email if they have one). Whatever the agent committed along the way is folded into it. A pull request's description says only who prototyped it: nothing from the conversation is sent to GitHub.
+- Merge answers at once and runs behind the chat. The panel says which step it is on; the result is written in the chat: the commit and the checks that passed, or the pull request's address.
+- When it does not finish, nothing is pushed, the app is still running, and the chat says why with the end of what the check printed. The agent is told the same at its next turn, so "fix what the check found" is enough. Then press Merge again.
+- When the default branch has changed in the same places, Merge says so and leaves the work as it was. Ask the agent to bring the default branch in and settle the differences; the next Merge lands one commit on top of it.
+- After a merge the development server is stopped, the worktree removed and the local branch deleted. The chat stays, as an ordinary project chat.
+- `gh` is the server's own (`livePrototypes.gh` names another), signed in as whoever the server is signed in as: pull requests are opened by that account.
+
+**Discard** throws the chat's changes away: the development server stops, and the worktree and the branch are removed. It is for the person whose chat it is, and the project's owners. On a server that keeps records (`recordsPreservation`), Discard does not destroy the work: it is committed to the chat's branch, which stays, and the chat says so.
+
 ## Deleting the chat
 
 Deleting a live prototype's chat stops its development server and removes the worktree. Whatever was changed there and not committed is committed to the chat's branch first, and the branch stays, so deleting a chat never throws code away. **Discard** is how to do that on purpose.
@@ -159,8 +181,10 @@ Signed in, under the encrypted `/v1/` API, for anyone who can read the chat and 
 | Request | What |
 | --- | --- |
 | `POST /v1/chats` `{ "projectId", "mode": "live" }` | Start one (write access to the project). The chat comes back with `mode: "live"` and `live: { status, branch }`. |
-| `GET /v1/chats/<id>/live` | `{ live: { state, branch, workflow, viewers, error?, stoppedFor? } }`. `state` is `preparing`, `installing`, `starting`, `running`, `waiting` (no room), `stopped`, `failed`, or `merged` / `discarded` once the chat is finished with. |
+| `GET /v1/chats/<id>/live` | `{ live: { state, branch, workflow, projectName, viewers, canMerge, canDiscard, mergeNeeds?, error?, stoppedFor? } }`. `state` is `preparing`, `installing`, `starting`, `running`, `waiting` (no room), `stopped`, `failed`, `merging`, or `merged` / `discarded` once the chat is finished with. |
 | `POST /v1/chats/<id>/live/open` | The chat is on screen: start the development server if it is not running. Once it runs, the answer also has `path` (`/l/<token>/`), `url` and `expiresAt` for this person's frame. The app asks again every few seconds until it does. |
+| `POST /v1/chats/<id>/live/merge` | Land the work. `202` with `state: "merging"` and `step`; ask `GET …/live` until it is `merged` (with `result: { kind: "main" or "pr", sha, url?, branch, by, at }`) or back to where it was with `failed: { step, error, output? }`. `403` without the access, `409` while the agent works or once it has ended. |
+| `POST /v1/chats/<id>/live/discard` | Throw the work away. `200` with `state: "discarded"`. |
 
 Plain HTTPS, by token:
 

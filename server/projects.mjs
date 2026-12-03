@@ -521,6 +521,8 @@ function liveLines(project, chat) {
     `Don't commit, push, switch branches or open a pull request. When the person is happy they press Merge in this chat, and Servant runs the project's checks and ${project.workflow === "pr" ? "opens a pull request" : "pushes to main"}. Keep the checks passing as you go.`,
     "The preview runs on sample data. Never add real accounts, credentials or people's data, and don't point it at a live service.",
     "Keep replies short: what changed and what they might try next.",
+    // The last Merge did not go through: the agent is told what stopped it, since it was not there to see.
+    ...(chat.live.failed ? [`The person pressed Merge and it did not finish (${chat.live.failed.step}): ${chat.live.failed.error}${chat.live.failed.output ? `\nWhat it printed:\n${String(chat.live.failed.output).slice(-3000)}` : ""}\nIf they ask, put that right in the worktree; they will press Merge again.`] : []),
   ];
 }
 // The two workflows, in the exact words people see in the app and the file.

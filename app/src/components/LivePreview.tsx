@@ -2,8 +2,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, AppState, StyleSheet, Text, TextInput, View, type LayoutChangeEvent } from "react-native";
 import { AppFrame, EditsTray, ModeSegments, PREVIEW_MODES, useAppFrame } from "./AppFrame";
 import { Button } from "./Button";
+import { ConfirmDialog } from "./ConfirmDialog";
 import { cleanPreviewPath, type PreviewChanges, type PreviewSpot } from "../lib/app-preview";
-import { liveCommentAsk, liveEditsAsk, liveFrame, livePollMs, liveSrc, liveStatus } from "../lib/live-preview";
+import { LIVE_DISCARD_CONFIRM, liveCommentAsk, liveEditsAsk, liveFrame, liveMergeConfirm, liveMergeLabel, liveMergeNote, livePollMs, liveSrc, liveStatus } from "../lib/live-preview";
 import { api, ServerError, type Account, type LiveState } from "../lib/server";
 import { createThemedStyles, space, typography, useTheme } from "../lib/theme";
 
@@ -12,7 +13,7 @@ import { createThemedStyles, space, typography, useTheme } from "../lib/theme";
 // saves a file. Use, Comment and Edit work as they do in App preview (AppFrame.tsx); what they produce is sent as a
 // message in this chat. The panel starts the development server when the chat is opened and shows how far along it
 // is; one that stopped for lack of use is started again with a button, not by a panel left open.
-export function LivePreview({ account, chatId, stacked, readOnly, hidden, onAsk, onState, actions }: {
+export function LivePreview({ account, chatId, stacked, readOnly, hidden, onAsk, onState }: {
   account: Account; chatId: string;
   /** A phone: the panel takes the whole chat screen, under the Chat and Preview tabs. */
   stacked: boolean;
@@ -23,8 +24,6 @@ export function LivePreview({ account, chatId, stacked, readOnly, hidden, onAsk,
   /** Send this as a message in the chat. */
   onAsk: (text: string) => void;
   onState?: (live: LiveState) => void;
-  /** Merge and Discard, drawn at the end of the bar. */
-  actions?: React.ReactNode;
 }) {
   const styles = useStyles();
   const { colors } = useTheme();
@@ -94,10 +93,31 @@ export function LivePreview({ account, chatId, stacked, readOnly, hidden, onAsk,
     setRoom(r => (Math.abs(r.width - width) < 1 && Math.abs(r.height - height) < 1 ? r : { width, height }));
   };
 
+  // Merge and Discard (docs/live-prototyping.md#merge): asked about first, then sent. Merge is answered at once and
+  // followed like a start: the loop above looks every two seconds while it is "merging".
+  const [asking, setAsking] = useState<"merge" | "discard" | null>(null);
+  const [ending, setEnding] = useState(false);
+  const [endError, setEndError] = useState<string | null>(null);
+  const end = async () => {
+    if (!asking || ending) return;
+    setEnding(true); setEndError(null);
+    try {
+      const next = asking === "merge" ? await api.mergeLive(account, chatId) : await api.discardLive(account, chatId);
+      last.current = next.state;
+      if (next.state !== "running") show(null);
+      setLive(next); told.current?.(next); setAsking(null); setTurn(n => n + 1);
+    } catch (e) { setEndError(e instanceof ServerError ? e.message : "Check your connection and try again"); }
+    finally { setEnding(false); }
+  };
+  const confirm = asking === "merge" ? liveMergeConfirm(live ?? { workflow: "main" }, live?.projectName) : LIVE_DISCARD_CONFIRM;
+  const mergeNote = liveMergeNote(live);
+  const canEnd = !!live && live.state !== "merging" && (live.canMerge || live.canDiscard);
+
   const status = liveStatus(live, error);
   const dims = liveFrame({ width: room.width - space.lg * 2, height: room.height - space.lg * 2 });
   const ended = live?.state === "merged" || live?.state === "discarded";
   const hint = sent ? "Sent to the agent" : PREVIEW_MODES.find(m => m.key === bridge.mode)!.hint;
+  const reload = <Button testID="live-reload" label="Reload" kind="link" compact onPress={again} />;
   return <View testID="live-preview" style={[styles.pane, stacked && styles.paneStacked, hidden && styles.hidden]}>
     <View style={styles.bar}>
       {running && !readOnly ? <ModeSegments bridge={bridge} compact /> : <Text accessibilityRole="header" style={styles.title}>Preview</Text>}
@@ -107,10 +127,13 @@ export function LivePreview({ account, chatId, stacked, readOnly, hidden, onAsk,
         {/* A phone has no room for the button: the keyboard's Go does it. */}
         {stacked ? null : <Button label="Go" kind="secondary" compact onPress={go} />}
       </View> : <View style={styles.grow} />}
-      {running ? <Button testID="live-reload" label="Reload" kind="link" compact onPress={again} /> : null}
-      {actions}
+      {running && !(stacked && !readOnly) ? reload : null}
     </View>
-    {running && !readOnly ? <Text testID="live-hint" accessibilityLiveRegion="polite" style={styles.hint}>{hint}</Text> : null}
+    {/* On a phone the bar has no room for Reload: it sits at the end of the line under it. */}
+    {running && !readOnly ? <View style={styles.hintRow}>
+      <Text testID="live-hint" accessibilityLiveRegion="polite" style={styles.hint}>{hint}</Text>
+      {stacked ? reload : null}
+    </View> : null}
     <View style={styles.stage} onLayout={measure}>
       {running && src
         ? <AppFrame bridge={bridge} src={src} title="Live preview" width={dims.width} height={dims.height} onComment={readOnly ? () => {} : comment} />
@@ -122,6 +145,13 @@ export function LivePreview({ account, chatId, stacked, readOnly, hidden, onAsk,
         </View>}
     </View>
     {running && !readOnly ? <EditsTray bridge={bridge} onSend={edits} onDiscard={fresh} /> : null}
+    {canEnd || mergeNote ? <View testID="live-finish" style={styles.finish}>
+      <Text testID="live-finish-note" style={styles.finishNote}>{mergeNote ?? (live?.workflow === "pr" ? "Happy with it? Open a pull request" : "Happy with it? Merge it to main")}</Text>
+      {live?.canDiscard ? <Button testID="live-discard" label="Discard" kind="danger" compact onPress={() => { setEndError(null); setAsking("discard"); }} /> : null}
+      {live?.canMerge ? <Button testID="live-merge" label={liveMergeLabel(live)} compact onPress={() => { setEndError(null); setAsking("merge"); }} /> : null}
+    </View> : null}
+    <ConfirmDialog visible={!!asking} title={confirm.title} description={confirm.description} confirmLabel={confirm.confirmLabel} destructive={asking === "discard"}
+      busy={ending} error={endError} onConfirm={() => { void end(); }} onCancel={() => { if (!ending) setAsking(null); }} />
   </View>;
 }
 
@@ -134,10 +164,13 @@ const useStyles = createThemedStyles(({ colors, controls }) => StyleSheet.create
   grow: { flex: 1 },
   goRow: { flexDirection: "row", alignItems: "center", gap: space.xs, flexGrow: 1, flexBasis: 140, minWidth: 140 },
   goInput: { ...controls.input, minHeight: 44, flex: 1, minWidth: 0 },
-  hint: { ...typography.caption, color: colors.muted, paddingHorizontal: space.side, paddingVertical: space.xs, backgroundColor: colors.background, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
+  hintRow: { flexDirection: "row", alignItems: "center", gap: space.xs, paddingHorizontal: space.side, paddingVertical: space.xs, backgroundColor: colors.background, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
+  hint: { ...typography.caption, color: colors.muted, flex: 1, minWidth: 0 },
   stage: { flex: 1, alignItems: "center", justifyContent: "center", padding: space.lg, minHeight: 0 },
   status: { alignItems: "center", gap: space.xs, maxWidth: 360, paddingHorizontal: space.side },
   statusLine: { ...typography.bodyStrong, color: colors.ink, textAlign: "center" },
   statusDetail: { ...typography.caption, color: colors.muted, textAlign: "center" },
   startButton: { marginTop: space.xs },
+  finish: { flexDirection: "row", alignItems: "center", gap: space.xs, paddingHorizontal: space.side, paddingVertical: space.xs, minHeight: 56, backgroundColor: colors.background, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
+  finishNote: { ...typography.caption, color: colors.muted, flex: 1, minWidth: 0 },
 }));

@@ -21,13 +21,14 @@ process.env.SERVANT_PUSH_CONFIG = path.join(directory, "push.json");
 fs.writeFileSync(process.env.SERVANT_PUSH_CONFIG, "{}");
 // The stand-in agent does what a real one would: it changes a file where it was started, and says where that was.
 const agent = fakeMote(directory, { script: `import fs from "node:fs";
-export default ({ text }) => { if (/pay now/i.test(text)) fs.writeFileSync("app.txt", "Pay now\\n"); return "Changed it in " + process.cwd(); };` });
+export default ({ text }) => { const said = /heading say (Pay [a-z]+)/i.exec(text); if (said) fs.writeFileSync("app.txt", said[1] + "\\n"); return "Changed it in " + process.cwd(); };` });
 Object.assign(process.env, agent.env);
 const sh = (cwd, ...args) => execFileSync(args[0], args.slice(1), { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 const origin = path.join(directory, "origin.git"), checkout = path.join(directory, "example-app"), root = path.join(directory, "wt");
 sh(directory, "git", "init", "--quiet", "--bare", "--initial-branch=main", origin);
 sh(directory, "git", "clone", "--quiet", origin, checkout);
 fs.writeFileSync(path.join(checkout, "app.txt"), "What do you need?\n");
+fs.writeFileSync(path.join(checkout, ".gitignore"), "installed.txt\n");
 for (const [k, v] of [["user.name", "Pat Tester"], ["user.email", "pat@example.gov"], ["commit.gpgsign", "false"]]) sh(checkout, "git", "config", k, v);
 sh(checkout, "git", "add", "-A"); sh(checkout, "git", "commit", "--quiet", "-m", "Start"); sh(checkout, "git", "push", "--quiet", "origin", "HEAD:main"); sh(checkout, "git", "remote", "set-head", "origin", "main");
 
@@ -35,7 +36,13 @@ const config = { host: "127.0.0.1", port: 0, name: "Example team", agentName: "A
   livePrototypes: { root, max: 2 }, agent: { command: FAKE_MOTE, home: path.join(directory, "agent", "home"), cwd: directory } };
 const people = { ana: { name: "Ana Ruiz", role: "owner" }, pat: { name: "Pat Tester", role: "member" }, sam: { name: "Sam Lee", role: "member" }, lee: { name: "Lee Wong", role: "member" } };
 const project = extra => ({ name: "Example app", repo: "example-org/example-app", path: checkout, workflow: "main", rules: [], owners: [], access: { merge: [], write: ["usr_pat"], read: ["usr_sam"] }, files: [], stages: [], releases: [], ...extra });
-fs.writeFileSync(path.join(directory, "projects.json"), JSON.stringify({ projects: [project({ id: "example-app", live: fakeLive() }), project({ id: "no-live", name: "No live" })] }));
+// A stand-in gh for the pull request project: it answers with the pull request's address.
+const gh = path.join(directory, "gh");
+fs.writeFileSync(gh, `#!${process.execPath}\nconsole.log("https://github.com/example-org/example-app/pull/12");\n`, { mode: 0o755 });
+config.livePrototypes.gh = gh;
+const failing = { name: "Types", command: ["node", "-e", "console.error('app.txt(1): heading is not a number'); process.exit(2)"] };
+fs.writeFileSync(path.join(directory, "projects.json"), JSON.stringify({ projects: [project({ id: "example-app", live: fakeLive({ checks: [{ name: "Words", command: ["node", "-e", "process.exit(0)"] }] }) }), project({ id: "no-live", name: "No live" }),
+  project({ id: "checked-app", name: "Checked app", live: fakeLive({ checks: [failing] }) }), project({ id: "pr-app", name: "PR app", workflow: "pr", live: fakeLive({ checks: [failing] }) })] }));
 
 let server, base, mod;
 before(async () => {
@@ -68,7 +75,7 @@ let chatId, mine;
 
 test("only someone who can write in a project that says how to run its app can start one", async () => {
   const list = await api("pat", "GET", "projects");
-  assert.deepEqual(list.body.projects.map(p => [p.id, p.live]), [["example-app", true], ["no-live", false]]);
+  assert.deepEqual(list.body.projects.map(p => [p.id, p.live]), [["example-app", true], ["no-live", false], ["checked-app", true], ["pr-app", true]]);
   assert.equal((await api("sam", "POST", "chats", { projectId: "example-app", mode: "live" })).status, 403, "read access is not enough");
   assert.equal((await api("lee", "POST", "chats", { projectId: "example-app", mode: "live" })).status, 404, "not in the project at all");
   assert.equal((await api("pat", "POST", "chats", { projectId: "no-live", mode: "live" })).body.error.code, "live_unavailable");
@@ -165,4 +172,96 @@ test("deleting the chat stops the server and removes the worktree, and keeps the
   assert.equal((await fetch(`${base}${mine.path}`)).status, 404);
   assert.equal(sh(checkout, "git", "show", `${branch}:app.txt`), "Pay now", "what the agent changed was committed before the folder went");
   assert.equal(sh(checkout, "git", "status", "--porcelain"), "");
+});
+
+// Merge and Discard (docs/live-prototyping.md#merge).
+const originLog = (ref = "main") => sh(directory, "git", "-C", origin, "log", "--format=%s|%an", ref).split("\n");
+async function ask(who, id, text) {
+  const replies = async () => (await api(who, "GET", `chats/${id}/messages`)).body.messages.filter(m => m.role === "assistant").length;
+  const had = await replies();
+  const sent = await testFetch(directory, `${base}/v1/chats/${id}/messages`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${people[who].token}` }, body: JSON.stringify({ text, requestId: `request_${crypto.randomUUID()}` }) });
+  assert.ok(sent.status < 300);
+  await sent.text();
+  // The reply is in the chat, and its turn has ended.
+  for (let i = 0; i < 300; i++) { if (await replies() > had && !((await api(who, "GET", `chats/${id}/turns`)).body.turns || []).some(t => t.canStop)) return; await sleep(50); }
+  assert.fail("the agent never finished");
+}
+async function started(who, projectId) {
+  const made = await api(who, "POST", "chats", { projectId, mode: "live" });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  await opened(who, made.body.chat.id);
+  return made.body.chat.id;
+}
+async function settled(who, id) {
+  for (let i = 0; i < 400; i++) { const { live } = (await api(who, "GET", `chats/${id}/live`)).body; if (live.state !== "merging") return live; await sleep(50); }
+  assert.fail("the merge never ended");
+}
+const lastLine = async (who, id) => (await api(who, "GET", `chats/${id}/messages`)).body.messages.filter(m => m.role === "assistant").pop().text;
+
+test("merging to main needs merge access; it runs the checks, pushes one commit, closes the preview and says so in the chat", async () => {
+  const id = await started("pat", "example-app"), worktree = path.join(root, `live-${liveShort(id)}`);
+  const token = (await opened("pat", id)).path;
+  await ask("pat", id, "Make the heading say Pay now");
+  const before = (await api("pat", "GET", `chats/${id}/live`)).body.live;
+  assert.deepEqual({ canMerge: before.canMerge, mergeNeeds: before.mergeNeeds, canDiscard: before.canDiscard, workflow: before.workflow }, { canMerge: false, mergeNeeds: "merge", canDiscard: true, workflow: "main" });
+  const refused = await api("pat", "POST", `chats/${id}/live/merge`);
+  assert.equal(refused.status, 403);
+  assert.match(refused.body.error.message, /^Merging to main needs merge access to Example app/);
+  assert.deepEqual(originLog(), ["Start|Pat Tester"]);
+  // Ana owns the server, so she can read the chat and merge in any project.
+  assert.equal((await api("ana", "GET", `chats/${id}/live`)).body.live.canMerge, true);
+  const going = await api("ana", "POST", `chats/${id}/live/merge`);
+  assert.equal(going.status, 202, JSON.stringify(going.body));
+  const done = await settled("ana", id);
+  assert.equal(done.state, "merged");
+  assert.deepEqual({ kind: done.result.kind, branch: done.result.branch, by: done.result.by, canMerge: done.canMerge, canDiscard: done.canDiscard }, { kind: "main", branch: "main", by: "usr_ana", canMerge: false, canDiscard: false });
+  const log = originLog();
+  assert.equal(log.length, 2);
+  assert.match(log[0], /\|Ana Ruiz$/);
+  assert.equal(sh(directory, "git", "-C", origin, "rev-parse", "main"), done.result.sha);
+  assert.equal(sh(directory, "git", "-C", origin, "show", "main:app.txt"), "Pay now");
+  assert.match(sh(directory, "git", "-C", origin, "log", "-1", "--format=%b", "main"), /Prototyped in a Servant chat by Ana Ruiz\./);
+  assert.equal(await lastLine("pat", id), `Ana Ruiz merged this to main as \`${done.result.sha.slice(0, 7)}\`. The checks passed: Words.\n\nThe preview is closed and its copy of the code removed.`);
+  assert.equal(fs.existsSync(worktree), false);
+  assert.equal((await fetch(`${base}${token}`)).status, 404);
+  const chat = (await api("pat", "GET", `chats/${id}`)).body.chat;
+  assert.deepEqual({ mode: chat.mode, status: chat.live.status, kind: chat.live.result.kind }, { mode: "live", status: "merged", kind: "main" });
+  assert.equal((await api("ana", "POST", `chats/${id}/live/merge`)).body.error.code, "live_ended");
+  assert.equal((await api("pat", "POST", `chats/${id}/live/discard`)).body.error.code, "live_ended");
+  assert.equal((await api("pat", "POST", `chats/${id}/live/open`)).body.live.path, undefined, "nothing starts again");
+});
+
+test("a failing check is written in the chat and told to the agent; Discard then throws the work and the branch away", async () => {
+  const id = await started("ana", "checked-app"), worktree = path.join(root, `live-${liveShort(id)}`), branch = `live/${liveShort(id)}`;
+  await ask("ana", id, "Make the heading say Pay later");
+  assert.equal((await api("ana", "POST", `chats/${id}/live/merge`)).status, 202);
+  const after = await settled("ana", id);
+  assert.equal(after.state, "running", "the app is still up");
+  assert.deepEqual({ step: after.failed.step, error: after.failed.error }, { step: "Checking: Types", error: "Types did not pass, so nothing was merged" });
+  assert.equal(await lastLine("ana", id), "Merge did not finish. Types did not pass, so nothing was merged.\n\n```\napp.txt(1): heading is not a number\n```\n\nThe preview is as it was.");
+  assert.equal(originLog().length, 2, "nothing more on main");
+  await ask("ana", id, "Fix what the check found");
+  assert.match(agent.sent().pop().text, /The person pressed Merge and it did not finish \(Checking: Types\): Types did not pass, so nothing was merged\nWhat it printed:\napp\.txt\(1\): heading is not a number/);
+  // Discard: not for someone who only reads the chat.
+  assert.equal((await api("ana", "PATCH", `chats/${id}`, { projectShared: true })).status, 200);
+  assert.equal((await api("pat", "POST", `chats/${id}/live/discard`)).status, 403);
+  const gone = await api("ana", "POST", `chats/${id}/live/discard`);
+  assert.equal(gone.status, 200, JSON.stringify(gone.body));
+  assert.deepEqual({ state: gone.body.live.state, kind: gone.body.live.result.kind }, { state: "discarded", kind: "discarded" });
+  assert.equal(fs.existsSync(worktree), false);
+  assert.ok(!sh(checkout, "git", "branch", "--format=%(refname:short)").split("\n").includes(branch));
+  assert.equal(await lastLine("ana", id), "Ana Ruiz discarded this prototype. The preview is closed and its copy of the code removed. Its changes were not kept.");
+  assert.equal(originLog().length, 2);
+});
+
+test("a pull request project: write access is enough, a pull request is opened, and main is not pushed to", async () => {
+  const id = await started("pat", "pr-app"), branch = `live/${liveShort(id)}`;
+  await ask("pat", id, "Make the heading say Pay soon");
+  assert.equal((await api("pat", "GET", `chats/${id}/live`)).body.live.canMerge, true);
+  assert.equal((await api("pat", "POST", `chats/${id}/live/merge`)).status, 202);
+  const done = await settled("pat", id);
+  assert.deepEqual({ state: done.state, kind: done.result.kind, url: done.result.url }, { state: "merged", kind: "pr", url: "https://github.com/example-org/example-app/pull/12" });
+  assert.equal(originLog().length, 2, "main is as it was, and the failing check was not Servant's to run");
+  assert.equal(sh(directory, "git", "-C", origin, "show", `${branch}:app.txt`), "Pay soon");
+  assert.match(await lastLine("pat", id), /^Pat Tester opened a pull request: https:\/\/github\.com\/example-org\/example-app\/pull\/12\n\nIt has one commit, `[a-f0-9]{7}`, on the branch `live\/[a-f0-9]{10}`\. Nothing was merged: that is for the pull request\./);
 });

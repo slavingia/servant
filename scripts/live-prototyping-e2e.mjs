@@ -2,7 +2,8 @@
 // Live prototyping, end to end (docs/live-prototyping.md): real Expo UI -> pinned encrypted API -> a "Prototype the
 // app" chat -> a git worktree and a development server started by the server -> the app in a sandboxed frame at
 // /l/<token>/ -> the agent saves a file and the frame changes without loading again -> a comment on the screen
-// becomes a message in the same chat.
+// becomes a message in the same chat -> Merge runs the check and pushes one commit to main; a failing check stops
+// it; Discard throws a chat's work away.
 //   npm ci --prefix app && npm ci --prefix desktop && (cd desktop && npx playwright install chromium)
 //   node scripts/live-prototyping-e2e.mjs
 // The app is the stand-in from server/live-fixture.mjs (no Expo, no install) and the agent is the stand-in mote, so
@@ -61,6 +62,7 @@ const origin = path.join(scratch, 'origin.git'), checkout = path.join(scratch, P
 sh(scratch, 'git', 'init', '--quiet', '--bare', '--initial-branch=main', origin);
 sh(scratch, 'git', 'clone', '--quiet', origin, checkout);
 fs.writeFileSync(path.join(checkout, 'app.txt'), 'What do you need?\n');
+fs.writeFileSync(path.join(checkout, '.gitignore'), 'installed.txt\n');
 for (const [k, v] of [['user.name', 'Pat Tester'], ['user.email', 'pat@example.gov'], ['commit.gpgsign', 'false']]) sh(checkout, 'git', 'config', k, v);
 sh(checkout, 'git', 'add', '-A'); sh(checkout, 'git', 'commit', '--quiet', '-m', 'Start'); sh(checkout, 'git', 'push', '--quiet', 'origin', 'HEAD:main'); sh(checkout, 'git', 'remote', 'set-head', 'origin', 'main');
 
@@ -75,7 +77,7 @@ try {
   // The stand-in agent: asked for "Pay now", it changes the words where it was started (the chat's worktree).
   const script = path.join(scratch, 'agent.mjs');
   fs.writeFileSync(script, `import fs from "node:fs";
-export default ({ text }) => { if (/pay now/i.test(text)) { fs.writeFileSync("app.txt", "Pay now\\n"); return "The heading says Pay now. Look at the first screen."; } return "Tell me what to change."; };`);
+export default ({ text }) => { if (/pay now/i.test(text)) { fs.writeFileSync("app.txt", "Pay now\\n"); return "The heading says Pay now. Look at the first screen."; } if (/take the heading away/i.test(text)) { fs.writeFileSync("app.txt", "\\n"); return "The heading is gone."; } return "Tell me what to change."; };`);
   fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({
     host: '127.0.0.1', port, name: 'Live prototyping test', publicUrl: apiUrl, discovery: 'off', discoveryUrl: '', defaultAgentTier: 3,
     agent: { command: FAKE_MOTE }, livePrototypes: { root: worktrees, max: 2 },
@@ -200,7 +202,58 @@ export default ({ text }) => { if (/pay now/i.test(text)) { fs.writeFileSync("ap
   await shot('8-preview-narrow', phone);
   await phone.context().close();
 
-  // MERGE
+  // 7. Merge: asked about first, then the check runs, one commit is pushed to main, and the chat says so.
+  const idle = async id => { for (let i = 0; i < 200; i++) { if (!(await api('GET', `/v1/chats/${id}/turns`, undefined, owner.token)).turns.some(t => t.canStop)) return; await delay(100); } };
+  await idle(chatId);
+  await page.locator('[data-testid="live-merge"]:visible').click();
+  await page.getByText('Merge to main?', { exact: true }).waitFor();
+  await delay(400);
+  await shot('9-merge-confirm-wide');
+  await page.getByRole('button', { name: 'Merge', exact: true }).last().click();
+  await page.getByText(/Pat Tester merged this to main as/).first().waitFor({ timeout: 60000 });
+  await page.locator('[data-testid="live-preview"]:visible').waitFor({ state: 'detached' }).catch(() => page.locator('[data-testid="live-preview"]:visible').waitFor({ state: 'hidden' }));
+  assert.equal(sh(scratch, 'git', '-C', origin, 'show', 'main:app.txt'), 'Pay now');
+  assert.match(sh(scratch, 'git', '-C', origin, 'log', '--format=%s|%an', 'main').split('\n')[0], /Pay now.*\|Pat Tester$/, 'one commit, named for the chat, by the person who pressed Merge');
+  assert.deepEqual(fs.readdirSync(worktrees).filter(name => name.startsWith('live-')), [], 'the worktree is gone');
+  await delay(500);
+  await shot('10-merged-wide');
+
+  // 8. A check that fails: nothing is merged, the chat says why, and the app is still there.
+  await go(page, `${webUrl}/project?id=${PROJECT}&tab=chats`);
+  await page.locator('[data-testid="prototype-the-app"]:visible').click();
+  await page.waitForURL(url => /\/chat\/cht_/.test(url.pathname) && !url.pathname.includes(chatId));
+  const second = page.url().match(/\/chat\/(cht_[A-Za-z0-9_-]+)/)[1];
+  await frame.getByText('Pay now', { exact: true }).waitFor({ timeout: 90000 });
+  const composer2 = page.locator('textarea:visible').last();
+  await composer2.fill('Take the heading away');
+  await composer2.press('Enter');
+  await page.getByText('The heading is gone.').first().waitFor();
+  await idle(second);
+  await page.locator('[data-testid="live-merge"]:visible').click();
+  await page.getByText('Merge to main?', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Merge', exact: true }).last().click();
+  await page.getByText(/Merge did not finish\. Words did not pass/).first().waitFor({ timeout: 60000 });
+  await page.locator('[data-testid="live-finish-note"]:visible').getByText('Merge did not finish. The chat says why').waitFor();
+  await frame.getByText('Split bundle loaded', { exact: true }).waitFor({ timeout: 60000 });
+  assert.equal(sh(scratch, 'git', '-C', origin, 'show', 'main:app.txt'), 'Pay now', 'main is as it was');
+  await delay(500);
+  await shot('11-merge-failed-wide');
+
+  // 9. Discard, on a phone: asked about first, then the preview closes and the chat says so.
+  const phone2 = await signedIn({ width: 390, height: 844 });
+  await go(phone2, `${webUrl}/chat/${second}`);
+  await phone2.locator('[data-testid="live-tab-preview"]:visible').click();
+  await phone2.locator('[data-testid="live-discard"]:visible').click();
+  await phone2.getByText('Discard this prototype?', { exact: true }).waitFor();
+  await delay(400);
+  await shot('12-discard-confirm-narrow', phone2);
+  await phone2.getByRole('button', { name: 'Discard', exact: true }).last().click();
+  await phone2.getByText(/Pat Tester discarded this prototype/).first().waitFor({ timeout: 30000 });
+  await delay(500);
+  await shot('13-discarded-narrow', phone2);
+  assert.deepEqual(fs.readdirSync(worktrees).filter(name => name.startsWith('live-')), []);
+  assert.equal(sh(checkout, 'git', 'branch', '--format=%(refname:short)').split('\n').filter(b => b.startsWith('live/')).length, 0, 'both branches are gone');
+  await phone2.context().close();
 
   assert.deepEqual(pageErrors.filter(e => !/localStorage|sessionStorage/.test(e)), [], 'no page errors');
   console.log(`live-prototyping-e2e: OK (${artifacts})`);

@@ -49,12 +49,13 @@ export function liveSettings(project) {
 export const liveShort = chatId => hash(chatId).slice(0, 10);
 
 /** Run a command to its end. Never throws: { code, out } with the end of what it printed. */
-export function runCommand(command, args, { cwd, env = process.env, timeoutMs = 10 * 60_000, keep = 6000 } = {}) {
+export function runCommand(command, args, { cwd, env = process.env, timeoutMs = 10 * 60_000, keep = 6000, started } = {}) {
   return new Promise(resolve => {
     let out = "", child, done = false;
     const finish = code => { if (done) return; done = true; clearTimeout(timer); resolve({ code, out: out.trim() }); };
     try { child = spawn(command, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], detached: true }); }
     catch (error) { return resolve({ code: 127, out: String(error.message || error) }); }
+    started?.(child);
     const timer = setTimeout(() => { out += `\nStopped after ${Math.round(timeoutMs / 1000)} seconds.`; try { process.kill(-child.pid, "SIGKILL"); } catch { /* gone */ } finish(124); }, timeoutMs);
     const take = chunk => { out = (out + chunk).slice(-keep); };
     child.stdout.on("data", take); child.stderr.on("data", take);
@@ -93,7 +94,7 @@ process.once("exit", killAll);
  * busy       chatId => whether the agent is working in that chat right now
  */
 export function createLivePrototypes({ root = path.join(os.homedir(), "wt"), max = DEFAULT_MAX, idleMs = DEFAULT_IDLE_MS, busy = () => false, clock = Date.now,
-  startTimeoutMs = 5 * 60_000, installTimeoutMs = 20 * 60_000, sweepMs = 60_000, log = console } = {}) {
+  startTimeoutMs = 5 * 60_000, installTimeoutMs = 20 * 60_000, checkTimeoutMs = 30 * 60_000, sweepMs = 60_000, gh = "gh", log = console } = {}) {
   const sessions = new Map(); // chat id -> session
   const tokens = new Map();   // token hash -> grant
   const limits = { max, idleMs };
@@ -360,9 +361,100 @@ export function createLivePrototypes({ root = path.join(os.homedir(), "wt"), max
     return problems.join("; ");
   }
 
+  // Merges under way: chat id -> { step }. One per chat at a time.
+  const merging = new Map();
+  // Checks running now: they are ended when the server shuts down.
+  const checking = new Set();
+  /**
+   * Land a chat's work the way its project lands everything (docs/live-prototyping.md#merge). Everything changed in
+   * the worktree becomes one commit on top of the default branch as origin has it now. "main": the project's
+   * checks run, then the commit is pushed to the default branch. "pr": the chat's branch is pushed and a pull
+   * request opened; nothing is merged. Then the development server stops and the worktree and local branch go.
+   * Never throws. { ok: true, kind: "main", sha, branch } or { ok: true, kind: "pr", url, sha, branch }, or
+   * { ok: false, step, error, output? } with the worktree as it was, so the chat can carry on.
+   */
+  async function merge(chatId, project, { title, body = "", author = {} } = {}) {
+    if (merging.has(chatId)) return { ok: false, step: "start", error: "A merge of this chat is already under way" };
+    const at = { step: "Saving the changes" };
+    merging.set(chatId, at);
+    try { return await land(chatId, project, { title, body, author }, at); }
+    catch (error) { return { ok: false, step: at.step, error: String(error?.message || error) }; }
+    finally { merging.delete(chatId); }
+  }
+  async function land(chatId, project, { title, body, author }, at) {
+    const p = paths(chatId), repo = expandPath(project?.path || ""), settings = liveSettings(project);
+    const no = (error, output) => ({ ok: false, step: at.step, error, ...(output ? { output: output.slice(-4000) } : {}) });
+    if (!settings || !fs.existsSync(p.worktree)) return no("This chat's copy of the code is not on the server any more");
+    const tree = (args, options) => git(p.worktree, args, options);
+    const base = await defaultBranch(repo);
+    if (!base.remote) return no(`${project.name}'s checkout has no origin to land work on`);
+    const subject = String(title || "").replace(/\s+/g, " ").trim().slice(0, 100) || "Changes from a live prototype";
+    const who = ["-c", `user.name=${String(author.name || "Servant").replace(/[\r\n<>]/g, " ").trim() || "Servant"}`, "-c", `user.email=${/^[^\s<>@]+@[^\s<>@]+$/.test(author.email || "") ? author.email : "servant@localhost"}`, "-c", "commit.gpgsign=false"];
+
+    // A merge that was cut short (the server stopped) may have left a rebase half done.
+    await tree(["rebase", "--abort"]);
+    const fetched = await tree(["fetch", "--quiet", "origin", base.name]);
+    if (fetched.code !== 0) return no(`The latest ${base.name} could not be fetched: ${said(fetched.out)}`, fetched.out);
+    const onto = `origin/${base.name}`;
+    // What is in the folder is saved first. That also finishes a merge of main the agent settled and left open, so
+    // the branch then starts from the main it brought in.
+    await tree(["add", "-A"]);
+    const open = (await tree(["rev-parse", "--quiet", "--verify", "MERGE_HEAD"])).code === 0;
+    if (open || (await tree(["diff", "--cached", "--quiet"])).code !== 0) {
+      const saved = await tree([...who, "commit", "--quiet", "--no-verify", "-m", subject]);
+      if (saved.code !== 0) return no(`The changes could not be saved: ${said(saved.out)}`, saved.out);
+    }
+    // One commit for the chat: whatever was committed along the way, since it left main.
+    const fork = await tree(["merge-base", "HEAD", onto]);
+    if (fork.code !== 0) return no("This chat's branch and the project's have nothing in common");
+    await tree(["reset", "--quiet", "--soft", fork.out.trim()]);
+    if ((await tree(["diff", "--cached", "--quiet"])).code === 0) return no("Nothing has changed yet, so there is nothing to merge");
+    const committed = await tree([...who, "commit", "--quiet", "--no-verify", "-m", subject, ...(body.trim() ? ["-m", body.trim().slice(0, 4000)] : [])]);
+    if (committed.code !== 0) return no(`The changes could not be committed: ${said(committed.out)}`, committed.out);
+
+    at.step = `Bringing in the latest ${base.name}`;
+    const rebased = await tree([...who, "rebase", onto]);
+    if (rebased.code !== 0) {
+      const files = (await tree(["diff", "--name-only", "--diff-filter=U"])).out;
+      await tree(["rebase", "--abort"]);
+      return no(`${base.name} has changed in the same places since this chat started. Ask the agent to bring in ${onto} and settle the differences (git merge ${onto}), then press Merge again`, files ? `Files that differ:\n${files}` : rebased.out);
+    }
+    const sha = (await tree(["rev-parse", "HEAD"])).out.trim();
+
+    if (project.workflow === "pr") {
+      at.step = "Opening the pull request";
+      const pushed = await tree(["push", "--quiet", "--force", "origin", `HEAD:refs/heads/${p.branch}`]);
+      if (pushed.code !== 0) return no(`The branch could not be pushed: ${said(pushed.out)}`, pushed.out);
+      const opened = await runCommand(gh, ["pr", "create", "--base", base.name, "--head", p.branch, "--title", subject, "--body", body.trim() || subject], { cwd: p.worktree, env: liveEnv(), timeoutMs: 120_000 });
+      // A second Merge of the same chat: the pull request is there already, and the push above updated it.
+      const url = opened.out.match(/https?:\/\/\S+\/pull\/\d+/)?.[0];
+      if (!url) return no(`The branch ${p.branch} was pushed, but the pull request could not be opened: ${opened.out.split("\n").filter(Boolean).pop() || "gh said nothing"}`, opened.out);
+      at.step = "Tidying up";
+      const left = await remove(chatId, project, { deleteBranch: true });
+      return { ok: true, kind: "pr", url, sha, branch: p.branch, ...(left ? { left } : {}) };
+    }
+
+    for (const check of settings.checks) {
+      at.step = `Checking: ${check.name}`;
+      let child;
+      const ran = await runCommand(check.command[0], check.command.slice(1), { cwd: path.join(p.worktree, check.cwd ?? settings.app), env: liveEnv({ ...settings.env, CI: "1" }), timeoutMs: checkTimeoutMs, keep: 12000, started: c => { child = c; checking.add(c); } });
+      checking.delete(child);
+      if (closed) return no("The server stopped while the checks ran, so nothing was merged. Press Merge again");
+      if (ran.code !== 0) return no(`${check.name} did not pass, so nothing was merged`, ran.out);
+    }
+    at.step = `Pushing to ${base.name}`;
+    const pushed = await tree(["push", "--quiet", "origin", `HEAD:refs/heads/${base.name}`]);
+    if (pushed.code !== 0) return no(/rejected|non-fast-forward|fetch first/.test(pushed.out) ? `${base.name} changed while the checks ran. Press Merge again` : `The push to ${base.name} did not go through: ${said(pushed.out)}`, pushed.out);
+    at.step = "Tidying up";
+    const left = await remove(chatId, project, { deleteBranch: true });
+    return { ok: true, kind: "main", sha, branch: base.name, ...(left ? { left } : {}) };
+  }
+
   return {
-    plan, open, stop, remove, grant, resolve, sweep, makeWorktree, defaultBranch,
-    status: chatId => view(sessions.get(chatId) || { state: "stopped", sockets: new Set() }),
+    plan, open, stop, remove, merge, grant, resolve, sweep, makeWorktree, defaultBranch,
+    /** Where a chat's development server is at; while its work is being merged, that and the step it is on. */
+    status: chatId => { const at = view(sessions.get(chatId) || { state: "stopped", sockets: new Set() }); const m = merging.get(chatId); return m ? { ...at, state: "merging", step: m.step } : at; },
+    merging: chatId => merging.has(chatId),
     touch(chatId) { const s = sessions.get(chatId); if (s) s.lastActivity = clock(); },
     /** Whether the worktree exists and is whole: an agent turn waits for this before it works there. */
     ready: chatId => fs.existsSync(paths(chatId).ready) && fs.existsSync(paths(chatId).worktree),
@@ -372,6 +464,7 @@ export function createLivePrototypes({ root = path.join(os.homedir(), "wt"), max
     async close() {
       closed = true;
       clearInterval(timer);
+      for (const child of checking) { try { process.kill(-child.pid, "SIGKILL"); } catch { /* gone */ } }
       await Promise.all([...sessions.keys()].map(chatId => stop(chatId, "shutdown")));
       tokens.clear();
     },

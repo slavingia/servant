@@ -22,7 +22,7 @@ export function liveStatus(live: LiveState | null, error?: string | null): { lin
     case "running": return live.path ? { line: "Running" } : { line: "Opening the preview", busy: true };
     case "waiting": return { line: "Waiting for room", detail: live.error || "Other live previews are running. This one starts when one of them is closed" };
     case "failed": return { line: "The app didn't start", detail: live.error, again: true };
-    case "merging": return { line: "Merging", detail: "Running the checks. The result is posted in the chat", busy: true };
+    case "merging": return { line: live.workflow === "pr" ? "Opening a pull request" : "Merging", detail: `${live.step ? `${live.step}. ` : ""}The result is posted in the chat`, busy: true };
     case "merged": return { line: "Merged" };
     case "discarded": return { line: "Discarded" };
     default: return {
@@ -70,4 +70,24 @@ export function liveEditsAsk({ changes, note }: { changes: PreviewChanges; note?
   }
   lines.push("", "Words usually live in the translation files: change every place the same words appear on this screen, and say if a translated version needs updating too. For sizes, spacing and colors, use the nearest value the app's design system already has rather than the exact number.");
   return lines.join("\n");
+}
+
+/** What the Merge button is called: it pushes to main, or it opens a pull request. */
+export const liveMergeLabel = (live: Pick<LiveState, "workflow"> | null) => (live?.workflow === "pr" ? "Open pull request" : "Merge");
+
+/** What Merge asks before it starts. It says what will happen in this project, and that the preview closes. */
+export function liveMergeConfirm(live: Pick<LiveState, "workflow">, projectName?: string): { title: string; description: string; confirmLabel: string } {
+  const project = projectName || "the project";
+  return live.workflow === "pr"
+    ? { title: "Open a pull request?", description: `Everything changed in this chat becomes one commit on a branch of ${project}, and a pull request is opened for it. Nothing is merged. The preview closes.`, confirmLabel: "Open pull request" }
+    : { title: "Merge to main?", description: `${project}'s checks run first. If they pass, everything changed in this chat is pushed to main as one commit and the preview closes. If one fails, nothing is merged and the chat says why.`, confirmLabel: "Merge" };
+}
+export const LIVE_DISCARD_CONFIRM = { title: "Discard this prototype?", description: "The changes made in this chat are thrown away and the preview closes. The conversation stays.", confirmLabel: "Discard" } as const;
+
+/** Under the app: why Merge is not offered, or that the last one did not finish. Nothing when there is nothing to say. */
+export function liveMergeNote(live: LiveState | null): string | null {
+  if (!live || live.state === "merged" || live.state === "discarded" || live.state === "merging") return null;
+  if (live.failed) return "Merge did not finish. The chat says why";
+  if (!live.canMerge && live.mergeNeeds) return live.workflow === "pr" ? "Opening a pull request needs write access to the project" : "Merging to main needs merge access to the project";
+  return null;
 }
