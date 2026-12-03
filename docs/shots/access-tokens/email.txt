@@ -1,0 +1,21 @@
+To: pat.tester@example.gov
+Subject: Example team: use Servant from a shell (Work laptop)
+
+Hi Pat,
+
+You asked Example team to send you how to use Servant from a shell, for your token "Work laptop".
+
+Address: https://team.example.gov/api/v1
+
+Paste these lines into PowerShell on the computer where you will use it:
+
+$env:SERVANT_TOKEN = "paste your token here"
+$Servant = "https://team.example.gov/api/v1"
+$Headers = @{ Authorization = "Bearer $env:SERVANT_TOKEN" }
+Invoke-RestMethod "$Servant/me" -Headers $Headers
+
+Your token is not in this email. Copy it from the Servant app, where it was shown when you made it, into the first line. If you no longer have it, make a new one: You, then Access tokens.
+
+The last line answers with your name when it works. To see everything a token can do, open https://team.example.gov/api/v1 in a browser, or give that address to the coding agent in your shell: it is a short guide written for it.
+
+If you did not ask for this, tell an owner of your server.

@@ -107,3 +107,34 @@ $chat.turns[-1].reply
 - Requests are limited per token each minute. A token ends on the day chosen when it was made, or when you revoke it.
 `;
 }
+
+/**
+ * The email a person asks for from the Access tokens screen: where the server is and the lines to paste into
+ * PowerShell on the computer where the token will be used (docs/access-tokens.md#the-setup-by-email). It goes only to
+ * that person's own confirmed address. The token is in it only when they asked for that while the token was being
+ * made; otherwise the lines leave a place to paste it.
+ */
+export function setupEmail({ origin, name = "Servant", person = "", tokenName = "", token = "" }) {
+  const base = `${String(origin).replace(/\/+$/, "")}/api/v1`;
+  const lines = [`$env:SERVANT_TOKEN = "${token || "paste your token here"}"`, `$Servant = "${base}"`, '$Headers = @{ Authorization = "Bearer $env:SERVANT_TOKEN" }', 'Invoke-RestMethod "$Servant/me" -Headers $Headers'];
+  const text = [
+    `${person ? `Hi ${person.split(" ")[0]},` : "Hello,"}`,
+    "",
+    `You asked ${name} to send you how to use Servant from a shell${tokenName ? `, for your token "${tokenName}"` : ""}.`,
+    "",
+    `Address: ${base}`,
+    "",
+    "Paste these lines into PowerShell on the computer where you will use it:",
+    "",
+    ...lines,
+    "",
+    token
+      ? "Your token is in the first line because you asked for it to be. It acts as you: delete this email once you have pasted it, and revoke the token in the app (You, then Access tokens) if this email could have been read by anyone else."
+      : "Your token is not in this email. Copy it from the Servant app, where it was shown when you made it, into the first line. If you no longer have it, make a new one: You, then Access tokens.",
+    "",
+    `The last line answers with your name when it works. To see everything a token can do, open ${base} in a browser, or give that address to the coding agent in your shell: it is a short guide written for it.`,
+    "",
+    "If you did not ask for this, tell an owner of your server.",
+  ].join("\n");
+  return { subject: `${name}: use Servant from a shell${tokenName ? ` (${tokenName})` : ""}`, text };
+}

@@ -84,7 +84,7 @@ import { createLexiconStore } from "./lexicon.mjs";
 import { withColloquialisms } from "./colloquialisms.mjs";
 import { createWikiStore, WIKI_LIMITS } from "./wiki.mjs";
 import { accessTokenSettings, createAccessTokens, DEFAULT_DAYS } from "./access-tokens.mjs";
-import { apiGuide } from "./access-token-guide.mjs";
+import { apiGuide, setupEmail } from "./access-token-guide.mjs";
 import { draftWikiPage } from "./wiki-draft.mjs";
 import { createSocial, socialSettings, SOCIAL_LIMITS } from "./social.mjs";
 import { createSocialRunner } from "./social-run.mjs";
@@ -942,6 +942,33 @@ const accessTokens = () => tokenDb ??= createAccessTokens(path.join(DATA_DIR, "a
 const prototypeReviews = () => reviewDb ??= createPrototypeReviews(path.join(DATA_DIR, "prototype-reviews.db"));
 const sendMail = (message, settings) => (globalThis.__servantEmailSend || commandSender)(message, settings);
 const publicOrigin = cfg => String(cfg.publicUrl || "").replace(/\/+$/, "");
+// The setup for an access token, by email to the person's own confirmed address (docs/access-tokens.md#the-setup-by-email).
+// `why` is what the app shows when it can't be sent. A few an hour for each person: it is one email, not a stream.
+const SETUP_EMAILS_PER_HOUR = 5;
+const setupEmailSends = new Map();
+function setupEmailState(cfg, user) {
+  const to = user?.emailVerifiedAt && typeof user.email === "string" ? user.email : null;
+  if (!publicOrigin(cfg)) return { to, ready: false, why: "This server has no public address yet, so there is nothing to send. Ask an owner to set one up" };
+  if (!emailSettings(cfg).mailer?.command && !globalThis.__servantEmailSend) return { to, ready: false, why: "This server can't send email yet. Ask an owner to set up email, or copy the lines yourself" };
+  if (!to) return { to, ready: false, why: emailSettings(cfg).enabled ? "Your account has no confirmed work email. Add your work email in You, then it can be sent there" : "Your account has no confirmed work email, so there is nowhere to send it. Copy the lines yourself, or ask an owner to turn on work email sign-in" };
+  return { to, ready: true, why: null };
+}
+// Sends it, or says why not. The token, when the person asked for it to be in the email, goes into that one message
+// and nowhere else: it is not kept, and nothing here writes it or the message to a log.
+async function sendSetupEmail(cfg, user, { tokenName = "", token = "" } = {}) {
+  const state = setupEmailState(cfg, user);
+  if (!state.ready) return { sent: false, to: state.to, error: state.why };
+  const recent = (setupEmailSends.get(user.id) || []).filter(at => at > now() - 3_600_000);
+  if (recent.length >= SETUP_EMAILS_PER_HOUR) return { sent: false, to: state.to, error: "That is enough emails for an hour. The lines are in the last one, or copy them here" };
+  setupEmailSends.set(user.id, [...recent, now()]);
+  try {
+    await sendMail({ to: state.to, code: "", minutes: 0, ...setupEmail({ origin: publicOrigin(cfg), name: cfg.name, person: user.name, tokenName, token }) }, emailSettings(cfg));
+    return { sent: true, to: state.to, withToken: !!token };
+  } catch (error) {
+    console.error("[servant] access token setup email failed:", error?.message === "Email delivery timed out" ? "timed out" : "not delivered");
+    return { sent: false, to: state.to, error: "The email could not be sent. Copy the lines here, or try again in a moment" };
+  }
+}
 // A handful of tries a minute per network address is plenty for one person reading a prototype, and stops guessing at links.
 const reviewHits = new Map();
 function reviewAllowed(ip, limit = 60) {
@@ -2390,13 +2417,24 @@ async function handle(req, res, cfg) {
   // own encrypted API. A token is returned once, when it is made.
   if (parts[1] === "tokens") {
     const settings = accessTokenSettings(cfg.accessTokens);
-    if (method === "GET" && parts.length === 2) return send(res, 200, { enabled: settings.enabled, tokens: accessTokens().list(user.id), defaultDays: DEFAULT_DAYS, address: publicOrigin(cfg) ? `${publicOrigin(cfg)}/api/v1` : null });
+    if (method === "GET" && parts.length === 2) return send(res, 200, { enabled: settings.enabled, tokens: accessTokens().list(user.id), defaultDays: DEFAULT_DAYS, address: publicOrigin(cfg) ? `${publicOrigin(cfg)}/api/v1` : null, email: (({ to, ready, why }) => ({ to, ready, why }))(setupEmailState(cfg, user)) });
     if (!settings.enabled) return fail(res, 404, "feature_off", "This server doesn't use access tokens. An owner can turn them on in config.json");
     if (method === "POST" && parts.length === 2) {
       const body = await readAuthorizedBody(req);
       const current = requireAuth(req).user;
-      try { const made = accessTokens().create(current.id, { name: body?.name, days: body?.days ?? DEFAULT_DAYS }); return send(res, 201, { token: made.token, record: made.record }); }
+      let made;
+      try { made = accessTokens().create(current.id, { name: body?.name, days: body?.days ?? DEFAULT_DAYS }); }
       catch (e) { if (!e.status) throw e; return fail(res, e.status, e.code, e.message); }
+      // The setup by email, in the same step, when the person left that on. The token is in it only when they turned
+      // that on themselves (`email.token === true`); this is the one moment it can be, because it is kept nowhere.
+      const emailed = body?.email?.setup === true ? await sendSetupEmail(cfg, current, { tokenName: made.record.name, token: body.email.token === true ? made.token : "" }) : null;
+      return send(res, 201, { token: made.token, record: made.record, ...(emailed ? { emailed } : {}) });
+    }
+    // The setup again, for a token made earlier: the address and the lines, never a token.
+    if (method === "POST" && parts.length === 3 && parts[2] === "email") {
+      await readAuthorizedBody(req);
+      const emailed = await sendSetupEmail(cfg, requireAuth(req).user);
+      return emailed.sent ? send(res, 200, { emailed }) : fail(res, 400, "not_sent", emailed.error);
     }
     if (method === "DELETE" && parts.length === 3) {
       const current = requireAuth(req).user;
