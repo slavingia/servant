@@ -5,6 +5,7 @@ import { AppIcon } from "../components/AppIcon";
 import { Avatar } from "../components/Messaging";
 import { ProjectAbout } from "../components/ProjectAbout";
 import { ProjectReleases } from "../components/ProjectReleases";
+import { IssueBoard } from "../components/IssueBoard";
 import { rememberProject } from "../lib/projects-store";
 import { api, ServerError, type Chat, type Project } from "../lib/server";
 import { useSession } from "../lib/session";
@@ -15,11 +16,12 @@ import { Button } from "../components/Button";
 import { openNewChat } from "../lib/new-chat";
 
 // Releases first when the project has any, otherwise Chats. ?tab= opens one directly.
-const TABS = ["releases", "chats", "about"] as const;
+// Issues shows only when the project has a GitHub repo.
+const TABS = ["releases", "issues", "chats", "about"] as const;
 type Tab = typeof TABS[number];
 const isTab = (v: unknown): v is Tab => TABS.includes(v as Tab);
 
-// One project: its releases (what ships when, who owns each step), the agent chats in it, and
+// One project: its releases (what ships when, who owns each step), its repo's GitHub issues as a board, the agent chats in it, and
 // About (how the team works, notes, files, people).
 export default function ProjectScreen() {
   const styles = useStyles();
@@ -56,7 +58,8 @@ export default function ProjectScreen() {
   const { chats, teamChats, hasPreview } = page!;
   const update = (p: Project) => { setPage(current => current && { ...current, project: p }); rememberProject(p, account); };
   const shown: Tab = picked?.id === id ? picked.tab : isTab(wanted) ? wanted : project.releases.length ? "releases" : "chats";
-  const labels: Record<Tab, string> = { releases: "Releases", chats: `Chats${chats.length ? ` · ${chats.length}` : ""}`, about: "About" };
+  const tabs = TABS.filter(t => t !== "issues" || !!project.repo);
+  const labels: Record<Tab, string> = { releases: "Releases", issues: "Issues", chats: `Chats${chats.length ? ` · ${chats.length}` : ""}`, about: "About" };
   const startChat = () => {
     setError(null);
     openNewChat(account, { projectId: project.id });
@@ -66,7 +69,7 @@ export default function ProjectScreen() {
       <Stack.Screen options={{ title: project.name }} />
       <View style={styles.header}>
         <View accessibilityRole="tablist" style={styles.tabs}>
-          {TABS.map(key => <Pressable key={key} accessibilityRole="tab" accessibilityState={{ selected: shown === key }} aria-selected={shown === key} onPress={() => setPicked({ id: String(id), tab: key })} style={[styles.tab, shown === key && styles.tabOn]}>
+          {tabs.map(key => <Pressable key={key} accessibilityRole="tab" accessibilityState={{ selected: shown === key }} aria-selected={shown === key} onPress={() => setPicked({ id: String(id), tab: key })} style={[styles.tab, shown === key && styles.tabOn]}>
             <Text style={[styles.tabText, shown === key && styles.tabTextOn]}>{labels[key]}</Text>
           </Pressable>)}
         </View>
@@ -74,7 +77,8 @@ export default function ProjectScreen() {
         {hasPreview ? <Button testID="open-app-preview" label="Open app preview" kind="secondary" compact style={styles.previewButton}
           onPress={() => router.push({ pathname: "/app-preview", params: { id: project.id } })} /> : null}
       </View>
-      {shown === "releases" ? <ProjectReleases account={account} project={project} onChange={update} />
+      {shown === "issues" && project.repo ? <IssueBoard key={project.id} account={account} project={project} />
+        : shown === "releases" ? <ProjectReleases account={account} project={project} onChange={update} />
         : shown === "about" ? <ProjectAbout key={project.id} account={account} project={project} onChange={update} />
         : <ProjectChats chats={chats} teamChats={teamChats} onNew={startChat} />}
     </View>

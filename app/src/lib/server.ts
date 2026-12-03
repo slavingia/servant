@@ -22,6 +22,7 @@ import { noteSessionExpired } from './session-expiry';
 import { SESSION_EXPIRED, type SessionInfo } from './session-expiry-rules';
 import type { ConnectPart, ConnectTool, ConnectionStanding, ConnectionsPage } from "./connections.ts";
 import type { TourFacts } from "./tour.ts";
+import type { BoardIssue, IssueBoardData } from "./issue-board.ts";
 export { accountId } from './accounts-store';
 export type { Account, Accounts } from './accounts-store';
 export type { SessionInfo } from './session-expiry-rules';
@@ -529,6 +530,9 @@ export const api = {
   createProject: (a: Account, body: { name: string; description?: string; notes?: string }) => request(a, "/v1/projects", { method: "POST", body: JSON.stringify(body) }).then(json<{ project: Project }>).then(d => d.project),
   updateProject: (a: Account, id: string, change: Partial<Pick<Project, "name" | "description" | "notes" | "repo" | "path" | "pages" | "workflow" | "rules" | "stages">> & { reviewers?: Record<string, string[]>; outsideReviewers?: OutsideReviewer[] }) => request(a, `/v1/projects/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(change) }).then(json<{ project: Project }>).then(d => d.project),
   projectReadme: (a: Account, id: string) => request(a, `/v1/projects/${encodeURIComponent(id)}/readme`).then(json<{ readme: { repo: string; name: string; text: string; fetchedAt: number; stale: boolean } | null }>).then(d => d.readme),
+  // The repo's issues (Markdown files in its issues/ folder) for the Issues board; a writer moves one to a release ("" for none).
+  projectIssues: (a: Account, id: string) => request(a, `/v1/projects/${encodeURIComponent(id)}/issues`).then(json<{ board: IssueBoardData | null }>).then(d => d.board),
+  moveIssue: (a: Account, id: string, issue: number, milestone: string) => request(a, `/v1/projects/${encodeURIComponent(id)}/issues/${issue}`, { method: "PATCH", body: JSON.stringify({ milestone }) }).then(json<{ issue: BoardIssue }>).then(d => d.issue),
   deleteProject: (a: Account, id: string) => request(a, `/v1/projects/${encodeURIComponent(id)}`, { method: "DELETE" }),
   addProjectFile: (a: Account, id: string, name: string, data: string) => request(a, `/v1/projects/${encodeURIComponent(id)}/files`, { method: "POST", body: JSON.stringify({ name, data }) }).then(json<{ project: Project }>).then(d => d.project),
   removeProjectFile: (a: Account, id: string, fileId: string) => request(a, `/v1/projects/${encodeURIComponent(id)}/files/${encodeURIComponent(fileId)}`, { method: "DELETE" }).then(json<{ project: Project }>).then(d => d.project),
