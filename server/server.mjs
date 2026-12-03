@@ -17,7 +17,7 @@
 import { joinPage } from "./join-page.mjs";
 import { newFolder, removePrototype, savePrototypePage, servePrototype } from "./prototypes.mjs";
 import { previewInfo, serveAppPreview } from "./app-preview.mjs";
-import { createLivePrototypes, liveSettings } from "./live-prototypes.mjs";
+import { createLivePrototypes, liveSettings, runCommand } from "./live-prototypes.mjs";
 import { liveTarget, proxyLive, proxyLiveUpgrade } from "./live-proxy.mjs";
 import { cleanFolder, publishFolder, sourceOf } from "./publish-folder.mjs";
 import { privacyPage } from "./privacy-page.mjs";
@@ -819,7 +819,15 @@ const liveOpen = chat => chat?.mode === "live" && chat.live?.status === "open";
 /** Whether the person a preview token was given to may still see that chat's app: asked again every half minute. */
 function liveStillAllowed({ chatId, userId, deviceId }) {
   const state = readState();
-  const user = state.users[userId], chat = state.chats[chatId];
+  const user = state.users[userId];
+  // A project's preview of local main (projectLive): anyone who can still see the project.
+  if (chatId.startsWith("main:")) {
+    if (!user || isRemoved(user)) return false;
+    if (deviceId && !Object.values(state.devices).some(d => d.id === deviceId && d.userId === userId && !d.revokedAt)) return false;
+    const project = projectFor(user, chatId.slice(5), state.users);
+    return !!project && !!liveSettings(project);
+  }
+  const chat = state.chats[chatId];
   if (!user || isRemoved(user) || !liveOpen(chat) || chat.deletedAt) return false;
   if (deviceId && !Object.values(state.devices).some(d => d.id === deviceId && d.userId === userId && !d.revokedAt)) return false;
   return canReadChat(chat, user) && !!projectFor(user, chat.projectId, state.users);
@@ -2484,6 +2492,19 @@ async function handle(req, res, cfg) {
         const preview = previewInfo(APP_PREVIEWS_DIR, pid);
         const appPreview = preview ? { ...preview, url: `${publicOrigin(cfg) || ""}${preview.path}` } : null;
         return send(res, 200, { ...wrap(true, project), sharedChats, appPreview });
+      }
+      // The project's app running from its own checkout, live (docs/live-prototyping.md#preview-of-local-main), for
+      // anyone who can see the project: GET where its development server is at, POST open to start it and get a token.
+      if (parts.length >= 4 && parts[3] === "live" && (method === "GET" ? parts.length === 4 : method === "POST" && parts.length === 5 && parts[4] === "open")) {
+        const project = projectFor(user, pid);
+        if (!project) return fail(res, 404, "not_found", "That project is no longer available");
+        if (!liveSettings(project)) return fail(res, 409, "live_unavailable", `${project.name} doesn't say how to run its app`);
+        const key = `main:${project.id}`;
+        if (method === "POST") { await readAuthorizedBody(req); live(cfg).open(key, project, { checkout: true }); }
+        const grant = method === "POST" ? live(cfg).grant(key, { userId: user.id, deviceId: device?.id || "" }) : null;
+        const head = await runCommand("git", ["-C", expandPath(project.path), "rev-parse", "--abbrev-ref", "HEAD"], { timeoutMs: 10_000 }).catch(() => null);
+        return send(res, 200, { live: { ...live(cfg).status(key), branch: head?.code === 0 ? head.out.trim() : "", workflow: project.workflow || "main", projectName: project.name, canMerge: false, canDiscard: false,
+          ...(grant ? { path: grant.path, url: `${publicOrigin(cfg)}${grant.path}`, expiresAt: grant.expiresAt } : {}) } });
       }
       // The repo's README from GitHub (cached; stale copy while GitHub is unreachable). Anyone who can see the project.
       if (method === "GET" && parts.length === 4 && parts[3] === "readme") {

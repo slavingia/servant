@@ -13,8 +13,10 @@ import { createThemedStyles, space, typography, useTheme } from "../lib/theme";
 // saves a file. Use, Comment and Edit work as they do in App preview (AppFrame.tsx); what they produce is sent as a
 // message in this chat. The panel starts the development server when the chat is opened and shows how far along it
 // is; one that stopped for lack of use is started again with a button, not by a panel left open.
-export function LivePreview({ account, chatId, stacked, readOnly, hidden, onAsk, onState }: {
-  account: Account; chatId: string;
+// With `projectId` instead of a chat, it is the project's preview of local main: the app running from the server's own
+// checkout, which nobody merges or discards.
+export function LivePreview({ account, chatId, projectId, stacked, readOnly, hidden, onAsk, onState }: {
+  account: Account; chatId?: string; projectId?: string;
   /** A phone: the panel takes the whole chat screen, under the Chat and Preview tabs. */
   stacked: boolean;
   /** Someone else's chat: look and use, but nothing is sent to the agent. */
@@ -50,8 +52,9 @@ export function LivePreview({ account, chatId, stacked, readOnly, hidden, onAsk,
       // "open" starts it if it is stopped, tries again for room, and brings this person's address once it runs.
       const open = start.current || last.current === "waiting";
       start.current = false;
-      let next = open ? await api.openLive(account, chatId) : await api.live(account, chatId);
-      if (next.state === "running" && !next.path && !address.current) next = await api.openLive(account, chatId);
+      const opening = () => projectId ? api.openProjectLive(account, projectId) : api.openLive(account, chatId ?? "");
+      let next = open ? await opening() : projectId ? await api.projectLive(account, projectId) : await api.live(account, chatId ?? "");
+      if (next.state === "running" && !next.path && !address.current) next = await opening();
       last.current = next.state;
       setLive(next); setError(null); told.current?.(next);
       if (next.state === "running") { if (next.path && !address.current) show(liveSrc(account.serverUrl, next)); }
@@ -61,7 +64,7 @@ export function LivePreview({ account, chatId, stacked, readOnly, hidden, onAsk,
       setError(e instanceof ServerError ? e.message : "Check your connection and try again");
       return null;
     }
-  }, [account, chatId, show]);
+  }, [account, chatId, projectId, show]);
 
   // Look now, then again after a while: often while the app starts, seldom once it runs.
   const [turn, setTurn] = useState(0);
@@ -102,7 +105,7 @@ export function LivePreview({ account, chatId, stacked, readOnly, hidden, onAsk,
     if (!asking || ending) return;
     setEnding(true); setEndError(null);
     try {
-      const next = asking === "merge" ? await api.mergeLive(account, chatId) : await api.discardLive(account, chatId);
+      const next = asking === "merge" ? await api.mergeLive(account, chatId ?? "") : await api.discardLive(account, chatId ?? "");
       last.current = next.state;
       if (next.state !== "running") show(null);
       setLive(next); told.current?.(next); setAsking(null); setTurn(n => n + 1);
@@ -113,7 +116,7 @@ export function LivePreview({ account, chatId, stacked, readOnly, hidden, onAsk,
   const mergeNote = liveMergeNote(live);
   const canEnd = !!live && live.state !== "merging" && (live.canMerge || live.canDiscard);
 
-  const status = liveStatus(live, error);
+  const status = liveStatus(live, error, { main: !!projectId });
   const dims = liveFrame({ width: room.width - space.lg * 2, height: room.height - space.lg * 2 });
   const ended = live?.state === "merged" || live?.state === "discarded";
   const hint = sent ? "Sent to the agent" : PREVIEW_MODES.find(m => m.key === bridge.mode)!.hint;

@@ -12,11 +12,11 @@ export const LIVE_PHONE = { width: 390, height: 844 } as const;
 export const livePollMs = (state: LiveState["state"] | undefined) => (state === "running" ? 15_000 : state === "merged" || state === "discarded" ? 0 : 2_000);
 
 /** The words for where the development server is at, and whether a button to start it again belongs under them. */
-export function liveStatus(live: LiveState | null, error?: string | null): { line: string; detail?: string; again?: boolean; busy?: boolean } {
+export function liveStatus(live: LiveState | null, error?: string | null, { main = false }: { main?: boolean } = {}): { line: string; detail?: string; again?: boolean; busy?: boolean } {
   if (error && !live) return { line: "Couldn't reach the preview", detail: error, again: true };
   if (!live) return { line: "Opening the preview", busy: true };
   switch (live.state) {
-    case "preparing": return { line: "Making a copy of the app for this chat", busy: true };
+    case "preparing": return { line: main ? "Getting the app ready" : "Making a copy of the app for this chat", busy: true };
     case "installing": return { line: "Installing what the app needs", detail: "This takes a few minutes the first time", busy: true };
     case "starting": return { line: "Starting the app", detail: "The first start can take a minute", busy: true };
     case "running": return live.path ? { line: "Running" } : { line: "Opening the preview", busy: true };
@@ -27,7 +27,7 @@ export function liveStatus(live: LiveState | null, error?: string | null): { lin
     case "discarded": return { line: "Discarded" };
     default: return {
       line: live.stoppedFor === "idle" ? "Stopped after 30 minutes without use" : live.stoppedFor === "room" ? "Stopped to make room for another preview" : "The preview is stopped",
-      detail: "Your changes are kept", again: true,
+      ...(main ? {} : { detail: "Your changes are kept" }), again: true,
     };
   }
 }

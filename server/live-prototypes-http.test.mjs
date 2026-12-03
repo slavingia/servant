@@ -265,3 +265,26 @@ test("a pull request project: write access is enough, a pull request is opened, 
   assert.equal(sh(directory, "git", "-C", origin, "show", `${branch}:app.txt`), "Pay soon");
   assert.match(await lastLine("pat", id), /^Pat Tester opened a pull request: https:\/\/github\.com\/example-org\/example-app\/pull\/12\n\nIt has one commit, `[a-f0-9]{7}`, on the branch `live\/[a-f0-9]{10}`\. Nothing was merged: that is for the pull request\./);
 });
+
+test("a project's preview of local main runs in its own checkout, for anyone who can see the project", async () => {
+  const was = fs.readFileSync(path.join(checkout, "app.txt"), "utf8");
+  fs.writeFileSync(path.join(checkout, "app.txt"), "Straight from main\n");
+  try {
+    assert.equal((await api("lee", "POST", "projects/example-app/live/open")).status, 404, "not in the project at all");
+    assert.equal((await api("sam", "POST", "projects/no-live/live/open")).body.error.code, "live_unavailable");
+    const worktrees = fs.existsSync(root) ? fs.readdirSync(root).sort() : [];
+    let at;
+    for (let i = 0; i < 400 && !at; i++) {
+      const { status, body } = await api("sam", "POST", "projects/example-app/live/open");
+      assert.equal(status, 200, JSON.stringify(body));
+      assert.notEqual(body.live.state, "failed", body.live.error);
+      if (body.live.state === "running" && body.live.path) at = body.live; else await sleep(50);
+    }
+    assert.ok(at, "the development server never started");
+    assert.equal(at.branch, "main");
+    assert.equal(at.canMerge, false);
+    assert.match(await (await fetch(`${base}${at.path}`)).text(), /Straight from main/, "what is in the checkout now, not a copy");
+    assert.deepEqual(fs.existsSync(root) ? fs.readdirSync(root).sort() : [], worktrees, "no worktree was made");
+    assert.equal((await api("sam", "GET", "projects/example-app/live")).body.live.state, "running");
+  } finally { fs.writeFileSync(path.join(checkout, "app.txt"), was); }
+});

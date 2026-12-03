@@ -9,7 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 const read = (file: string) => fs.readFileSync(path.join(import.meta.dirname, "..", file), "utf8");
-const screen = read("app/todos.tsx");
+const screen = read("components/LogView.tsx");
 const list = read("components/LogList.tsx");
 const timeline = read("components/LogTimeline.tsx");
 const recording = read("app/recordings/[id].tsx");

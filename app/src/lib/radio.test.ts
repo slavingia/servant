@@ -89,7 +89,7 @@ test("native radios preserve their press callback and have no web keyboard handl
 });
 
 test("the converted choices all use the keyboard-capable radio", () => {
-  for (const path of ["app/chat/[id].tsx", "app/saved.tsx", "components/ChannelList.tsx", "components/ProjectAbout.tsx", "components/ProjectReleases.tsx", "components/ProjectSheet.tsx"]) {
+  for (const path of ["app/chat/[id].tsx", "app/saved.tsx", "components/ChannelList.tsx", "components/ProjectSheet.tsx"]) {
     const screen = readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
     assert.match(screen, /<Radio\b/, path);
     assert.doesNotMatch(screen, /accessibilityRole="radio"/, `${path}: use Radio so Space is not lost`);

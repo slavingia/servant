@@ -28,6 +28,8 @@ export function IssueBoard({ account, project }: { account: Account; project: Pr
   const [data, setData] = useState<IssueBoardData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
+  // One release (milestone) only, by its column key; null is all of them.
+  const [release, setRelease] = useState<string | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [saving, setSaving] = useState<number | null>(null);
   const columns = useMemo(() => data ? boardColumns(data.issues, project.releases, filter) : [], [data, project.releases, filter]);
@@ -132,11 +134,15 @@ export function IssueBoard({ account, project }: { account: Account; project: Pr
     onPanResponderTerminate: () => { panning.current = false; update(null); },
   }));
 
-  if (!project.repo) return <Text style={styles.empty}>Add a GitHub repo in About to see its issues here.</Text>;
+  if (!project.repo) return <Text style={styles.empty}>This project has no GitHub repo yet. Ask Agent to add one to see its issues here.</Text>;
   if (!data) return error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : <ServeLoader style={{ marginTop: space.xxl }} />;
 
-  const issueCount = data.issues.length;
-  const blocked = data.issues.filter(i => i.blocker).length;
+  // A release picked: only its column, and nothing to drag to (screen readers still get "Move to …" for every release).
+  const picked = release ? columns.find(c => c.key === release) : undefined;
+  const shown = picked ? [picked] : columns;
+  const counted = picked ? picked.issues : data.issues;
+  const issueCount = counted.length;
+  const blocked = counted.filter(i => i.blocker).length;
   return (
     <View ref={root} style={[styles.root, drag && styles.dragging]} {...pan.panHandlers}>
       <View style={styles.bar}>
@@ -145,17 +151,23 @@ export function IssueBoard({ account, project }: { account: Account; project: Pr
         <Button label="Open on GitHub" kind="link" compact icon="external" accessibilityLabel={`Open ${data.repo} issues folder on GitHub`}
           onPress={() => void Linking.openURL(`https://github.com/${data.repo}/tree/${encodeURIComponent(data.branch)}/${data.folder}`)} />
       </View>
+      {columns.length > 1 ? <ScrollView horizontal showsHorizontalScrollIndicator={false} accessibilityRole="radiogroup" accessibilityLabel="Release" style={styles.releaseRow} contentContainerStyle={styles.releases}>
+        {[{ key: "", title: "All releases" }, ...columns].map(c => { const on = (release ?? "") === c.key; return <Pressable key={c.key || "all"} testID={`issue-release-${c.key || "all"}`} accessibilityRole="radio" accessibilityState={{ checked: on }} aria-checked={on}
+          onPress={() => setRelease(c.key || null)} style={[styles.chip, on && styles.chipOn]}>
+          <Text style={[styles.chipText, on && styles.chipTextOn]}>{c.title}</Text>
+        </Pressable>; })}
+      </ScrollView> : null}
       <Text style={styles.meta}>
         {`${issueCount} open ${issueCount === 1 ? "issue" : "issues"}${blocked ? `, ${blocked} blocked` : ""}.`}
-        {columns.length < 2 ? " Add a release in Releases to sort issues into it." : project.canWrite ? " Hold a card, then drag it to a release." : ""}
+        {columns.length < 2 ? " Ask Agent to add a release to sort issues into it." : project.canWrite && !picked ? " Hold a card, then drag it to a release." : ""}
         {data.stale ? " GitHub isn't answering, so this may be out of date." : ""}
       </Text>
       {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
       <ScrollView ref={scroller} horizontal scrollEnabled={!drag} contentContainerStyle={styles.row}
         onScroll={e => { scrollX.current = e.nativeEvent.contentOffset.x; }} scrollEventThrottle={16}
         onContentSizeChange={w => { contentWidth.current = w; }}>
-        {columns.map((col, index) => <Column key={col.key} column={col} index={index} columns={columns} over={drag?.over === index && drag.from !== index}
-          dragging={drag?.issue.number ?? null} saving={saving} canMove={project.canWrite}
+        {shown.map((col, index) => <Column key={col.key} column={col} moveTo={columns.filter(c => c.key !== col.key)} over={drag?.over === index && drag.from !== index}
+          dragging={drag?.issue.number ?? null} saving={saving} canMove={project.canWrite} canDrag={project.canWrite && !picked}
           onLayout={e => { columnRects.current[index] = { x: e.nativeEvent.layout.x, width: e.nativeEvent.layout.width }; }}
           onLift={(issue, e) => lift(issue, index, e)} onLetGo={letGo} onMove={move} />)}
       </ScrollView>
@@ -168,12 +180,11 @@ export function IssueBoard({ account, project }: { account: Account; project: Pr
 
 type LiftEvent = { nativeEvent: { pageX: number; pageY: number; locationX: number; locationY: number } };
 
-function Column({ column, index, columns, over, dragging, saving, canMove, onLayout, onLift, onLetGo, onMove }: {
-  column: BoardColumn; index: number; columns: BoardColumn[]; over: boolean; dragging: number | null; saving: number | null; canMove: boolean;
+function Column({ column, moveTo: others, over, dragging, saving, canMove, canDrag, onLayout, onLift, onLetGo, onMove }: {
+  column: BoardColumn; moveTo: BoardColumn[]; over: boolean; dragging: number | null; saving: number | null; canMove: boolean; canDrag: boolean;
   onLayout: (e: LayoutChangeEvent) => void; onLift: (issue: BoardIssue, e: LiftEvent) => void; onLetGo: () => void; onMove: (issue: BoardIssue, milestone: string) => void;
 }) {
   const styles = useStyles();
-  const others = columns.filter((_, i) => i !== index);
   return (
     <View onLayout={onLayout} style={[styles.column, over && styles.columnOver]}>
       <View style={styles.columnHead}>
@@ -184,10 +195,10 @@ function Column({ column, index, columns, over, dragging, saving, canMove, onLay
         {column.issues.length === 0 ? <Text style={styles.columnEmpty}>{over ? "Drop here" : "No issues"}</Text> : null}
         {column.issues.map(issue => <Pressable key={issue.number} accessibilityRole="link"
           accessibilityLabel={`#${issue.number} ${issue.title}${issue.blocker ? `, blocked: ${issue.blocker}` : ""}`}
-          accessibilityHint={canMove ? "Opens on GitHub. Hold to drag it to another release." : "Opens on GitHub"}
+          accessibilityHint={canDrag ? "Opens on GitHub. Hold to drag it to another release." : "Opens on GitHub"}
           accessibilityActions={canMove ? others.map(c => ({ name: `move-${c.key}`, label: `Move to ${c.title}` })) : undefined}
           onAccessibilityAction={e => { const to = others.find(c => `move-${c.key}` === e.nativeEvent.actionName); if (to) onMove(issue, to.milestone); }}
-          onPress={() => void Linking.openURL(issue.url)} onLongPress={canMove ? e => onLift(issue, e) : undefined} onPressOut={canMove ? onLetGo : undefined}
+          onPress={() => void Linking.openURL(issue.url)} onLongPress={canDrag ? e => onLift(issue, e) : undefined} onPressOut={canDrag ? onLetGo : undefined}
           delayLongPress={300} style={({ pressed }) => [pressed && styles.pressed]}>
           <Card issue={issue} ghost={dragging === issue.number} saving={saving === issue.number} />
         </Pressable>)}
@@ -218,6 +229,13 @@ const useStyles = createThemedStyles(({ colors, controls }) => StyleSheet.create
   dragging: { userSelect: "none" } as ViewStyle,
   bar: { flexDirection: "row", alignItems: "center", gap: space.sm, paddingHorizontal: space.side, paddingTop: space.xs },
   search: { ...controls.input, flex: 1, maxWidth: 400 },
+  // A horizontal list in a column grows to fill it unless told not to: keep the chip row its own height.
+  releaseRow: { flexGrow: 0, flexShrink: 0 },
+  releases: { gap: space.xs, paddingHorizontal: space.side, paddingTop: space.sm },
+  chip: { minHeight: 44, justifyContent: "center", paddingHorizontal: space.sm, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.background, maxWidth: 220 },
+  chipOn: { backgroundColor: colors.blueSoft, borderColor: colors.blue },
+  chipText: { ...typography.label, color: colors.ink },
+  chipTextOn: { color: colors.blueDark },
   meta: { ...typography.caption, color: colors.muted, paddingHorizontal: space.side, paddingTop: space.xs },
   empty: { ...typography.caption, color: colors.muted, marginHorizontal: space.side, marginVertical: space.sm },
   error: { ...typography.caption, color: colors.red, marginHorizontal: space.side, marginTop: space.xs },

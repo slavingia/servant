@@ -58,6 +58,14 @@ What it costs to know:
 - The first load of a large app takes Metro a while to bundle (about 20 seconds here); later loads are quick.
 - That one development server used 2.8 GB of memory once the first screen was bundled, and its `node_modules` 1.3 GB of disk. Hence the limits below.
 
+## Preview of local main
+
+A project's **Preview** tab is the same panel without a chat: the app's development server running in the project's own checkout on the server (`project.path`), whatever is there now, usually main. Nothing is copied: no worktree, no branch, and dependencies are installed only when the checkout has no `node_modules`. When a commit lands on main there (or anyone edits a file in it), the preview reloads by itself. There is no Merge or Discard. A comment or edits on it open a new agent chat in the project with the message written out, ready to send.
+
+- `GET /v1/projects/<id>/live` says where it is at; `POST /v1/projects/<id>/live/open` starts it and gives a token, the same `/l/<token>/` kind as a chat's. Anyone who can see the project may open it, and a token stops working within half a minute of them losing the project.
+- It is keyed `main:<project id>` among the live previews, so it counts toward `livePrototypes.max` and stops after `idleMinutes` like the others.
+- The answer carries `branch`, the checkout's current branch, so it is plain when the checkout is not on main.
+
 ## Who can reach a live preview
 
 A live preview is the app's source code, running. Unlike an exported preview (`/a/`) it is never public.
@@ -138,7 +146,7 @@ The reply's commands start in the worktree (the app's folder in it), not in the 
 
 ## In the app
 
-**Prototype the app** is on the project's Chats tab and in the list a new chat's **About** opens, for a project with a `live` block, for someone who can write in it. It opens a chat with a panel beside the conversation (`components/LivePreview.tsx`):
+**Prototype a change** is on the project's Preview tab, and **Prototype the app** in the list a new chat's **About** opens, for a project with a `live` block, for someone who can write in it. It opens a chat with a panel beside the conversation (`components/LivePreview.tsx`):
 
 - While the app starts the panel says how far along it is: getting a copy of the code, installing what the app needs, starting the app. When no more can run at once it says so and keeps trying.
 - Then it shows the app at phone size. Above it are **Use**, **Comment** and **Edit**, a box to go to another screen by its path, and **Reload**. A comment, or edits made on the screen, are sent as a message in this chat: the agent is told which screen and what was pointed at, never the preview's address.

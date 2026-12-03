@@ -565,6 +565,9 @@ export const api = {
   moveChat: (a: Account, id: string, projectId: string | null) => request(a, `/v1/chats/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ projectId }) }).then((r) => r.json()).then((d) => d.chat as Chat),
   // A live prototype (docs/live-prototyping.md): where its development server is at, and, with open, start it if it
   // stopped and get this person's address for the preview frame once it runs.
+  /** A project's app running live from the server's own checkout of it (its local main), for anyone who can see the project. */
+  projectLive: (a: Account, id: string) => request(a, `/v1/projects/${encodeURIComponent(id)}/live`).then(json<{ live: LiveState }>).then(d => d.live),
+  openProjectLive: (a: Account, id: string) => request(a, `/v1/projects/${encodeURIComponent(id)}/live/open`, { method: "POST", body: "{}" }).then(json<{ live: LiveState }>).then(d => d.live),
   live: (a: Account, id: string) => request(a, `/v1/chats/${encodeURIComponent(id)}/live`).then(json<{ live: LiveState }>).then(d => d.live),
   openLive: (a: Account, id: string) => request(a, `/v1/chats/${encodeURIComponent(id)}/live/open`, { method: "POST", body: "{}" }).then(json<{ live: LiveState }>).then(d => d.live),
   // Merge lands the work as the project's workflow says; the answer comes at once and the result is posted in the chat. Discard throws it away.

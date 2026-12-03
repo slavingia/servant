@@ -55,7 +55,6 @@
     "components/Omnibar.tsx": 4,
     "components/PiiConfirm.tsx": 2,
     "components/Presence.tsx": 1,
-    "components/ProjectReleases.tsx": 4,
     "components/ProjectSheet.tsx": 1,
     "components/Sidebar.tsx": 2,
     "components/Toggle.tsx": 1,

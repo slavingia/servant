@@ -2,7 +2,7 @@
 
 A project's app, running in the browser inside Servant, so the team can change it right on the screen instead of marking up screenshots.
 
-Open a project and choose **Open app preview**. The app opens at phone size (or tablet size on a wide screen) with sample data. Three modes sit above it:
+Open a project, go to its **Preview** tab and choose **Open app preview**. The app opens at phone size (or tablet size on a wide screen) with sample data. Three modes sit above it:
 
 | Mode | What clicking does |
 | --- | --- |

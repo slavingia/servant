@@ -23,7 +23,6 @@ const PREVIEWS: Record<string, [number, string]> = {
   "components/ForwardSheet.tsx": [1, "the message being forwarded"],
   "components/AgentSteps.tsx": [1, "a step's output; the chat has it in full"],
   "app/chat/[id].tsx": [2, "the header title, which opens to show all of it, and a forwarded quote"],
-  "components/ProjectReleases.tsx": [1, "a status chip in the release table; the cell opens in full"],
   "app/files.tsx": [2, "file names on tiles; the viewer shows the whole name"],
   "components/Attachments.tsx": [3, "file names on tiles and cards; the viewer shows the whole name"],
   "components/VideoMedia.tsx": [1, "a file name on a video tile"],

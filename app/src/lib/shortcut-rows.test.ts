@@ -11,7 +11,6 @@ const style = (source: string, name: string) => source.match(new RegExp(`\\n  ${
 
 for (const [name, file, row, copy, actions] of [
   ["Abbreviations", "components/WikiAbbreviations.tsx", "entry", "columns", "actions"],
-  ["Project shortcuts", "components/ProjectGlossary.tsx", "row", "pair", "rowActions"],
 ] as const) {
   test(`${name}: Edit and Delete sit on the entry's line and wrap below when there is no room`, () => {
     const source = read(file);

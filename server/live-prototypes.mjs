@@ -219,17 +219,21 @@ export function createLivePrototypes({ root = path.join(os.homedir(), "wt"), max
       if (!settings) return fail("This project doesn't say how to run its app");
       const p = paths(s.chatId);
       s.state = "preparing"; delete s.error; delete s.stoppedFor;
-      await makeWorktree(s.chatId, project);
+      // A project's own checkout (its preview of local main): run in place. Nothing is made, and dependencies are
+      // installed only when the checkout has none, so the people and agents working there are not disturbed.
+      const home = s.checkout || p.worktree;
+      if (s.checkout) { if (!fs.existsSync(path.join(home, ".git"))) return fail(`${project.name}'s checkout was not found on the server`); }
+      else await makeWorktree(s.chatId, project);
       if (!current()) return;
-      const appDir = settings.app ? path.join(p.worktree, settings.app) : p.worktree;
+      const appDir = settings.app ? path.join(home, settings.app) : home;
       if (!fs.existsSync(appDir)) return fail(`The app's folder "${settings.app}" isn't in the repository`);
-      if (settings.install && !fs.existsSync(p.installed)) {
+      if (settings.install && (s.checkout ? !fs.existsSync(path.join(appDir, "node_modules")) : !fs.existsSync(p.installed))) {
         s.state = "installing";
         const [command, ...args] = settings.install;
         const installed = await runCommand(command, args, { cwd: appDir, env: liveEnv(settings.env), timeoutMs: installTimeoutMs });
         if (!current()) return;
         if (installed.code !== 0) return fail(`Installing the app's dependencies failed:\n${installed.out.slice(-1500)}`);
-        fs.writeFileSync(p.installed, `${new Date(clock()).toISOString()}\n`);
+        if (!s.checkout) fs.writeFileSync(p.installed, `${new Date(clock()).toISOString()}\n`);
       }
       s.state = "starting";
       const port = await takePort();
@@ -270,10 +274,12 @@ export function createLivePrototypes({ root = path.join(os.homedir(), "wt"), max
   /**
    * The chat was opened: make sure its development server is running or on its way, and say where it is at.
    * Never waits for it; the app asks again. `state` is preparing, installing, starting, running, waiting (no room),
-   * stopped or failed.
+   * stopped or failed. `checkout`: run in the project's own checkout instead of a worktree of the chat's own (a
+   * project's live preview of local main, keyed by `main:<project id>`).
    */
-  function open(chatId, project) {
+  function open(chatId, project, { checkout = false } = {}) {
     const s = session(chatId);
+    if (checkout) s.checkout = expandPath(project.path); else delete s.checkout;
     s.lastActivity = clock();
     if (closed || ["preparing", "installing", "starting", "running"].includes(s.state) || s.opening) return view(s);
     s.opening = (async () => {
