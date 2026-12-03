@@ -54,6 +54,8 @@ Two things to know about the project's phone builds:
 
 ## Quickstart
 
+**On a Mac, no terminal:** open the [Mac app](https://servant-mac.web.app) (the release after 1.0.8) and choose **Start a server on this Mac**. It sets up the server, Agent and an address, then hands you the invite links ([how](desktop/README.md#set-up-and-sign-in-with-no-phone)). The steps below are the terminal way.
+
 You need a Mac or Linux computer, Node 22.13 or newer, and [mote](https://github.com/slavingia/mote), the agent Servant runs (see [the agent](docs/agent.md)).
 
 **1. Run the server.** It has no npm dependencies.

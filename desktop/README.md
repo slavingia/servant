@@ -54,7 +54,19 @@ test configuration is for development only.
 
 ## Set up and sign in with no phone
 
-The Mac app does not need the phone app or a QR code. On the Mac that will host the server, from a Servant checkout:
+The Mac app does not need the phone app, a QR code or a terminal. On first open with no account and no server on the Mac, it shows **Set up Servant for your team**:
+
+1. **Name your team** and your name.
+2. **Connect Claude**: paste an Anthropic API key (checked with a free call to Anthropic, saved only in `agent.env` on the Mac, mode 0600), or choose **Set up Agent later**. There is no "sign in with Claude" for other apps, so a key is the only way.
+3. **Let your team reach this Mac**: **From anywhere** starts a Cloudflare quick tunnel; **Only this Mac for now** keeps links on `127.0.0.1`.
+4. The app downloads pinned, checksum-verified copies of uv, mote and cloudflared, then runs `deploy/mac/install.sh` from inside the app with the app's own Node. The result is the same launch agents, `servant` command and data folder (`~/.local/share/servant`) as a terminal install. Each step is saved, so **Try again** picks up where it stopped.
+5. **Invite your team**: copy or share the team link, make a link for one person, watch who joins, then open the app signed in as owner.
+
+Later, **Servant → Invite People…** opens the invite screen again. Quick tunnel addresses change when the tunnel restarts; with the GitHub CLI signed in, the address is also published to a gist so the apps can find the new one, and without it people need a new link after a restart.
+
+To test setup without touching a real install, run the app unpackaged with `SERVANT_DESKTOP_TEST_PROFILE=<dir> SERVANT_SETUP_RUNTIME=<dir> SERVANT_SETUP_PORT=<port>` (launchd label `com.example.servant.setup-test`).
+
+From a terminal instead, on the Mac that will host the server, from a Servant checkout:
 
 ```sh
 deploy/mac/install.sh            # add --tunnel so phones and other computers can reach it
