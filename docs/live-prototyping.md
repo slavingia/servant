@@ -1,0 +1,108 @@
+# Live prototyping
+
+Prototyping a project's app the way a developer does on their own computer: the app runs from its Expo development server, the agent edits the code in a checkout of its own, and the screen updates by itself a moment after each change. When it looks right, **Merge** lands the work the way the project lands everything else.
+
+It is a kind of agent chat, **Prototype the app**, offered in a project that says how to run its app ([Setting a project up](#setting-a-project-up)).
+
+| Step | What happens |
+| --- | --- |
+| Start | The server makes a git worktree of the project's checkout on a branch of its own, installs its dependencies there, and starts the app's development server |
+| Iterate | The chat shows the running app beside the conversation at phone size. Ask the agent for a change and watch it land. **Use**, **Comment** and **Edit** above the app work as they do in [App preview](app-preview.md), and what they produce is a message in this chat |
+| Merge | Runs the project's checks, then pushes to main or opens a pull request, as the project's workflow says. **Discard** throws the work away. Either one stops the development server and removes the worktree |
+
+This page starts with what was tried to get a development server to work through Servant, because the rest of the design follows from it.
+
+## Serving a development server through Servant: what was tried
+
+A server has one public address and no wildcard DNS, so a development server cannot have a hostname of its own. It has to be reached by path, `/l/<something>/`, on the same address as Servant, with the page still sandboxed away from Servant's origin. Everything below was tried on 2026-12-02 against a real Expo SDK 58 app (expo-router, `web.output: "static"`, React Compiler on, about 1,600 modules on its first screen), in a throwaway worktree with its own `npm ci`, through a small path proxy, in Chromium driven by Playwright.
+
+**1. Give the development server a base path (`experiments.baseUrl`). Does not work.**
+The setting is for exports. In development Expo passes it along (`transform.baseUrl=` on the bundle address) and then ignores it:
+
+- the server still answers only at the root: `/l/<id>/` is a route it does not have (404);
+- the page's own `<script>` and `<link>` tags are root addresses (`/node_modules/expo-router/entry.bundle?…`);
+- the code that runs in the page builds root addresses from `window.location`: split bundles (`/app/_layout.bundle`), the hot reload socket (`/hot`), the reload socket (`/message`), `/symbolicate`, `/_expo/…`, images and fonts (`/assets/?unstable_path=…`);
+- the router does not use the base path at all in development: with one set, moving to another screen puts the plain path (`/welcome`) in the address bar.
+
+**2. Rewrite addresses in the page (`src="/…"` to `src="/l/<id>/…"`). Not enough.**
+The first bundle loads, then everything the bundle asks for by itself misses the prefix. It also showed a way to stop the development server outright: the hot reload client tells Metro the address its bundle came from, and Metro tries to resolve the prefixed address as a file (`Unable to resolve module ./l/<id>/node_modules/expo-router/entry`) and exits.
+
+**3. A cookie, with a catch-all for root paths. Rejected without building it.**
+A sandboxed page has no origin of its own, so the browser treats its requests as coming from another site. A cookie would have to be `SameSite=None`, and then any page on the internet that embeds the address gets the cookie sent too: the server cannot tell our sandboxed frame from someone else's page (both say `Origin: null`), so a `<script src>` on a hostile page could load the app's source. Root paths would also collide with Servant's own.
+
+**4. Swap a placeholder base path for a per-person one in every response. Dropped.**
+It works for the bundles but depends on the router honoring the base path, which it does not in development (1).
+
+**5. What works: the page lives at root paths, and a small script sends everything it asks for back under the prefix.**
+
+- The frame opens `/l/<token>/<path>`. The proxy takes the prefix off and passes the rest to the development server.
+- In the page the proxy sends back, root addresses in tags get the prefix, and a script is put first in `<head>` (`LIVE_SHIM` in `server/live-proxy.mjs`). Before the app starts it:
+  - changes the address in place to the plain path with the token as a query, `/welcome?__l=<token>`, so the router sees the route it expects. The token stays in the address, so a reload (which Fast Refresh does when it cannot patch a change) asks for `/welcome?__l=<token>`, and the server sends any request carrying a current token to that person's preview. Changing the address back just before the reload was tried and does not work: the browser has already decided what to ask for;
+  - keeps the token on every address the router sets later (`history.pushState`, `replaceState`);
+  - puts the prefix on everything else the page asks for: `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `sendBeacon`, the `src` and `href` of scripts, images, media and stylesheets, and `url(…)` in styles and style rules. Anything set some other way is put right by an observer as soon as it is in the page;
+  - takes the prefix back off what the hot reload client tells Metro, so Metro is given the address it knows (2).
+- The page is a sandbox with no origin, so its requests are cross-origin ones. The proxy answers them (`Access-Control-Allow-Origin: *`, and the preflight). That is safe here because nothing rides along with the request: there is no cookie, and the token in the path is the whole permission.
+- Expo's own CORS check reads the `Origin` header as an address and fails on `null` (500, "Invalid URL"). The proxy sends the development server its own address as the origin instead, for requests and for the sockets.
+
+Result, on the real app: the first screen renders with its images and fonts, both sockets connect, nothing asks for a path outside the prefix, moving between screens works, a reload comes back to the same screen, and saving a file changes the page without a reload:
+
+| Edit | Time until the page showed it | Reloaded? |
+| --- | --- | --- |
+| Words in a screen component (`.tsx`) | 0.44 s | No |
+| Words in a strings file (`i18n/locales/en.ts`) | 0.47 s | No |
+
+What it costs to know:
+
+- The token is in the route's query, so a screen that reads every query parameter sees one called `__l`.
+- A link inside the app that leaves the router (`window.location = "/x"`) loses the token and shows Servant's "not found". The frame's **Go to** brings it back.
+- The first load of a large app takes Metro a while to bundle (about 20 seconds here); later loads are quick.
+- That one development server used 2.8 GB of memory once the first screen was bundled, and its `node_modules` 1.3 GB of disk. Hence the limits below.
+
+## Who can reach a live preview
+
+A live preview is the app's source code, running. Unlike an exported preview (`/a/`) it is never public.
+
+- The address carries a token: `/l/<token>/`. The app asks for one over the signed-in, encrypted API (`POST /v1/chats/<id>/live/open`), and the server gives one only to someone who can read the chat and see its project.
+- A token is 32 random characters, kept by the server only as a hash, in memory. It stops working 30 minutes after it was last used, 12 hours after it was made, when the development server stops, when the chat is merged or discarded, and within half a minute of the person losing the chat, the project or the device they asked from. The app asks for a new one each time the chat is opened.
+- Responses say `Referrer-Policy: no-referrer`, `X-Robots-Tag: noindex` and `Cache-Control: no-store`, and `robots.txt` disallows `/l/`.
+- A wrong or old token gets the same 404 as any unknown path.
+
+## Isolation
+
+The page is served with the same `sandbox` policy as prototypes and app previews: it has no origin, so it cannot read Servant's storage or session or call its API as anyone. Serving it without the sandbox would have made the shim smaller (cookies would work, and so would the app's own storage) and would have put a development build of someone's code on Servant's own origin, where it could read the signed-in person's session. The sandbox is the safer choice and the one taken; the in-memory storage script app previews use is added so the app still starts.
+
+The development server itself listens on `127.0.0.1` only.
+
+## Limits
+
+- At most `livePrototypes.max` development servers run at once (2 unless set). Starting one more stops the one that has gone longest without use if nobody has it open and its agent is not working; otherwise the new one waits and the chat says so.
+- A development server stops after `livePrototypes.idleMinutes` (30) with no request from a preview and no agent turn in its chat. The worktree stays. Opening the chat starts it again.
+- Every development server is stopped when the server shuts down.
+- Each gets a free port picked by the operating system, one at a time, and bound to `127.0.0.1`.
+
+## Setting a project up
+
+In `projects.json`, a project with a `path` gets a `live` block:
+
+```json
+{
+  "id": "example-app",
+  "path": "~/example-app",
+  "workflow": "pr",
+  "live": {
+    "app": "",
+    "install": ["npm", "ci"],
+    "command": ["npx", "expo", "start", "--web", "--port", "{port}"],
+    "env": { "EXPO_PUBLIC_SAMPLE_DATA": "1" },
+    "checks": [
+      { "name": "Types", "command": ["npx", "tsc", "--noEmit"] },
+      { "name": "Tests", "command": ["npm", "test"] }
+    ]
+  }
+}
+```
+
+- `app` is the folder inside the repository that holds the Expo app (`""` for the root, `"app"` for Servant's own).
+- `install` and `command` run in that folder. `{port}` is replaced with the port the server picked. Both have the defaults shown.
+- `env` is added to the development server's environment. Use it to make the app run on sample data: a live preview must never sign in to real accounts. The server also sets `CI=1`, `EXPO_NO_TELEMETRY=1`, `EXPO_NO_DOTENV=1` and `BROWSER=none`, and passes none of its own `SERVANT_` variables.
+- `checks` run, in order, before a merge to main. Each has a `command` and an optional `name` and `cwd` (a folder inside the repository; the app's folder unless set).
