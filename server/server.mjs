@@ -75,6 +75,7 @@ import { commandNeeds, targets as commandTargets, describe as describeCommand } 
 import { guardFile } from "./agent-guard.mjs";
 import { createMote } from "./mote.mjs";
 import { createReadmeCache } from "./project-readme.mjs";
+import { createIssueBoard } from "./project-issues.mjs";
 import { createGlossaryStore } from "./glossary.mjs";
 import { createLexiconStore } from "./lexicon.mjs";
 import { withColloquialisms } from "./colloquialisms.mjs";
@@ -775,6 +776,7 @@ const socialRunner = () => socialRun ??= createSocialRunner({ store: social(), s
 const socialGuide = () => wiki().ensureMarked(SOCIAL_GUIDE_KIND, SOCIAL_GUIDE);
 let readmeCache;
 const projectReadme = repo => (readmeCache ??= createReadmeCache(path.join(DATA_DIR, "readme-cache")))(repo);
+const issueBoard = createIssueBoard();
 const projects = () => projectStore ??= createProjectStore(loadConfig().projectsFile);
 const vibeProject = () => projects().byId(VIBE_PROJECT);
 // Where a prototype is served: this server, through its public address. Chats from before Prototyping moved onto the
@@ -2347,6 +2349,32 @@ async function handle(req, res, cfg) {
         const { project } = found(projects().read(), pid);
         if (!project.repo) return send(res, 200, { readme: null });
         return send(res, 200, { readme: await projectReadme(project.repo) });
+      }
+      // The repo's issues (one Markdown file each in its issues/ folder), for the Issues board (docs/projects.md).
+      // Anyone who can see the project reads them; a writer moves one to another release, which rewrites the file's
+      // milestone field in a commit to the default branch made with the server's gh login, naming who moved it.
+      if (parts[3] === "issues") {
+        const { project } = found(projects().read(), pid);
+        if (method === "GET" && parts.length === 4) {
+          if (!project.repo) return send(res, 200, { board: null });
+          try { return send(res, 200, { board: await issueBoard.read(project.repo) }); }
+          catch { return fail(res, 502, "github_unreachable", "Couldn't read the issues folder from GitHub. Check the server's gh login, then try again."); }
+        }
+        if (method === "PATCH" && parts.length === 5) {
+          const body = await readAuthorizedBody(req);
+          may(found(projects().read(), pid).access, "write");
+          if (!project.repo) return fail(res, 409, "no_repo", "This project has no GitHub repo");
+          const number = Number(parts[4]);
+          if (!Number.isInteger(number) || number < 1) return fail(res, 400, "bad_request", "An issue number is a whole number");
+          if (typeof body.milestone !== "string" || body.milestone.length > 100 || /[\r\n]/.test(body.milestone)) return fail(res, 400, "bad_request", "milestone is a release name, or empty for none");
+          const milestone = body.milestone.trim();
+          const message = `Issues: #${number} ${milestone ? `to ${milestone}` : "out of any release"}\n\nMoved by ${user.name} on the Servant issues board.`;
+          try { return send(res, 200, { issue: await issueBoard.move(project.repo, number, milestone, message) }); }
+          catch (e) {
+            if (e.status === 404) return fail(res, 404, "not_found", `No issue #${number} in ${project.repo}`);
+            return fail(res, 502, "github_unreachable", "GitHub didn't take the move. Someone may have changed that issue just now: reload and try again.");
+          }
+        }
       }
       // Share the project's app preview with an outside reviewer (docs/app-preview.md): the same emailed link and
       // code as a prototype. Anyone who can see the project can share it; each person sees and ends their own shares.
