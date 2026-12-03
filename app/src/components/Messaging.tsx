@@ -46,6 +46,9 @@ import { SelectableText } from "./SelectableText";
 import { radius, space, typography, useTheme, createThemedStyles, linkUnderline } from "../lib/theme";
 import { openNewChat } from "../lib/new-chat";
 
+// What picking Agent does (server/messaging.mjs WORK_CHAT_INSTRUCTIONS): one agent, no hand-off to others.
+const AGENT_SUGGESTION_DETAIL = "Answers in a thread; bigger work gets its own chat";
+
 export const when = (ms: number) => shortTime(ms);
 
 // userId shows that person's photo. Add tapToMessage to make the avatar open your
@@ -817,12 +820,13 @@ export function Composer({
                 </Pressable>
               )) : suggestions.length ? suggestions.map((person, i) => person.agent ? (
                 // The agent has its own row: tinted, labelled "Agent", and it says every name that reaches it.
-                <Pressable key={person.id} nativeID={`${listId}-${i}`} testID="mention-agent" accessibilityRole={Platform.OS === "web" ? "option" : "button"} accessibilityLabel={`Ask the agent. Mention it as ${AGENT_HANDLES.map(handle => `@${handle}`).join(", ")}`}
+                <Pressable key={person.id} nativeID={`${listId}-${i}`} testID="mention-agent" accessibilityRole={Platform.OS === "web" ? "option" : "button"} accessibilityLabel={`Ask the agent. ${AGENT_SUGGESTION_DETAIL}. Mention it as ${AGENT_HANDLES.map(handle => `@${handle}`).join(", ")}`}
                   accessibilityState={{ selected: i === active }} aria-selected={i === active} onPress={() => choose(person)}
                   style={state => [styles.suggestion, styles.agentSuggestion, (state as { hovered?: boolean }).hovered && styles.suggestionHovered, i === active && styles.suggestionActive, state.pressed && { opacity: 0.8 }]}>
                   <View style={styles.agentAvatar}><AppIcon name="sparkles" size={17} color={colors.onPrimary} /></View>
                   <View style={{ flex: 1, marginLeft: space.sm }}>
                     <Text style={styles.suggestionName}>Agent</Text>
+                    <Text style={styles.suggestionHandle}>{AGENT_SUGGESTION_DETAIL}</Text>
                   </View>
                   <Text style={styles.agentSuggestionTag}>@{AGENT_HANDLES[0]}</Text>
                 </Pressable>
