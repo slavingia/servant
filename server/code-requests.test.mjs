@@ -19,6 +19,13 @@ test('the asking device gets the code once, after the phone answers', () => {
   assert.deepEqual(s.list(pat), [], 'nothing left waiting');
 });
 
+test('a sign-in still named for the former agent is shown as the agent of the server', () => {
+  const s = createCodeRequests({ agentName: () => 'Sage' });
+  for (const label of ['Hermes on Mac', 'hermes', ' Hermes  on mac ']) assert.equal(s.create(pat, { id: `dev_${label}`, label }, { label: 'Login.gov sign-in' }).device, 'Sage');
+  assert.equal(s.create(pat, runner, { label: 'Login.gov sign-in' }).device, 'QA runner', 'any other sign-in keeps its own name');
+  assert.equal(createCodeRequests().create(pat, { id: 'dev_h', label: 'Hermes on Mac' }, { label: 'Login.gov sign-in' }).device, 'Agent');
+});
+
 test('nobody else can see, answer or pick up a request', () => {
   const { s } = store();
   const r = s.create(pat, runner, { label: 'Login.gov sign-in' });
