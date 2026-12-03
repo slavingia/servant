@@ -60,10 +60,10 @@ c = json.load(open(sys.argv[1])); print(c["ASC_KEY_ID"], c["ASC_ISSUER_ID"], os.
 esac
 APP=$(cd "$(dirname "$0")/../app" && pwd)
 OUT=$HOME/wt/servant-build/$BUILD
-# Check both profiles before prebuild or CocoaPods does any work. A successful
+# Check the three profiles before prebuild or CocoaPods does any work. A successful
 # simulator build does not prove these App Store profiles have the App Group.
 [ "$SIGNING" = automatic ] || python3 "$ROOT/scripts/ios-share-release.py" preflight --bundle-id "$BUNDLE_ID" --team-id "$TEAM_ID" \
-  --app-profile "$APP_PROFILE" --share-profile "$SHARE_PROFILE"
+  --app-profile "$APP_PROFILE" --share-profile "$SHARE_PROFILE" --widgets-profile "$WIDGETS_PROFILE"
 mkdir -p "$OUT"
 cd "$APP"
 

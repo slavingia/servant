@@ -131,3 +131,19 @@ test("a tap on the Android widget opens the app at the path its target names", (
   const plugins = appJson.expo.plugins.map((p: unknown) => (Array.isArray(p) ? p[0] : p));
   assert.ok(plugins.indexOf("./plugins/with-widget-open-app") < plugins.indexOf("expo-widgets"), "runs after expo-widgets writes the provider");
 });
+
+test("the Android widget redraws when night mode changes and shows a preview in the picker", () => {
+  const { providerSource, widgetInfo, previewLayout } = require("../../plugins/with-widget-open-app.js");
+  const kt = providerSource("com.example.servant", "AgentsWidget", "servant");
+  assert.match(kt, /watchNightMode\(context\.applicationContext\)/);
+  assert.match(kt, /widget\.refresh\(app, AppWidgetId\(it\)\)/);
+  assert.match(kt, /override fun onUpdate/);
+  const xml = '<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android" android:updatePeriodMillis="0" />';
+  const info = widgetInfo(xml, "AgentsWidget");
+  assert.match(info, /android:updatePeriodMillis="1800000"/);
+  assert.match(info, /android:previewLayout="@layout\/agents_widget_preview"/);
+  assert.equal(widgetInfo(info, "AgentsWidget"), info, "running prebuild twice changes nothing");
+  const layout = previewLayout();
+  assert.match(layout, /One agent working/);
+  for (const [, text] of layout.matchAll(/android:text="([^"]*)"/g)) assert.ok(!text.endsWith("."), text);
+});

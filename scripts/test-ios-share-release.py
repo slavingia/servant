@@ -80,6 +80,16 @@ class ProvisioningTests(unittest.TestCase):
         with self.assertRaisesRegex(release.ReleaseError, "Share extension: no installed profile.*Create or regenerate"):
             release.select_profile([], "Synthetic Share", BUNDLE + ".share", TEAM, GROUP, "Share extension", IDENTITIES)
 
+    def test_preflight_checks_the_widget_profile_when_named(self):
+        installed = [profile(), {**profile(BUNDLE + ".share"), "Name": "Synthetic Share"}]
+        with patch.object(release, "run", return_value=next(iter(IDENTITIES)).encode()), \
+                patch.object(release, "installed_profiles", return_value=installed):
+            release.preflight(BUNDLE, TEAM, "Synthetic App Store", "Synthetic Share")
+            with self.assertRaisesRegex(release.ReleaseError, "Widget extension: no installed profile.*SERVANT_IOS_WIDGETS_PROFILE"):
+                release.preflight(BUNDLE, TEAM, "Synthetic App Store", "Synthetic Share", "Synthetic Widgets")
+            installed.append({**profile(BUNDLE + ".widgets"), "Name": "Synthetic Widgets"})
+            release.preflight(BUNDLE, TEAM, "Synthetic App Store", "Synthetic Share", "Synthetic Widgets")
+
     def test_available_profile_without_private_key_is_rejected(self):
         with self.assertRaisesRegex(release.ReleaseError, "certificate has no valid signing identity"):
             release.select_profile([profile()], "Synthetic App Store", BUNDLE, TEAM, GROUP, "App", set())
@@ -160,6 +170,22 @@ class SignedReleaseTests(unittest.TestCase):
                 with self.assertRaisesRegex(release.ReleaseError, "signature is missing the shared App Group"):
                     self.check_release()
                 entitlements[release.GROUPS] = [GROUP]
+
+    def test_embedded_widget_extension_is_verified(self):
+        widgets = self.app / "PlugIns/ExpoWidgetsTarget.appex"
+        widgets.mkdir()
+        self.profiles[widgets] = profile(BUNDLE + ".widgets")
+        self.entitlements[widgets] = copy.deepcopy(self.profiles[widgets]["Entitlements"])
+        self.write_info(widgets, BUNDLE + ".widgets")
+        self.check_release()
+        self.assertEqual(self.profile_mock.call_count, 3)
+        self.entitlements[widgets][release.GROUPS] = []
+        with self.assertRaisesRegex(release.ReleaseError, "Widget extension: the signature is missing the shared App Group"):
+            self.check_release()
+        self.entitlements[widgets][release.GROUPS] = [GROUP]
+        self.write_info(widgets, BUNDLE + ".widgets", {"CFBundleShortVersionString": "0.9"})
+        with self.assertRaisesRegex(release.ReleaseError, "Widget extension: its version does not match"):
+            self.check_release()
 
     def test_signed_groups_must_be_authorized_by_embedded_profile(self):
         self.entitlements[self.share][release.GROUPS].append("group.com.example.other")

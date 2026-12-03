@@ -94,7 +94,7 @@ def select_profile(profiles, name, bundle_id, team_id, group_id, role, identitie
     matches = [p for p in profiles if p.get("Name") == name or p.get("UUID") == name]
     require(matches, f"{role}: no installed profile matches the configured profile name or UUID. "
             "Create or regenerate an App Store profile with the shared App Group, install it, "
-            "and set the corresponding SERVANT_IOS_APP_PROFILE or SERVANT_IOS_SHARE_PROFILE.")
+            "and set the corresponding SERVANT_IOS_APP_PROFILE, SERVANT_IOS_SHARE_PROFILE or SERVANT_IOS_WIDGETS_PROFILE.")
     errors = []
     for profile in matches:
         try:
@@ -109,13 +109,15 @@ def select_profile(profiles, name, bundle_id, team_id, group_id, role, identitie
     raise ReleaseError(errors[0])
 
 
-def preflight(bundle_id, team_id, app_profile, share_profile):
+def preflight(bundle_id, team_id, app_profile, share_profile, widgets_profile=None):
     output = run(["security", "find-identity", "-v", "-p", "codesigning"],
                  "Cannot inspect signing identities. Unlock the signing keychain and retry.").decode()
     identities = set(re.findall(r"\b[0-9A-Fa-f]{40}\b", output.upper()))
     profiles = installed_profiles()
-    for role, name, identifier in [("App", app_profile, bundle_id),
-                                    ("Share extension", share_profile, bundle_id + ".share")]:
+    targets = [("App", app_profile, bundle_id), ("Share extension", share_profile, bundle_id + ".share")]
+    if widgets_profile:
+        targets.append(("Widget extension", widgets_profile, bundle_id + ".widgets"))
+    for role, name, identifier in targets:
         select_profile(profiles, name, identifier, team_id, "group." + bundle_id, role, identities)
 
 
@@ -162,6 +164,13 @@ def validate_app(app, bundle_id, team_id, build):
     require(bool(host.get("CFBundleShortVersionString"))
             and share.get("CFBundleShortVersionString") == host.get("CFBundleShortVersionString"),
             "Share extension: its version does not match the app. Rebuild both targets together.")
+    # The widget and Live Activity extension (expo-widgets) shares the app group too. Builds without it stay valid.
+    widgets = [p for p in extensions if info_at(p, "Extension").get("CFBundleIdentifier") == bundle_id + ".widgets"]
+    require(len(widgets) <= 1, "Widget extension: more than one is embedded. Regenerate the native project and rebuild.")
+    if widgets:
+        widget = validate_signed_bundle(widgets[0], bundle_id + ".widgets", team_id, group_id, build, "Widget extension")
+        require(widget.get("CFBundleShortVersionString") == host.get("CFBundleShortVersionString"),
+                "Widget extension: its version does not match the app. Rebuild all targets together.")
 
 
 def validate_container(directory, bundle_id, team_id, build):
@@ -177,6 +186,7 @@ def main(argv=None):
     parser.add_argument("--team-id", required=True)
     parser.add_argument("--app-profile")
     parser.add_argument("--share-profile")
+    parser.add_argument("--widgets-profile")
     parser.add_argument("--build")
     parser.add_argument("--path", type=Path)
     args = parser.parse_args(argv)
@@ -186,7 +196,7 @@ def main(argv=None):
         require(re.fullmatch(r"[A-Z0-9]{10}", args.team_id), "Set SERVANT_APPLE_TEAM_ID to the 10-character team identifier.")
         if args.command == "preflight":
             require(args.app_profile and args.share_profile, "Set both app and share extension profile names.")
-            preflight(args.bundle_id, args.team_id, args.app_profile, args.share_profile)
+            preflight(args.bundle_id, args.team_id, args.app_profile, args.share_profile, args.widgets_profile)
         else:
             require(args.path and args.build and re.fullmatch(r"[0-9]+(\.[0-9]+){0,2}", args.build),
                     "Provide the release path and a numeric build number.")
@@ -196,7 +206,7 @@ def main(argv=None):
                 with tempfile.TemporaryDirectory(prefix="servant-ipa-check-") as folder:
                     run(["ditto", "-x", "-k", str(args.path), folder], "Cannot extract the exported IPA. Export the archive again.")
                     validate_container(Path(folder) / "Payload", args.bundle_id, args.team_id, args.build)
-        print(f"iOS share {args.command}: OK (app and share extension)")
+        print(f"iOS share {args.command}: OK (app and extensions)")
         return 0
     except ReleaseError as error:
         print(f"iOS share {args.command}: {error}", file=sys.stderr)
