@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { APP_URL, DOWNLOAD_PAGE, accountFileName, activeAccountKey, desktopNotification, desktopPage, allowedPermission, assetPath, contentSecurityPolicy, externalUrl, frameOrigins, inviteLink, isAppUrl, workspaceConfig } from './policy.mjs';
 import { createUpdates } from './updates.mjs';
 import { createWebUpdates } from './ota.mjs';
-import { checkAnswers, checkAnthropicKey, createSetup, DEFAULT_RUNTIME, hostsServer, needsSetup, shareText } from './setup.mjs';
+import { checkAnswers, checkAnthropicKey, checkGoogle, createSetup, DEFAULT_RUNTIME, detectGoogle, googleSignIn, hostsServer, needsSetup, shareText } from './setup.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const bundledRoot = path.join(here, 'web');
@@ -298,6 +298,20 @@ function registerSetup() {
   handle('state', () => ({ ...setup().state(), team: setup().team(), hosts: hostsServer(setupRuntime) }));
   handle('check-answers', answers => checkAnswers(answers));
   handle('check-key', key => checkAnthropicKey(String(key)));
+  // Claude through Google Cloud. A test run can point at a fake home, so it reads no real sign-in.
+  const googleHome = testSetup && process.env.SERVANT_SETUP_HOME ? path.resolve(process.env.SERVANT_SETUP_HOME) : undefined;
+  const googleOptions = googleHome ? { home: googleHome, gcloudPaths: process.env.SERVANT_SETUP_GCLOUD ? [process.env.SERVANT_SETUP_GCLOUD] : [] } : {};
+  let signIn = null;
+  handle('detect-google', () => detectGoogle(googleOptions));
+  handle('check-google', google => checkGoogle({ project: String(google?.project ?? ''), region: String(google?.region || 'global'), ...(googleHome ? { home: googleHome } : {}) }));
+  handle('google-signin', async () => {
+    const { gcloud } = detectGoogle(googleOptions);
+    if (!gcloud) return { ok: false, error: "Google's command-line tool isn't on this Mac. Use an API key instead" };
+    signIn?.cancel();
+    signIn = googleSignIn(gcloud, { log: text => setupLog.push(text) });
+    try { await signIn.done; return { ok: true, ...detectGoogle(googleOptions) }; } catch (error) { return { ok: false, error: error.message }; } finally { signIn = null; }
+  });
+  handle('google-cancel', () => { signIn?.cancel(); });
   handle('start', async input => {
     const answers = checkAnswers(input);
     if (answers.error) return { error: answers.error };

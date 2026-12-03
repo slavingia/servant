@@ -31,13 +31,31 @@
   </section>
 
   <section data-screen="claude" hidden>
-    <h1>Connect Claude</h1>
-    <p>Agent answers with Claude, billed to your Anthropic account. The key stays on this Mac.</p>
-    <label>Anthropic API key<input id="key" type="password" placeholder="sk-ant-…" autocomplete="off" spellcheck="false"></label>
-    <button class="link inline" data-action="console">Get a key from Anthropic</button>
+    <h1 id="claude-title">Connect Claude</h1>
+    <p>Agent answers with Claude, through your Google Cloud or Anthropic account. Servant sets Agent up for you.</p>
+    <label class="choice"><input type="radio" name="claude" value="google"><span><b>Through Google Cloud</b><small id="google-note">Uses your Google sign-in on this Mac.</small></span></label>
+    <div class="panel" id="google-panel" hidden>
+      <div id="google-signin" hidden>
+        <button class="secondary" data-action="google-signin">Sign in with Google</button>
+        <small class="hint">Opens your browser.</small>
+      </div>
+      <div id="google-waiting" hidden>
+        <p><b>Finish in your browser.</b> Come back here when Google says you're done.</p>
+        <button class="link" data-action="google-cancel">Cancel</button>
+      </div>
+      <div id="google-project" hidden>
+        <label>Google Cloud project ID<input id="g-project" placeholder="my-project-123" autocomplete="off" spellcheck="false"></label>
+        <details><summary>Region</summary><label>Region<input id="g-region" placeholder="global" autocomplete="off" spellcheck="false"></label></details>
+      </div>
+    </div>
+    <label class="choice"><input type="radio" name="claude" value="key"><span><b>With an Anthropic API key</b><small>Billed to your Anthropic account. The key stays on this Mac.</small></span></label>
+    <div class="panel" id="key-panel" hidden>
+      <label>Anthropic API key<input id="key" type="password" placeholder="sk-ant-…" autocomplete="off" spellcheck="false"></label>
+      <button class="link inline" data-action="console">Get a key from Anthropic</button>
+    </div>
     <p class="error" id="key-error" role="alert"></p>
     <div class="actions">
-      <button class="primary" data-action="key-next">Check key and continue</button>
+      <button class="primary" data-action="key-next">Continue</button>
       <button class="link" data-action="key-later">Set up Agent later</button>
     </div>
   </section>

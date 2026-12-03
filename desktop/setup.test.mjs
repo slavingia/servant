@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { checkAnswers, checkAnthropicKey, createSetup, friendlyError, needsSetup, parseInvite, parsePeople, PINS, shareText, STEPS } from './setup.mjs';
+import { checkAnswers, checkAnthropicKey, checkGoogle, createSetup, detectGoogle, friendlyError, needsSetup, parseInvite, parsePeople, PINS, shareText, STEPS } from './setup.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'servant-setup-'));
 
@@ -82,4 +82,40 @@ test('an Anthropic key is checked without spending anything', async () => {
   assert.match(seen.url, /\/v1\/models/);
   assert.equal(seen.init.headers['x-api-key'], 'sk-ant-x');
   assert.match((await checkAnthropicKey('k', async () => new Response('', { status: 401 }))).error, /didn't accept/);
+});
+
+test('finds Claude through Google Cloud: the sign-in, a real project and the region; skips an unexpanded variable', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'setup-google-'));
+  assert.deepEqual(detectGoogle({ home, gcloudPaths: [] }), { signedIn: false, project: '', region: 'global', gcloud: '' });
+  fs.mkdirSync(path.join(home, '.config/gcloud/configurations'), { recursive: true });
+  fs.mkdirSync(path.join(home, '.claude'));
+  fs.writeFileSync(path.join(home, '.config/gcloud/application_default_credentials.json'), JSON.stringify({ type: 'authorized_user', quota_project_id: 'quota-project-1' }));
+  fs.writeFileSync(path.join(home, '.config/gcloud/active_config'), 'work\n');
+  fs.writeFileSync(path.join(home, '.config/gcloud/configurations/config_work'), '[core]\naccount = pat@example.gov\nproject = example-app-42\n');
+  fs.writeFileSync(path.join(home, '.claude/settings.json'), JSON.stringify({ env: { ANTHROPIC_VERTEX_PROJECT_ID: '$GOOGLE_CLOUD_QUOTA_PROJECT', CLOUD_ML_REGION: 'us' } }));
+  assert.deepEqual(detectGoogle({ home, gcloudPaths: [] }), { signedIn: true, project: 'example-app-42', region: 'us', gcloud: '' });
+  fs.writeFileSync(path.join(home, '.claude/settings.json'), JSON.stringify({ env: { ANTHROPIC_VERTEX_PROJECT_ID: 'claude-project-7' } }));
+  assert.equal(detectGoogle({ home, gcloudPaths: [] }).project, 'claude-project-7');
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
+test('Google answers need a project ID; the key is dropped', () => {
+  const base = { team: 'Front Desk', name: 'Pat Tester', key: 'sk-ant-api03-' + 'a'.repeat(40) };
+  assert.match(checkAnswers({ ...base, google: { project: 'No Spaces' } }).error, /project ID/);
+  assert.deepEqual(checkAnswers({ ...base, google: { project: 'example-app-42' } }).google, { project: 'example-app-42', region: 'global' });
+  assert.equal(checkAnswers({ ...base, google: { project: 'example-app-42', region: 'us' } }).key, '');
+});
+
+test('checking Google: an expired sign-in and a project without Claude say what to do', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'setup-google-'));
+  assert.match((await checkGoogle({ project: 'example-app-42', home })).error, /Sign in with Google/);
+  fs.mkdirSync(path.join(home, '.config/gcloud'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.config/gcloud/application_default_credentials.json'), JSON.stringify({ type: 'authorized_user', client_id: 'c', client_secret: 's', refresh_token: 'r' }));
+  const calls = [];
+  const fake = statuses => async (url, init) => { calls.push(url); const status = statuses.shift(); return { ok: status < 300, status, json: async () => ({ access_token: 't' }) }; };
+  assert.equal((await checkGoogle({ project: 'example-app-42', home }, fake([400]))).expired, true);
+  assert.match((await checkGoogle({ project: 'example-app-42', region: 'us', home }, fake([200, 404]))).error, /can't use Claude in us/);
+  assert.match(calls.at(-1), /^https:\/\/aiplatform\.us\.rep\.googleapis\.com\/v1\/projects\/example-app-42\/locations\/us\/.*count-tokens:rawPredict$/);
+  assert.equal((await checkGoogle({ project: 'example-app-42', home }, fake([200, 200]))).ok, true);
+  fs.rmSync(home, { recursive: true, force: true });
 });

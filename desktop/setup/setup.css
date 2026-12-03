@@ -46,3 +46,11 @@ ul#people-links li span, ul#joined li span { flex: 1; }
 ul#people-links li button { padding: 6px 12px; font-size: 13px; }
 ul#joined li.new span { color: var(--green); }
 .muted { color: var(--muted); }
+.choice + .choice, .panel + .choice { margin-top: 12px; }
+.choice:has(input:disabled) { opacity: .6; }
+.panel { padding: 16px 14px 4px 42px; }
+.panel p { margin: 0 0 8px; }
+.panel .hint { display: block; color: var(--muted); margin: 6px 0 12px; }
+.panel details { margin: -6px 0 12px; color: var(--muted); }
+.panel summary { cursor: pointer; margin-bottom: 8px; }
+section[data-screen="claude"] .error:not(:empty) { margin-top: 12px; }

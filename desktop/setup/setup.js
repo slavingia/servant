@@ -1,7 +1,8 @@
 'use strict';
 const api = window.servantSetup;
 const $ = id => document.getElementById(id);
-const answers = { team: '', name: '', key: '', reach: 'anywhere' };
+const answers = { team: '', name: '', key: '', google: null, reach: 'anywhere' };
+let google = { signedIn: false, project: '', region: 'global', gcloud: '' };
 const STEPS = [
   ['agent', 'Install Agent'], ['server', 'Start the server'], ['check', 'Check Agent answers'],
   ['address', 'Get an address'], ['signin', 'Sign you in'],
@@ -107,6 +108,36 @@ function linkRow(name, invite) {
   return li;
 }
 
+// Connect Claude: Google Cloud when this Mac is already signed in to it, otherwise an API key.
+async function showClaude() {
+  google = await api.detectGoogle().catch(() => google);
+  $('g-project').value = google.project;
+  $('g-region').value = google.region === 'global' ? '' : google.region;
+  const pick = google.signedIn || google.gcloud ? 'google' : 'key';
+  document.querySelector(`input[name=claude][value=${pick}]`).checked = true;
+  renderClaude();
+  show('claude');
+}
+
+function renderClaude(mode) {
+  const radio = document.querySelector('input[name=claude][value=google]');
+  radio.disabled = !google.signedIn && !google.gcloud && !google.expired;
+  $('claude-title').textContent = google.signedIn ? 'Claude is ready through Google Cloud' : 'Connect Claude';
+  $('google-note').textContent = google.signedIn ? "Agent uses this Mac's Google sign-in."
+    : google.expired ? 'The Google sign-in on this Mac has expired.'
+    : google.gcloud ? 'Uses your Google sign-in on this Mac.'
+    : "Needs Google's command-line tool on this Mac. Use an API key, or ask whoever runs your Google Cloud.";
+  if (radio.disabled && radio.checked) document.querySelector('input[name=claude][value=key]').checked = true;
+  const way = document.querySelector('input[name=claude]:checked')?.value;
+  $('google-panel').hidden = way !== 'google';
+  $('key-panel').hidden = way !== 'key';
+  $('google-waiting').hidden = mode !== 'waiting';
+  $('google-signin').hidden = mode === 'waiting' || google.signedIn || !google.gcloud;
+  $('google-project').hidden = mode === 'waiting' || (!google.signedIn && google.gcloud);
+  document.querySelector('[data-action="key-next"]').disabled = mode === 'waiting';
+}
+document.querySelectorAll('input[name=claude]').forEach(r => r.addEventListener('change', () => { $('key-error').textContent = ''; renderClaude(); }));
+
 const actions = {
   join: () => api.join(),
   console: () => api.console(),
@@ -116,21 +147,53 @@ const actions = {
     $('team-error').textContent = checked.error || '';
     if (checked.error) return;
     Object.assign(answers, { team: checked.team, name: checked.name });
-    show('claude');
+    await showClaude();
   },
   async 'key-next'(button) {
+    const way = document.querySelector('input[name=claude]:checked')?.value;
+    if (way === 'google') {
+      if (!google.signedIn && !google.gcloud) google = { ...google, ...await api.detectGoogle().catch(() => ({})) };
+      if (!google.signedIn) { $('key-error').textContent = 'Sign in with Google first, or choose Set up Agent later'; return; }
+      const g = { project: $('g-project').value.trim(), region: $('g-region').value.trim() || 'global' };
+      const shape = await api.checkAnswers({ ...answers, google: g });
+      if (shape.error) { $('key-error').textContent = shape.error; return; }
+      button.disabled = true; button.textContent = 'Checking Claude…';
+      const result = await api.checkGoogle(shape.google).catch(error => ({ ok: false, error: `Couldn't reach Google Cloud: ${error.message}` }));
+      button.disabled = false; button.textContent = 'Continue';
+      $('key-error').textContent = result.ok ? ''
+        : result.expired && !google.gcloud ? 'Your Google sign-in has expired. In Terminal, run gcloud auth application-default login, then choose Continue'
+        : result.error;
+      if (result.expired) { Object.assign(google, { signedIn: false, expired: true }); renderClaude(); }
+      if (!result.ok) return;
+      Object.assign(answers, { key: '', google: shape.google });
+      show('reach');
+      return;
+    }
     const key = $('key').value.trim();
-    const shape = await api.checkAnswers({ ...answers, key });
+    const shape = await api.checkAnswers({ ...answers, google: null, key });
     if (!key || shape.error) { $('key-error').textContent = key ? shape.error : 'Paste a key, or choose Set up Agent later'; return; }
     button.disabled = true; button.textContent = 'Checking…';
     const result = await api.checkKey(key).catch(error => ({ ok: false, error: `Couldn't reach Anthropic: ${error.message}` }));
-    button.disabled = false; button.textContent = 'Check key and continue';
+    button.disabled = false; button.textContent = 'Continue';
     $('key-error').textContent = result.ok ? '' : result.error;
     if (!result.ok) return;
-    answers.key = key;
+    Object.assign(answers, { key, google: null });
     show('reach');
   },
-  'key-later'() { answers.key = ''; $('key').value = ''; show('reach'); },
+  async 'google-signin'() {
+    $('key-error').textContent = '';
+    renderClaude('waiting');
+    const result = await api.googleSignIn();
+    if (result.ok) {
+      const found = await api.detectGoogle().catch(() => result);
+      google = { ...google, ...found, signedIn: true, expired: false, project: $('g-project').value.trim() || found.project || google.project };
+      $('g-project').value = google.project;
+      if (!$('g-region').value && google.region !== 'global') $('g-region').value = google.region;
+    } else $('key-error').textContent = result.error;
+    renderClaude();
+  },
+  'google-cancel'() { api.googleCancel(); },
+  'key-later'() { Object.assign(answers, { key: '', google: null }); $('key').value = ''; show('reach'); },
   install() { answers.reach = document.querySelector('input[name=reach]:checked').value; renderSteps(); install(); },
   retry() { install(); },
   async skip() { if (failed) { await api.skip(failed); install(); } },
