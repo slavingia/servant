@@ -1353,7 +1353,7 @@ async function handleTokenApi(req, res, url, parts, cfg) {
     // Your own agent chats, newest first: how a later session finds the chat to continue.
     if (method === "GET" && parts[2] === "agent" && parts.length === 3) {
       const mine = Object.values(state.chats).filter(c => c.userId === user.id && !c.deletedAt && c.hermesSessionId).sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0)).slice(0, 20);
-      return send(res, 200, { chats: mine.map(c => ({ chatId: c.id, title: c.title, updatedAt: c.updatedAt || c.createdAt, working: agentTurns.latest(c.id).some(t => ["queued", "running", "stopping"].includes(t.status)), read: `/api/v1/agent/${c.id}` })) });
+      return send(res, 200, { chats: mine.map(c => ({ chatId: c.id, title: c.title, updatedAt: c.updatedAt || c.createdAt, working: agentTurns.latest(c.id).some(t => !terminalTurn(t)), read: `/api/v1/agent/${c.id}` })) });
     }
     // A message to your own agent: a new chat, or one more message in a chat of yours. The answer is read back below.
     if (method === "POST" && parts[2] === "agent" && parts.length === 3) {
@@ -1391,9 +1391,16 @@ async function handleTokenApi(req, res, url, parts, cfg) {
       const chat = state.chats[parts[3]];
       if (!chat || chat.deletedAt || chat.userId !== user.id) return fail(res, 404, "not_found", "No such chat of yours");
       const turns = agentTurns.latest(chat.id).reverse();
-      const working = turns.some(t => ["queued", "running", "stopping"].includes(t.status));
-      return send(res, 200, { chatId: chat.id, title: chat.title, working,
-        turns: turns.map(t => ({ id: t.id, status: t.status, text: t.text, ...(t.assistantText ? { reply: t.assistantText } : {}) })) });
+      const running = turns.filter(t => !terminalTurn(t));
+      const working = running.length > 0;
+      // Progress while it works (issue #98): what the agent is doing now, the steps so far, and when it last showed
+      // anything. Step details (command previews) stay in the app. A long command can be silent for minutes, so a
+      // quiet lastActivityAt is not proof of a stalled turn; the guide says so.
+      const hide = replyCleaner([user.id]);
+      const progress = t => terminalTurn(t) ? {} : { partial: true, activity: t.activity ? hide(t.activity) : null, steps: (t.steps || []).map(step => ({ label: hide(step.label), at: step.at })) };
+      return send(res, 200, { chatId: chat.id, title: chat.title, working, now: now(), lastActivityAt: working ? Math.max(...running.map(t => t.updatedAt || 0)) : null,
+        turns: turns.map(t => ({ id: t.id, status: t.status, text: t.text, ...(t.assistantText ? { reply: t.assistantText } : {}),
+          createdAt: t.createdAt, startedAt: t.startedAt, updatedAt: t.updatedAt, finishedAt: t.finishedAt, ...progress(t) })) });
     }
   } catch (error) {
     if (!error?.status) throw error;

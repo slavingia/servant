@@ -59,7 +59,7 @@ Invoke-RestMethod "$Servant/me" -Headers $Headers
 | `POST /api/v1/work` | `{ "project": "permits", "folder": "pages/permit-claim" }` puts a copy of a folder of a project on the server so it can be sent for review. See [A folder from a project](#a-folder-from-a-project). |
 | `POST /api/v1/agent` | `{ "text": "…" }` starts a new private chat with your agent. To follow up, send the `"chatId"` you were given: a new chat knows nothing of an earlier one, and the answer says so in `followUp`. Answers at once; the agent works in the background. |
 | `GET /api/v1/agent` | Your 20 most recent agent chats, newest first: how a later session finds the chat to continue. |
-| `GET /api/v1/agent/<chatId>` | Whether the agent is still working, and the messages with its replies. |
+| `GET /api/v1/agent/<chatId>` | Whether the agent is still working, and the messages with its replies. Each message has `createdAt`, `startedAt`, `updatedAt` and `finishedAt`. While a reply runs it also has `partial: true` (its `reply` so far is not the end), `activity` (the agent's current progress line) and `steps` (`[{ label, at }]`); the chat has `lastActivityAt` (when the running reply last changed) and `now` (the server's clock, to compare against). Step details such as the command being run stay in the app. One long command can be silent for minutes, so a quiet `lastActivityAt` is a hint, not proof, that a reply stalled. |
 | `POST /api/v1/feedback` | `{ "kind": "bug", "text": "…", "where": "…" }` reports something that broke, was slow, got in the way or was confusing. `kind` is `bug`, `friction`, `slow`, `confusing` or `idea`, and can be left out. |
 | `GET /api/v1/feedback` | Your own reports and what became of each. |
 

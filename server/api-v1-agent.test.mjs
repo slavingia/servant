@@ -1,0 +1,85 @@
+// The agent part of /api/v1 for a caller with only plain HTTP (curl, PowerShell): progress while a reply runs,
+// waiting for it in one request, safe retries, where a message came from, typed results, and the schema.
+// A stand-in agent answers; a message that says SLOW takes a few seconds and shows steps on the way.
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { testFetch } from "./encrypted-test-client.mjs";
+import { fakeMote } from "./fake-mote-control.mjs";
+
+for (const key of Object.keys(process.env)) if (/^(SERVANT_|HERMES_)/.test(key) || key === "API_SERVER_KEY") delete process.env[key];
+const directory = fs.mkdtempSync(path.join(os.tmpdir(), "servant-api-agent-"));
+process.env.SERVANT_DATA_DIR = directory;
+process.env.SERVANT_PORT = "0";
+process.env.SERVANT_HOST = "127.0.0.1";
+process.env.SERVANT_PUSH_CONFIG = path.join(directory, "push.json");
+fs.writeFileSync(process.env.SERVANT_PUSH_CONFIG, "{}");
+
+const agent = fakeMote(directory, { script: `
+const said = text => text.startsWith("(From Servant") ? text.slice(text.lastIndexOf(")\\n\\n") + 3) : text;
+export default ({ text }) => {
+  const words = said(text);
+  if (words.includes("SLOW")) return { text: "Slow done", steps: [{ kind: "execute", title: "Running the tests", ms: 2500 }], delayMs: 1500 };
+  if (words.includes("PROMPT")) return "Prompt: " + text;
+  if (words.includes("RESULT")) return process.env.FAKE_RESULT || "no result";
+  return "You said: " + words;
+};
+` });
+Object.assign(process.env, agent.env);
+
+const people = { pat: { name: "Pat Tester", role: "member" }, sam: { name: "Sam Lee", role: "member" } };
+const config = { name: "Example team", agentName: "Agent", publicUrl: "https://team.example.gov", discovery: "off", accessTokens: { enabled: true, requestsPerMinute: 600 }, emailVerification: { enabled: false, domains: ["example.gov"] } };
+let server, base, mod;
+before(async () => {
+  fs.writeFileSync(path.join(directory, "config.json"), JSON.stringify(config));
+  mod = await import("./server.mjs"); server = await mod.startServer(); base = `http://127.0.0.1:${server.address().port}`;
+  mod.mutateStateForTest(state => {
+    for (const [key, p] of Object.entries(people)) {
+      p.id = `usr_${key}`; p.device = crypto.randomBytes(32).toString("base64url");
+      state.users[p.id] = { id: p.id, name: p.name, role: p.role, createdAt: Date.now(), agentTier: 2 };
+      state.devices[crypto.createHash("sha256").update(p.device).digest("hex")] = { id: `dev_${key}`, userId: p.id, label: "Phone", createdAt: Date.now(), lastSeenAt: Date.now() };
+    }
+  });
+  for (const p of Object.values(people)) {
+    const response = await testFetch(directory, `${base}/v1/tokens`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${p.device}` }, body: JSON.stringify({ name: "Script" }) });
+    p.token = (await response.json()).token;
+  }
+});
+after(async () => { await server?.shutdown(); fs.rmSync(directory, { recursive: true, force: true }); });
+
+async function shell(token, method, route, body, headers = {}) {
+  const response = await fetch(`${base}/api/v1${route}`, { method, headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(body ? { "Content-Type": "application/json" } : {}), ...headers }, ...(body ? { body: JSON.stringify(body) } : {}) });
+  const text = await response.text();
+  let json = null; try { json = JSON.parse(text); } catch { /* text */ }
+  return { status: response.status, json, text, headers: response.headers };
+}
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function settle(chatId, turns = 1) {
+  for (let i = 0; i < 400; i++) { const chat = (await shell(people.pat.token, "GET", `/agent/${chatId}`)).json; if (!chat.working && chat.turns.length >= turns && chat.turns.at(-1).reply) return chat; await sleep(25); }
+  throw new Error("the reply never came");
+}
+
+test("while a reply runs, the chat says what the agent is doing and when it last moved (#98)", async () => {
+  const sent = await shell(people.pat.token, "POST", "/agent", { text: "SLOW please" });
+  assert.equal(sent.status, 202);
+  let seen;
+  for (let i = 0; i < 200; i++) { seen = (await shell(people.pat.token, "GET", `/agent/${sent.json.chatId}`)).json; if (seen.turns.at(-1)?.steps?.length) break; await sleep(25); }
+  const running = seen.turns.at(-1);
+  assert.equal(seen.working, true);
+  assert.equal(running.partial, true);
+  assert.deepEqual(running.steps.map(s => s.label), ["Running a command"]);
+  assert.doesNotMatch(JSON.stringify(seen), /Running the tests/, "the command itself stays in the app");
+  assert.equal(typeof running.steps[0].at, "number");
+  assert.equal(running.steps[0].detail, undefined, "step details stay in the app");
+  assert.equal(typeof seen.now, "number");
+  assert.equal(seen.lastActivityAt, running.updatedAt);
+  assert.ok(running.startedAt && running.createdAt && running.finishedAt === null);
+  const done = await settle(sent.json.chatId);
+  const last = done.turns.at(-1);
+  assert.equal(last.reply, "Slow done");
+  assert.deepEqual([done.lastActivityAt, last.partial, last.activity, last.steps], [null, undefined, undefined, undefined]);
+  assert.equal(typeof last.finishedAt, "number");
+});
