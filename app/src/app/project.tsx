@@ -14,7 +14,8 @@ import { Button } from "../components/Button";
 import { openNewChat } from "../lib/new-chat";
 
 // Log first. ?tab= opens one directly; links from before (releases, chats, about) open the Log.
-// Preview shows only when the project says how to run its app, or has an exported app preview.
+// Only tabs with something in them show: Issues when the repo has issue files, Log when it has a line, Preview
+// when the project says how to run its app or has an exported app preview. One tab alone shows no tab bar.
 const TABS = ["log", "issues", "preview"] as const;
 type Tab = typeof TABS[number];
 const isTab = (v: unknown): v is Tab => TABS.includes(v as Tab);
@@ -28,6 +29,8 @@ export default function ProjectScreen() {
   const { id, tab: wanted } = useLocalSearchParams<{ id: string; tab?: string }>();
   // What's loaded is tagged with its project id, so moving to another project (the sidebar) starts clean.
   const [page, setPage] = useState<{ id: string; project: Project; hasPreview: boolean } | null>(null);
+  // Which tabs have something in them, so only those show: any issue files, any line of the log.
+  const [content, setContent] = useState<{ id: string; issues: boolean; log: boolean } | null>(null);
   const [picked, setPicked] = useState<{ id: string; tab: Tab } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const project = page && page.id === id ? page.project : null;
@@ -38,6 +41,15 @@ export default function ProjectScreen() {
       const detail = await api.project(account, String(id));
       const p = detail.project;
       setPage({ id: String(id), project: p, hasPreview: !!detail.appPreview });
+      const [board, log] = await Promise.all([
+        api.projectIssues(account, String(id)).catch(() => undefined),
+        api.logTimeline(account, { project: String(id), days: 1 }).catch(() => undefined),
+      ]);
+      // A probe that failed keeps what was known (or shows the tab), so a bad moment doesn't hide one.
+      setContent(prev => {
+        const was = prev?.id === String(id) ? prev : null;
+        return { id: String(id), issues: board === undefined ? was?.issues ?? true : !!board?.issues.length, log: log === undefined ? was?.log ?? true : log.days.length > 0 };
+      });
       rememberProject(p, account);
       setError(null);
     } catch (e) { setError(e instanceof ServerError ? e.message : "Couldn't load this project"); }
@@ -50,26 +62,29 @@ export default function ProjectScreen() {
   }, [load]));
   if (!account) return null;
 
-  if (!project) return <View style={styles.root}><Stack.Screen options={{ title: "Project" }} />
+  const has = content && content.id === id ? content : null;
+  if (!project || !has) return <View style={styles.root}><Stack.Screen options={{ title: "Project" }} />
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : <ServeLoader style={{ marginTop: space.xxl }} />}
   </View>;
 
   const { hasPreview } = page!;
-  const tabs = TABS.filter(t => t !== "preview" || !!project.live || hasPreview);
+  const filled = TABS.filter(t => t === "preview" ? !!project.live || hasPreview : has[t]);
+  // Nothing anywhere yet: the Log, with its empty state, and no tab bar.
+  const tabs: Tab[] = filled.length ? filled : ["log"];
   const asked: Tab = picked?.id === id ? picked.tab : isTab(wanted) ? wanted : "log";
-  const shown: Tab = tabs.includes(asked) ? asked : "log";
+  const shown: Tab = tabs.includes(asked) ? asked : tabs[0]!;
   const labels: Record<Tab, string> = { issues: "Issues", log: "Log", preview: "Preview" };
   // Something said about the preview (a comment, edits) becomes a new agent chat in this project, written out and waiting to be sent.
   const ask = (text: string) => { openNewChat(account, { projectId: project.id }, {}, text); };
   return (
     <View style={styles.root}>
       <Stack.Screen options={{ title: project.name }} />
-      <View style={styles.header}>
-        <View accessibilityRole="tablist" style={styles.tabs}>
+      {tabs.length < 2 && !error && !(shown === "preview" && (hasPreview || (project.live && project.canWrite))) ? null : <View style={styles.header}>
+        {tabs.length < 2 ? null : <View accessibilityRole="tablist" style={styles.tabs}>
           {tabs.map(key => <Pressable key={key} testID={`project-tab-${key}`} accessibilityRole="tab" accessibilityState={{ selected: shown === key }} aria-selected={shown === key} onPress={() => setPicked({ id: String(id), tab: key })} style={[styles.tab, shown === key && styles.tabOn]}>
             <Text style={[styles.tabText, shown === key && styles.tabTextOn]}>{labels[key]}</Text>
           </Pressable>)}
-        </View>
+        </View>}
         {error ? <Text accessibilityRole="alert" style={styles.inlineError}>{error}</Text> : null}
         {shown === "preview" && (hasPreview || (project.live && project.canWrite)) ? <View style={styles.previewActions}>
           {/* A chat with the app running beside it, from a checkout of its own (docs/live-prototyping.md). It starts a
@@ -79,7 +94,7 @@ export default function ProjectScreen() {
           {hasPreview ? <Button testID="open-app-preview" label="Open app preview" kind="secondary" compact
             onPress={() => router.push({ pathname: "/app-preview", params: { id: project.id } })} /> : null}
         </View> : null}
-      </View>
+      </View>}
       {shown === "log" ? <LogView key={project.id} account={account} params={{ project: project.id }} fixed />
         : shown === "preview" ? (project.live
           ? <LivePreview key={project.id} account={account} projectId={project.id} stacked={!wide} readOnly={false} onAsk={ask} />

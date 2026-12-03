@@ -161,7 +161,9 @@ export function IssueBoard({ account, project }: { account: Account; project: Pr
   const blocked = shown.reduce((n, c) => n + c.issues.filter(i => i.blocker).length, 0);
   const allIssues = data.issues;
   const choicesFor = (p: FilterProperty) => filterChoices(p, columns, allIssues);
-  const unused = FILTER_PROPERTIES.filter(p => !filters.some(f => f.property === p.property));
+  // A project with no releases shows no release anywhere: one plain list, no "No release" heading, no Release filter.
+  const noReleases = columns.length < 2;
+  const unused = FILTER_PROPERTIES.filter(p => !filters.some(f => f.property === p.property) && !(noReleases && p.property === "release"));
   // Where the menu opens: under the thing tapped (a wide screen shows it there; a phone uses a bottom sheet).
   const open = (next: NonNullable<typeof menu>, target: ComponentRef<typeof View> | null) => {
     if (!target) { setAnchor(null); setMenu(next); return; }
@@ -223,7 +225,7 @@ export function IssueBoard({ account, project }: { account: Account; project: Pr
         <Button label="Clear all" kind="link" compact style={styles.clearAll} onPress={() => { closeSearch(); setFilters([]); }} />
       </View> : null}
       <Text style={styles.meta}>
-        {columns.length < 2 ? "Ask Agent to add a release to sort issues into it." : project.canWrite && shown.length > 1 && issueCount ? "Hold a card, then drag it to a release." : ""}
+        {noReleases ? "" : project.canWrite && shown.length > 1 && issueCount ? "Hold a card, then drag it to a release." : ""}
         {data.stale ? " GitHub isn't answering, so this may be out of date." : ""}
       </Text>
       {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
@@ -232,7 +234,7 @@ export function IssueBoard({ account, project }: { account: Account; project: Pr
         onContentSizeChange={w => { contentWidth.current = w; }}>
         {shown.map((col, index) => <Fragment key={col.key}>
           {index === pastAt && split.past.length ? <PastReleases count={split.past.length} issues={pastIssues} shown={showPast} onToggle={togglePast} /> : null}
-          <Column column={col} moveTo={columns.filter(c => c.key !== col.key)} over={drag?.over === index && drag.from !== index}
+          <Column column={col} bare={noReleases} moveTo={columns.filter(c => c.key !== col.key)} over={drag?.over === index && drag.from !== index}
           dragging={drag?.issue.number ?? null} saving={saving} canMove={project.canWrite} canDrag={project.canWrite && shown.length > 1}
           onLayout={e => { columnRects.current[index] = { x: e.nativeEvent.layout.x, width: e.nativeEvent.layout.width }; }}
           onLift={(issue, e) => lift(issue, index, e)} onLetGo={letGo} onMove={move} /></Fragment>)}
@@ -275,19 +277,19 @@ function PastReleases({ count, issues, shown, onToggle }: { count: number; issue
   );
 }
 
-function Column({ column, moveTo: others, over, dragging, saving, canMove, canDrag, onLayout, onLift, onLetGo, onMove }: {
-  column: BoardColumn; moveTo: BoardColumn[]; over: boolean; dragging: number | null; saving: number | null; canMove: boolean; canDrag: boolean;
+function Column({ column, bare, moveTo: others, over, dragging, saving, canMove, canDrag, onLayout, onLift, onLetGo, onMove }: {
+  column: BoardColumn; bare?: boolean; moveTo: BoardColumn[]; over: boolean; dragging: number | null; saving: number | null; canMove: boolean; canDrag: boolean;
   onLayout: (e: LayoutChangeEvent) => void; onLift: (issue: BoardIssue, e: LiftEvent) => void; onLetGo: () => void; onMove: (issue: BoardIssue, milestone: string) => void;
 }) {
   const styles = useStyles();
   return (
     <View onLayout={onLayout} style={[styles.column, over && styles.columnOver]}>
-      <View style={styles.columnHead}>
+      {bare ? null : <View style={styles.columnHead}>
         <Text accessibilityRole="header" style={styles.columnTitle}>{column.title}</Text>
         <Text accessibilityLabel={`${column.issues.length} ${column.issues.length === 1 ? "issue" : "issues"}`} style={styles.columnCount}>{column.issues.length}</Text>
         {column.due ? <Text style={styles.columnMeta}>{`Due ${shortDue(column.due)}`}</Text> : null}
-      </View>
-      <ScrollView style={styles.columnList} contentContainerStyle={styles.columnBody} nestedScrollEnabled scrollEnabled={dragging === null}>
+      </View>}
+      <ScrollView style={styles.columnList} contentContainerStyle={[styles.columnBody, bare && styles.columnBodyBare]} nestedScrollEnabled scrollEnabled={dragging === null}>
         {column.issues.length === 0 ? <Text style={styles.columnEmpty}>{over ? "Drop here" : "No issues"}</Text> : null}
         {column.issues.map(issue => <Pressable key={issue.number} accessibilityRole="link"
           accessibilityLabel={`#${issue.number} ${issue.title}${issue.blocker ? `, blocked: ${issue.blocker}` : ""}`}
@@ -364,6 +366,7 @@ const useStyles = createThemedStyles(({ colors, controls }) => StyleSheet.create
   columnMeta: { ...typography.caption, color: colors.muted, marginLeft: "auto" },
   columnList: { flexGrow: 0 },
   columnBody: { gap: space.xs, paddingHorizontal: space.sm, paddingBottom: space.sm },
+  columnBodyBare: { paddingTop: space.sm },
   columnEmpty: { ...typography.caption, color: colors.muted, paddingVertical: space.md, textAlign: "center" },
   pressed: { opacity: 0.7 },
   card: { minHeight: 44, backgroundColor: colors.background, borderRadius: radius.sm, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line, paddingHorizontal: space.sm, paddingVertical: space.xs, gap: space.xxs,
