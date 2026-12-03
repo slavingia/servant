@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import { Animated, AppState, Linking, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type LayoutChangeEvent, type ViewStyle } from "react-native";
 import { useFocusEffect } from "expo-router";
 import * as Haptics from "expo-haptics";
-import { boardColumns, columnAt, FILTER_PROPERTIES, filterBoard, filterChoices, pillText, propertyTitle, shortDue, withMove, type BoardColumn, type BoardFilter, type BoardIssue, type FilterProperty, type IssueBoardData } from "../lib/issue-board";
+import { boardColumns, columnAt, FILTER_PROPERTIES, filterBoard, filterChoices, pillText, propertyTitle, shortDue, splitPast, todayKey, withMove, type BoardColumn, type BoardFilter, type BoardIssue, type FilterProperty, type IssueBoardData } from "../lib/issue-board";
+import { getItem, setItem } from "../lib/storage";
 import { api, ServerError, type Account, type Project } from "../lib/server";
 import { radius, space, typography, useTheme, createThemedStyles } from "../lib/theme";
 import { AppIcon } from "./AppIcon";
@@ -42,7 +43,16 @@ export function IssueBoard({ account, project }: { account: Account; project: Pr
   const [saving, setSaving] = useState<number | null>(null);
   const columns = useMemo(() => data ? boardColumns(data.issues, project.releases, filter) : [], [data, project.releases, filter]);
   // All columns, for "Move to …" and the Release pill's choices; the board shows only what the filters leave.
-  const shown = useMemo(() => filterBoard(columns, filters), [columns, filters]);
+  // Past releases (date gone by, not shipped) are tucked behind one "N past releases" column unless shown; remembered per project.
+  const [showPast, setShowPast] = useState(false);
+  const pastKey = `servant.issues.showPast.${project.id}`;
+  useEffect(() => { void getItem(pastKey).then(v => setShowPast(v === "1")).catch(() => {}); }, [pastKey]);
+  const togglePast = () => { const next = !showPast; setShowPast(next); void setItem(pastKey, next ? "1" : "0").catch(() => {}); };
+  const split = useMemo(() => splitPast(columns, todayKey(), showPast, filters), [columns, showPast, filters]);
+  const shown = useMemo(() => filterBoard(split.columns, filters), [split.columns, filters]);
+  // Past releases begin right after "No release" (releases run soonest first), so that's where their column sits.
+  const pastAt = shown[0]?.key === "none" ? 1 : 0;
+  const pastIssues = split.past.reduce((n, c) => n + filterBoard([c], filters).reduce((m, x) => m + x.issues.length, 0), 0);
 
   const load = useCallback(async () => {
     try { setData(await api.projectIssues(account, project.id)); setError(null); }
@@ -220,10 +230,13 @@ export function IssueBoard({ account, project }: { account: Account; project: Pr
       <ScrollView ref={scroller} horizontal scrollEnabled={!drag} contentContainerStyle={styles.row}
         onScroll={e => { scrollX.current = e.nativeEvent.contentOffset.x; }} scrollEventThrottle={16}
         onContentSizeChange={w => { contentWidth.current = w; }}>
-        {shown.map((col, index) => <Column key={col.key} column={col} moveTo={columns.filter(c => c.key !== col.key)} over={drag?.over === index && drag.from !== index}
+        {shown.map((col, index) => <Fragment key={col.key}>
+          {index === pastAt && split.past.length ? <PastReleases count={split.past.length} issues={pastIssues} shown={showPast} onToggle={togglePast} /> : null}
+          <Column column={col} moveTo={columns.filter(c => c.key !== col.key)} over={drag?.over === index && drag.from !== index}
           dragging={drag?.issue.number ?? null} saving={saving} canMove={project.canWrite} canDrag={project.canWrite && shown.length > 1}
           onLayout={e => { columnRects.current[index] = { x: e.nativeEvent.layout.x, width: e.nativeEvent.layout.width }; }}
-          onLift={(issue, e) => lift(issue, index, e)} onLetGo={letGo} onMove={move} />)}
+          onLift={(issue, e) => lift(issue, index, e)} onLetGo={letGo} onMove={move} /></Fragment>)}
+        {pastAt >= shown.length && split.past.length ? <PastReleases count={split.past.length} issues={pastIssues} shown={showPast} onToggle={togglePast} /> : null}
       </ScrollView>
       {drag ? <Animated.View pointerEvents="none" style={[styles.floating, { width: drag.w, transform: pos.getTranslateTransform() }]}>
         <Card issue={drag.issue} lifted />
@@ -248,6 +261,19 @@ function FilterPill({ text, on, plus, onPress, testID }: { text: string; on?: bo
 }
 
 type LiftEvent = { nativeEvent: { pageX: number; pageY: number; locationX: number; locationY: number } };
+
+// Notion's "hidden groups": releases whose date has passed fold into one slim column, with Show/Hide.
+function PastReleases({ count, issues, shown, onToggle }: { count: number; issues: number; shown: boolean; onToggle: () => void }) {
+  const styles = useStyles();
+  const what = `${count} past release${count === 1 ? "" : "s"}`;
+  return (
+    <View style={styles.past} testID="issue-past-releases">
+      <Text style={styles.columnTitle}>{what}</Text>
+      <Text style={styles.columnCount}>{issues} issue{issues === 1 ? "" : "s"}</Text>
+      <Button kind="link" compact label={shown ? "Hide" : "Show"} accessibilityLabel={`${shown ? "Hide" : "Show"} ${what}`} onPress={onToggle} style={styles.pastToggle} />
+    </View>
+  );
+}
 
 function Column({ column, moveTo: others, over, dragging, saving, canMove, canDrag, onLayout, onLift, onLetGo, onMove }: {
   column: BoardColumn; moveTo: BoardColumn[]; over: boolean; dragging: number | null; saving: number | null; canMove: boolean; canDrag: boolean;
@@ -329,6 +355,8 @@ const useStyles = createThemedStyles(({ colors, controls }) => StyleSheet.create
   row: { gap: space.xs, paddingHorizontal: space.side - space.xxs, paddingTop: space.sm, paddingBottom: space.lg, alignItems: "flex-start" },
   // Notion's board: a faint column, its name and a grey count on one line, white cards.
   column: { width: COLUMN_WIDTH, backgroundColor: colors.surface, borderRadius: radius.md, borderWidth: 2, borderColor: "transparent", maxHeight: "100%" },
+  past: { width: COLUMN_WIDTH / 2, backgroundColor: colors.surface, borderRadius: radius.md, padding: space.sm, gap: space.xxs, alignItems: "flex-start" },
+  pastToggle: { marginLeft: -space.md },
   columnOver: { borderColor: colors.blue, backgroundColor: colors.blueSoft },
   columnHead: { flexDirection: "row", alignItems: "baseline", gap: space.xs, paddingHorizontal: space.sm, paddingTop: space.sm, paddingBottom: space.xs },
   columnTitle: { ...typography.label, color: colors.ink, flexShrink: 1 },

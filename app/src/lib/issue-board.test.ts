@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { boardColumns, columnAt, filterBoard, filterChoices, orderIssues, pillText, shortDue, withMove, type BoardIssue } from "./issue-board.ts";
+import { boardColumns, columnAt, filterBoard, filterChoices, orderIssues, pillText, shortDue, splitPast, todayKey, withMove, type BoardIssue } from "./issue-board.ts";
 
 const issue = (number: number, o: Partial<BoardIssue> = {}): BoardIssue =>
   ({ number, file: `${number}-x.md`, title: `Issue ${number}`, milestone: "", blocker: "", labels: [], assignees: [], author: "", jira: "", updated: "", url: "", ...o });
@@ -61,4 +61,13 @@ test("filter choices and pill words", () => {
   assert.equal(pillText({ property: "release", values: ["r:6.1"] }, rel), "Release: 6.1");
   assert.equal(pillText({ property: "label", values: ["bug", "ux"] }, filterChoices("label", cols, list)), "Label: bug, ux");
   assert.equal(pillText({ property: "label", values: ["a", "b", "c"] }, []), "Label: a +2");
+});
+
+test("past releases: hidden unless shown or picked in a Release pill", () => {
+  const cols = boardColumns([issue(1, { milestone: "Old" })], [{ name: "Old", date: "2026-11-01" }, { name: "Next", date: "2026-12-20" }, { name: "Today", date: "2026-12-03" }]);
+  const keys = (r: ReturnType<typeof splitPast>) => [r.columns.map(c => c.title), r.past.map(c => c.title)];
+  assert.deepEqual(keys(splitPast(cols, "2026-12-03", false, [])), [["No release", "Today", "Next"], ["Old"]], "a release due today isn't past");
+  assert.deepEqual(keys(splitPast(cols, "2026-12-03", true, [])), [["No release", "Old", "Today", "Next"], ["Old"]]);
+  assert.deepEqual(keys(splitPast(cols, "2026-12-03", false, [{ property: "release", values: ["r:old"] }])), [["No release", "Old", "Today", "Next"], []]);
+  assert.equal(todayKey(new Date(2026, 0, 5)), "2026-01-05");
 });

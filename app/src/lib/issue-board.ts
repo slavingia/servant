@@ -74,6 +74,19 @@ export function filterBoard(columns: readonly BoardColumn[], filters: readonly B
   return columns.filter(c => !releases.length || releases.includes(c.key)).map(c => ({ ...c, issues: c.issues.filter(i => filters.every(f => keeps(f, i))) }));
 }
 
+/** Today as "2026-12-03", in local time, to compare with release dates. */
+export const todayKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+/**
+ * Releases whose date has passed but that haven't shipped. They're tucked away unless shown, or picked in a Release
+ * pill. `past` is every one of them (for the "N past releases" divider); `columns` is what the board draws.
+ */
+export function splitPast(columns: readonly BoardColumn[], today: string, show: boolean, filters: readonly BoardFilter[]): { columns: BoardColumn[]; past: BoardColumn[] } {
+  const picked = new Set(filters.filter(f => f.property === "release").flatMap(f => f.values));
+  const past = columns.filter(c => c.due && c.due < today && !picked.has(c.key));
+  return { columns: show ? [...columns] : columns.filter(c => !past.includes(c)), past };
+}
+
 /** A pill's words: "Label", "Label: bug", "Label: bug, ux", "Label: bug +2". */
 export function pillText(filter: BoardFilter, choices: readonly FilterChoice[]): string {
   const name = propertyTitle(filter.property);
