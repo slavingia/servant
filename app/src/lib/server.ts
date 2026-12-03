@@ -37,7 +37,7 @@ export type ProjectPerson = { key: string; id?: string; name: string; github?: s
 // A body of work the team shares (docs/projects.md). access: your level (null for an admin who isn't listed);
 // canEdit: you own it or are an admin; canWrite: you may change its notes and files.
 export type OutsideReviewer = { email: string; /** A few words on what they are there for: "Product owner". */ label: string };
-export type Project = { id: string; name: string; description: string; notes: string; repo: string; path: string; pages: string; workflow: "main" | "pr"; rules: string[]; files: { id: string; name: string; size: number }[]; people: ProjectPerson[]; access: ProjectLevel | null; canEdit: boolean; canWrite: boolean; chatCount: number; sharedCount: number; stages: string[]; releases: ProjectRelease[]; reviewers?: Record<string, Reviewer[]>; /** Business owners and subject matter experts outside the server, named once (docs/prototype-reviews.md). */ outsideReviewers?: OutsideReviewer[]; createdAt?: number; updatedAt?: number };
+export type Project = { id: string; name: string; description: string; notes: string; repo: string; path: string; pages: string; workflow: "main" | "pr"; rules: string[]; files: { id: string; name: string; size: number }[]; people: ProjectPerson[]; access: ProjectLevel | null; canEdit: boolean; canWrite: boolean; /** The project says how to run its app, so "Prototype the app" is offered (docs/live-prototyping.md). */ live?: boolean; chatCount: number; sharedCount: number; stages: string[]; releases: ProjectRelease[]; reviewers?: Record<string, Reviewer[]>; /** Business owners and subject matter experts outside the server, named once (docs/prototype-reviews.md). */ outsideReviewers?: OutsideReviewer[]; createdAt?: number; updatedAt?: number };
 // Who reviews a stage on every feature (Design: jo-park). A cell with no owner of its own is theirs to tick.
 export type Reviewer = { key: string; id?: string; name: string; github?: string };
 // Releases: a project's dated drops. Every item (a feature) goes through the project's stages, and each
@@ -77,7 +77,12 @@ export type TodoStage = "proposed" | "todo" | "doing" | "done";
 // ready: every feature is checked, so the final box opens. shipped: someone ticked that box.
 export type ProjectRelease = { id: string; name: string; date: string; items: ReleaseItem[]; ready?: boolean; shipped?: { at: number; by: string | null; byName: string } | null };
 // mode "vibe": a vibe-coding chat that builds a prototype with a preview link.
-export type Chat = { usage?: { input: number; output: number; total: number; turns: number }; projectId?: string; projectShared?: boolean; project?: { id: string; name: string }; mode?: "vibe"; previewUrl?: string; files?: boolean; id: string; title: string; titledBy?: "user" | "agent"; createdAt: number; updatedAt: number; lastMessage?: ChatLastMessage | null; unread?: number; shared?: boolean; author?: { id: string; name: string }; readOnly?: boolean; archived?: boolean; latestTurn?: AgentTurn | null; members?: ChatMember[] };
+/**
+ * Where a live prototype's development server is at (docs/live-prototyping.md). `path` is this person's own address
+ * for the preview frame, there once it runs; `url` is the same on the server's public address.
+ */
+export type LiveState = { state: "preparing" | "installing" | "starting" | "running" | "waiting" | "stopped" | "failed" | "merging" | "merged" | "discarded"; error?: string; stoppedFor?: string; branch: string; workflow: "main" | "pr"; viewers?: number; path?: string; url?: string; expiresAt?: number };
+export type Chat = { usage?: { input: number; output: number; total: number; turns: number }; projectId?: string; projectShared?: boolean; project?: { id: string; name: string }; mode?: "vibe" | "live"; previewUrl?: string; /** A live prototype: open while it is worked on, then merged or discarded. */ live?: { status: "open" | "merging" | "merged" | "discarded"; branch: string }; files?: boolean; id: string; title: string; titledBy?: "user" | "agent"; createdAt: number; updatedAt: number; lastMessage?: ChatLastMessage | null; unread?: number; shared?: boolean; author?: { id: string; name: string }; readOnly?: boolean; archived?: boolean; latestTurn?: AgentTurn | null; members?: ChatMember[] };
 export type Reaction = { emoji: string; userIds: string[] };
 export type Message = { /** The form the agent asked for, to connect a tool of your own (docs/connections.md). */ connect?: ConnectPart[]; id: string; role: "user" | "assistant"; text: string; reactions?: Reaction[]; at?: number | string | null; attachments?: Attachment[]; pending?: boolean; interrupted?: boolean; sourceDevice?: SourceDevice; postedBy?: { id: string; name: string } };
 
@@ -556,7 +561,11 @@ export const api = {
   shareChatWithProject: (a: Account, id: string, projectShared: boolean) => request(a, `/v1/chats/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ projectShared }) }).then((r) => r.json()).then((d) => d.chat as Chat),
   renameChat: (a: Account, id: string, title: string) => request(a, `/v1/chats/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ title }) }).then((r) => r.json()).then((d) => d.chat as Chat),
   moveChat: (a: Account, id: string, projectId: string | null) => request(a, `/v1/chats/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ projectId }) }).then((r) => r.json()).then((d) => d.chat as Chat),
-  newChat: (a: Account, options: { projectId?: string | null; mode?: "vibe"; id?: string } = {}) => request(a, "/v1/chats", { method: "POST", body: JSON.stringify(options) }).then((r) => r.json()).then((d) => d.chat as Chat),
+  // A live prototype (docs/live-prototyping.md): where its development server is at, and, with open, start it if it
+  // stopped and get this person's address for the preview frame once it runs.
+  live: (a: Account, id: string) => request(a, `/v1/chats/${encodeURIComponent(id)}/live`).then(json<{ live: LiveState }>).then(d => d.live),
+  openLive: (a: Account, id: string) => request(a, `/v1/chats/${encodeURIComponent(id)}/live/open`, { method: "POST", body: "{}" }).then(json<{ live: LiveState }>).then(d => d.live),
+  newChat: (a: Account, options: { projectId?: string | null; mode?: "vibe" | "live"; id?: string } = {}) => request(a, "/v1/chats", { method: "POST", body: JSON.stringify(options) }).then((r) => r.json()).then((d) => d.chat as Chat),
   /** Owner only: take someone who left the team off the server. Signs out all their devices. */
   removePerson: (a: Account, userId: string) => request(a, `/v1/people/${encodeURIComponent(userId)}`, { method: "DELETE" }).then(json<{ ok: true }>),
   /** Owner only: one person's daily agent limit (token-limit.ts): a step, their role's default (null), or none. */

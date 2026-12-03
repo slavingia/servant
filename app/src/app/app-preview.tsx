@@ -1,6 +1,7 @@
-import { createElement, useCallback, useEffect, useRef, useState } from "react";
-import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
+import { useEffect, useState } from "react";
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { Stack, useLocalSearchParams } from "expo-router";
+import { AppFrame, EditsTray, ModeSegments, PREVIEW_MODES, useAppFrame } from "../components/AppFrame";
 import { Button } from "../components/Button";
 import { PrototypeReviewSheet } from "../components/PrototypeReviewSheet";
 import { ServeLoader } from "../components/ServeLoader";
@@ -8,22 +9,14 @@ import { api, ServerError, type Project, type PrototypeComment } from "../lib/se
 import { useSession } from "../lib/session";
 import { openNewChat } from "../lib/new-chat";
 import { useWideLayout } from "../lib/layout";
-import { boxPlace, changesLine, cleanPreviewPath, commentAsk, editsAsk, parsePreviewMessage, reviewerAsk, type PreviewChanges, type PreviewMode, type PreviewSpot } from "../lib/app-preview";
+import { cleanPreviewPath, commentAsk, editsAsk, reviewerAsk, type PreviewChanges, type PreviewSpot } from "../lib/app-preview";
 import { createThemedStyles, radius, space, typography, useTheme } from "../lib/theme";
 
 // App preview (docs/app-preview.md): the project's app running in the browser, at phone size. Use it as normal,
 // switch to Comment and click anything (or right-click it any time) to ask the agent about that spot, or switch to
 // Edit and change words, sizes, spacing and colors right on the screen, then send them to the agent as one ask.
 // Every ask opens a new agent chat in this project with the message written out, ready to send.
-let NativeWebView: any = null;
-// eslint-disable-next-line @typescript-eslint/no-require-imports -- the module is missing in older builds, so it cannot be a static import
-if (Platform.OS !== "web") { try { NativeWebView = require("react-native-webview").WebView; } catch { NativeWebView = null; } }
-
-const MODES: { key: PreviewMode; label: string; hint: string }[] = [
-  { key: "use", label: "Use", hint: "Use the app as normal. Right-click anything to comment on it" },
-  { key: "comment", label: "Comment", hint: "Click anything to ask the agent about it" },
-  { key: "edit", label: "Edit", hint: "Click words to change them. A bar above them changes size, spacing and color" },
-];
+// The frame, its three modes and the bridge to the page are shared with a live prototype's panel (components/AppFrame.tsx).
 const SIZES = { phone: { width: 390, height: 844 }, tablet: { width: 820, height: 1180 } } as const;
 
 export default function AppPreviewScreen() {
@@ -54,17 +47,11 @@ export default function AppPreviewScreen() {
     const timer = setInterval(() => void read(), 20_000);
     return () => { live = false; clearInterval(timer); };
   }, [account, id, sharing, waitingRead]);
-  const [mode, setMode] = useState<PreviewMode>("use");
+  const bridge = useAppFrame();
+  const { mode, page, changes } = bridge;
   const [size, setSize] = useState<keyof typeof SIZES>("phone");
   const [src, setSrc] = useState<string | null>(null);
-  const [page, setPage] = useState("/");
   const [goTo, setGoTo] = useState("");
-  const [spot, setSpot] = useState<PreviewSpot | null>(null);
-  const [comment, setComment] = useState("");
-  const [changes, setChanges] = useState<PreviewChanges | null>(null);
-  const [note, setNote] = useState("");
-  const [frame, setFrame] = useState<any>(null);
-  const modeRef = useRef<PreviewMode>("use");
 
   useEffect(() => {
     if (!account || !id) return;
@@ -79,28 +66,6 @@ export default function AppPreviewScreen() {
     }, e => { if (live) { setPreview(null); setError(e instanceof ServerError ? e.message : "Couldn't load this project"); } });
     return () => { live = false; };
   }, [account, id, startPath]);
-
-  // Tell the page which mode it's in. It forgets on every full load, so this runs again when it says it's ready.
-  const sendMode = useCallback((m: PreviewMode) => {
-    const msg = JSON.stringify({ servant: "app-preview-mode", mode: m });
-    if (Platform.OS === "web") frame?.contentWindow?.postMessage(msg, "*");
-    else frame?.injectJavaScript(`window.__servantMode && window.__servantMode(${JSON.stringify(m)}); true;`);
-  }, [frame]);
-  const pick = (m: PreviewMode) => { modeRef.current = m; setMode(m); setSpot(null); if (m !== "edit") setChanges(null); sendMode(m); };
-
-  const handle = useCallback((raw: unknown) => {
-    const m = parsePreviewMessage(raw);
-    if (!m) return;
-    if (m.type === "ready" || m.type === "page") { setPage(m.page); setSpot(null); if (m.type === "ready") sendMode(modeRef.current); }
-    else if (m.type === "at") { setSpot(m); setComment(""); }
-    else if (m.type === "edits") setChanges(m.edits.length || m.styles.length ? m : null);
-  }, [sendMode]);
-  useEffect(() => {
-    if (Platform.OS !== "web") return;
-    const listen = (e: MessageEvent) => { if (frame && e.source === frame.contentWindow) handle(e.data); };
-    window.addEventListener("message", listen);
-    return () => window.removeEventListener("message", listen);
-  }, [frame, handle]);
 
   if (!account) return null;
   const name = project?.name ?? "App";
@@ -121,16 +86,14 @@ export default function AppPreviewScreen() {
     } catch (e) { setError(e instanceof Error ? e.message : "Couldn't do that. Try again"); setWaitingRead(n => n + 1); }
     finally { setHandling(null); }
   };
-  const sendComment = () => {
-    if (!spot || !comment.trim() || !preview) return;
-    ask(commentAsk({ projectName: name, url: preview.url, spot, comment, commit: preview.commit }));
-    setSpot(null); setComment("");
+  const sendComment = (spot: PreviewSpot, comment: string) => {
+    if (preview) ask(commentAsk({ projectName: name, url: preview.url, spot, comment, commit: preview.commit }));
   };
-  const sendEdits = () => {
-    if (!changes || !preview) return;
-    ask(editsAsk({ projectName: name, url: preview.url, changes, note, commit: preview.commit }));
-    setChanges(null); setNote("");
-    if (src) setSrc(`${src.split("#")[0]}#${Date.now()}`);
+  // Sent or discarded, the screen goes back to what the app really says.
+  const fresh = () => { if (src) setSrc(`${src.split("#")[0]}#${Date.now()}`); };
+  const sendEdits = (made: PreviewChanges, note: string) => {
+    if (preview) ask(editsAsk({ projectName: name, url: preview.url, changes: made, note, commit: preview.commit }));
+    fresh();
   };
   const go = () => { if (!preview) return; setSrc(`${preview.url.replace(/\/+$/, "")}${cleanPreviewPath(goTo)}`); setGoTo(""); };
 
@@ -142,22 +105,16 @@ export default function AppPreviewScreen() {
 
   // The whole device fits on screen: shorter than its real height when the window is (the app scrolls inside it).
   const dims = { width: Math.min(SIZES[size].width, Math.max(280, windowWidth - (wide ? 320 : 0) - 32)), height: Math.max(420, Math.min(SIZES[size].height, windowHeight - (mode === "edit" && changes ? 380 : 220))) };
-  const box = spot ? boxPlace(spot, dims) : null;
-  const hint = MODES.find(m => m.key === mode)!.hint;
+  const hint = PREVIEW_MODES.find(m => m.key === mode)!.hint;
   const built = preview.builtAt ? new Date(preview.builtAt) : null;
   return (
     <View style={styles.root}>
       <Stack.Screen options={{ title: `${name} preview` }} />
       <View style={styles.bar}>
-        <View accessibilityRole="radiogroup" accessibilityLabel="What clicking does" style={styles.segments}>
-          {MODES.map(m => <Pressable key={m.key} testID={`preview-mode-${m.key}`} accessibilityRole="radio" accessibilityState={{ checked: mode === m.key }} aria-checked={mode === m.key}
-            onPress={() => pick(m.key)} style={[styles.segment, mode === m.key && styles.segmentOn]}>
-            <Text style={[styles.segmentText, mode === m.key && styles.segmentTextOn]}>{m.label}</Text>
-          </Pressable>)}
-        </View>
+        <ModeSegments bridge={bridge} />
         {wide ? <View accessibilityRole="radiogroup" accessibilityLabel="Screen size" style={styles.segments}>
           {(Object.keys(SIZES) as (keyof typeof SIZES)[]).map(k => <Pressable key={k} accessibilityRole="radio" accessibilityState={{ checked: size === k }} aria-checked={size === k}
-            onPress={() => { setSize(k); setSpot(null); }} style={[styles.segment, size === k && styles.segmentOn]}>
+            onPress={() => { setSize(k); bridge.setSpot(null); }} style={[styles.segment, size === k && styles.segmentOn]}>
             <Text style={[styles.segmentText, size === k && styles.segmentTextOn]}>{k === "phone" ? "Phone" : "Tablet"}</Text>
           </Pressable>)}
         </View> : null}
@@ -183,30 +140,10 @@ export default function AppPreviewScreen() {
         </View>)}
       </View> : null}
       <ScrollView style={styles.stageScroll} contentContainerStyle={styles.stage}>
-        <View testID="app-preview-frame" style={[styles.device, { width: dims.width, height: dims.height }]}>
-          {Platform.OS !== "web"
-            ? NativeWebView ? <NativeWebView ref={setFrame} key={src} source={{ uri: src }} style={{ flex: 1 }} startInLoadingState setSupportMultipleWindows={false} onMessage={(e: { nativeEvent: { data: string } }) => handle(e.nativeEvent.data)} /> : <Text style={styles.empty}>Update the app to use App preview</Text>
-            : createElement("iframe", { ref: setFrame, key: src, src, title: `${name} preview`, style: { flex: 1, width: "100%", height: "100%", border: 0, backgroundColor: colors.background }, sandbox: "allow-scripts allow-forms allow-popups allow-modals" })}
-          {spot && box ? <View testID="preview-comment" style={[styles.box, { left: box.left, top: box.top, width: box.width }]}>
-            <Text style={styles.boxTitle}>{spot.anchor ? `About "${spot.anchor.length > 60 ? `${spot.anchor.slice(0, 60)}…` : spot.anchor}"` : "About this spot"}</Text>
-            <TextInput testID="preview-comment-text" accessibilityLabel="Your comment" value={comment} onChangeText={setComment} autoFocus multiline maxLength={2000}
-              placeholder="What should change?" placeholderTextColor={colors.muted} style={styles.boxInput} />
-            <View style={styles.boxRow}>
-              <Button label="Cancel" kind="link" compact onPress={() => setSpot(null)} />
-              <Button testID="preview-comment-send" label="Ask the agent" compact disabled={!comment.trim()} onPress={sendComment} />
-            </View>
-          </View> : null}
-        </View>
+        <AppFrame bridge={bridge} src={src} title={`${name} preview`} width={dims.width} height={dims.height} onComment={sendComment} />
         <Text style={styles.meta}>{`${page}${preview.commit ? ` · built from ${preview.commit}` : ""}${built && !Number.isNaN(built.getTime()) ? ` · ${built.toLocaleDateString(undefined, { month: "short", day: "numeric" })}` : ""}. Sample accounts only`}</Text>
       </ScrollView>
-      {mode === "edit" && changes ? <View testID="preview-changes" style={styles.tray}>
-        <Text style={styles.trayTitle}>{changesLine(changes)}</Text>
-        <TextInput accessibilityLabel="Anything to add for the agent" value={note} onChangeText={setNote} placeholder="Anything to add (optional)" placeholderTextColor={colors.muted} style={styles.goInput} />
-        <View style={styles.boxRow}>
-          <Button label="Discard" kind="danger" compact onPress={() => { setChanges(null); if (src) setSrc(`${src.split("#")[0]}#${Date.now()}`); }} />
-          <Button testID="preview-changes-send" label="Send to the agent" compact onPress={sendEdits} />
-        </View>
-      </View> : null}
+      <EditsTray bridge={bridge} onSend={sendEdits} onDiscard={fresh} />
     </View>
   );
 }
@@ -231,12 +168,5 @@ const useStyles = createThemedStyles(({ colors, controls }) => StyleSheet.create
   hint: { ...typography.caption, color: colors.muted, paddingHorizontal: space.side, paddingVertical: space.xs, backgroundColor: colors.background, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
   stageScroll: { flex: 1 },
   stage: { alignItems: "center", padding: space.lg, gap: space.sm },
-  device: { maxWidth: "100%", borderRadius: radius.xl, overflow: "hidden", borderWidth: space.xs, borderColor: colors.ink, backgroundColor: colors.background },
   meta: { ...typography.caption, color: colors.muted, textAlign: "center" },
-  box: { position: "absolute", padding: space.sm, gap: space.xs, borderRadius: radius.md, borderWidth: 1, borderColor: colors.borderStrong, backgroundColor: colors.background, boxShadow: `0 10px 28px -6px ${colors.scrim}` } as object,
-  boxTitle: { ...typography.captionStrong, color: colors.ink },
-  boxInput: { ...controls.input, minHeight: 88, textAlignVertical: "top" },
-  boxRow: { flexDirection: "row", justifyContent: "flex-end", alignItems: "center", gap: space.xs },
-  tray: { padding: space.side, gap: space.xs, backgroundColor: colors.background, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
-  trayTitle: { ...typography.bodyStrong, color: colors.ink },
 }));

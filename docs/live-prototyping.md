@@ -134,6 +134,20 @@ Every turn of a live prototype starts with this, in place of the project's usual
 
 The reply's commands start in the worktree (the app's folder in it), not in the agent's usual folder. If the worktree is missing the turn fails and says so; it never falls back to another folder. With the built-in entitlements checked, the agent's commands are asked about as in any other chat.
 
+## In the app
+
+**Prototype the app** is on the project's Chats tab and in the list a new chat's **About** opens, for a project with a `live` block, for someone who can write in it. It opens a chat with a panel beside the conversation (`components/LivePreview.tsx`):
+
+- While the app starts the panel says how far along it is: getting a copy of the code, installing what the app needs, starting the app. When no more can run at once it says so and keeps trying.
+- Then it shows the app at phone size. Above it are **Use**, **Comment** and **Edit**, a box to go to another screen by its path, and **Reload**. A comment, or edits made on the screen, are sent as a message in this chat: the agent is told which screen and what was pointed at, never the preview's address.
+- On a phone the chat and the app are two tabs, **Chat** and **Preview**. The app stays loaded while the chat is showing.
+- A development server that stopped for lack of use shows **Start again**. An open panel does not restart it by itself, so a chat left open overnight does not hold one of the places.
+- Someone else's chat that a person can read shows them the app to use; Comment and Edit are the chat's owner's.
+
+The frame and its three modes are the ones App preview uses (`components/AppFrame.tsx`). On iOS and Android the panel is a web view pointed at the same address.
+
+`node scripts/live-prototyping-e2e.mjs` walks all of it in a browser against a stand-in app and a stand-in agent, and saves screenshots.
+
 ## Deleting the chat
 
 Deleting a live prototype's chat stops its development server and removes the worktree. Whatever was changed there and not committed is committed to the chat's branch first, and the branch stays, so deleting a chat never throws code away. **Discard** is how to do that on purpose.

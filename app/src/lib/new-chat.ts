@@ -7,7 +7,7 @@ import { accountId, api, type Account, type Chat } from "./server";
 import { keepChat } from "./chat-cache";
 import { setDraft } from "./drafts";
 
-type Making = { options: { projectId?: string | null; mode?: "vibe" }; promise: Promise<Chat> | null };
+type Making = { options: { projectId?: string | null; mode?: "vibe" | "live" }; promise: Promise<Chat> | null };
 const making = new Map<string, Making>();
 const key = (account: Account, id: string) => `${accountId(account)}:${account.token}:${id}`;
 
@@ -24,7 +24,7 @@ function run(account: Account, id: string, entry: Making): Promise<Chat> {
 }
 
 /** Starts a new chat and opens it straight away. */
-export function openNewChat(account: Account, options: { projectId?: string | null; mode?: "vibe" } = {}, extra: Record<string, string> = {}, draft = ""): string {
+export function openNewChat(account: Account, options: { projectId?: string | null; mode?: "vibe" | "live" } = {}, extra: Record<string, string> = {}, draft = ""): string {
   const id = newChatId();
   // A message written for them (App preview's asks) waits in the box, ready to read, change and send.
   // Same key the chat's message box reads (components/Messaging.tsx Composer).

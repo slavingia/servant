@@ -76,6 +76,10 @@ export default function ProjectScreen() {
         {error ? <Text accessibilityRole="alert" style={styles.inlineError}>{error}</Text> : null}
         {hasPreview ? <Button testID="open-app-preview" label="Open app preview" kind="secondary" compact style={styles.previewButton}
           onPress={() => router.push({ pathname: "/app-preview", params: { id: project.id } })} /> : null}
+        {/* A chat with the app running beside it, from a checkout of its own (docs/live-prototyping.md). It starts a
+            development server on the server's computer, so it is for people who can write in the project. */}
+        {project.live && project.canWrite ? <Button testID="prototype-the-app" label="Prototype the app" kind="secondary" compact style={styles.previewButton}
+          onPress={() => { setError(null); openNewChat(account, { projectId: project.id, mode: "live" }); }} /> : null}
       </View>
       {shown === "issues" && project.repo ? <IssueBoard key={project.id} account={account} project={project} />
         : shown === "releases" ? <ProjectReleases account={account} project={project} onChange={update} />

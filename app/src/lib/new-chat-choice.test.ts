@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { VIBE_CHOICE, canonical, choiceName, needsNewChat, newChatOptions, offered, pickable } from "./new-chat-choice.ts";
+import { VIBE_CHOICE, canonical, choiceName, liveChoice, liveProject, liveProjects, needsNewChat, newChatOptions, offered, pickable, remembered } from "./new-chat-choice.ts";
 import type { Projects } from "./projects-store.ts";
 
 const projects = { list: [{ id: "expo", name: "Expo app" }], vibeCoder: false, vibe: true } as unknown as Projects;
@@ -45,4 +45,35 @@ test("prototyping and its project are one choice: listed once, old picks of the 
   const off: Projects = { ...projects, vibe: false };
   assert.deepEqual(pickable(off).map(x => x.id), ["servant", "prototypes"]);
   assert.equal(canonical(off, "prototypes"), "prototypes");
+});
+
+test("prototyping an app is offered only where it is set up and the person can write", () => {
+  const p = (id: string, name: string, live: boolean, canWrite: boolean) => ({ id, name, live, canWrite }) as unknown as Projects["list"][number];
+  const projects: Projects = { list: [p("example-app", "Example app", true, true), p("servant", "Servant", true, false), p("docs", "Docs", false, true)], vibeCoder: false, vibe: true };
+  assert.deepEqual(liveProjects(projects).map(x => x.id), ["example-app"]);
+  assert.deepEqual(liveProjects(null), []);
+  assert.equal(liveChoice("example-app"), "live:example-app");
+  assert.equal(liveProject("live:example-app"), "example-app");
+  assert.equal(liveProject("example-app"), null);
+  assert.equal(liveProject(null), null);
+  assert.equal(offered(projects, liveChoice("example-app")), true);
+  assert.equal(offered(projects, liveChoice("servant")), false, "read access only");
+  assert.equal(offered(projects, liveChoice("docs")), false, "the project does not say how to run its app");
+  assert.equal(choiceName(projects, liveChoice("example-app")), "Prototype Example app");
+  assert.equal(choiceName(projects, liveChoice("docs")), "Agent");
+  assert.deepEqual(newChatOptions(liveChoice("example-app")), { projectId: "example-app", mode: "live" });
+});
+
+test("a live prototype is fixed when its chat is made, and is never the remembered choice", () => {
+  const live = liveChoice("example-app");
+  assert.equal(needsNewChat(null, live), true);
+  assert.equal(needsNewChat("example-app", live), true, "the same project, as a plain chat");
+  assert.equal(needsNewChat(live, "example-app"), true);
+  assert.equal(needsNewChat(live, liveChoice("servant")), true);
+  assert.equal(needsNewChat(live, VIBE_CHOICE), true);
+  assert.equal(needsNewChat(live, live), false);
+  assert.equal(remembered(live), "", "each one starts a development server: asked for every time");
+  assert.equal(remembered("example-app"), "example-app");
+  assert.equal(remembered(VIBE_CHOICE), VIBE_CHOICE);
+  assert.equal(remembered(null), "");
 });

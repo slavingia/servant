@@ -1,7 +1,7 @@
 import { Radio } from "./Radio";
 import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { AppIcon } from "./AppIcon";
-import { VIBE_CHOICE } from "../lib/new-chat-choice";
+import { VIBE_CHOICE, liveChoice, liveProject } from "../lib/new-chat-choice";
 import type { Project } from "../lib/server";
 import { radius, space, typography, useTheme, createThemedStyles } from "../lib/theme";
 
@@ -9,7 +9,8 @@ import { radius, space, typography, useTheme, createThemedStyles } from "../lib/
 export { VIBE_CHOICE };
 
 // "New chat" choices: talk to the agent as is, prototype with a
-// preview (when the server has the prototypes project), or work in a project.
+// preview (when the server has the prototypes project), prototype a project's app as it runs
+// (for the projects passed as `live`, docs/live-prototyping.md), or work in a project.
 // "Served here and on Cloudflare · backup on GitHub Pages", from the two hosts' addresses.
 const host = (url: string) => { try { return new URL(url).host; } catch { return ""; } };
 export function vibeDescription(links?: { primary: string; backup: string }): string | undefined {
@@ -18,13 +19,15 @@ export function vibeDescription(links?: { primary: string; backup: string }): st
   return backup ? `${primary} · backup ${backup}` : primary;
 }
 
-export function ProjectSheet({ visible, projects, vibe = true, vibeLinks, selected = null, title = "New chat", onPick, onClose }: { visible: boolean; projects: Project[]; vibe?: boolean; vibeLinks?: { primary: string; backup: string }; selected?: string | null; title?: string; onPick: (project: string | null) => void; onClose: () => void }) {
+export function ProjectSheet({ visible, projects, vibe = true, vibeLinks, live = [], selected = null, title = "New chat", onPick, onClose }: { visible: boolean; projects: Project[]; vibe?: boolean; vibeLinks?: { primary: string; backup: string }; /** Projects whose app this person can prototype as it runs. */ live?: Project[]; selected?: string | null; title?: string; onPick: (project: string | null) => void; onClose: () => void }) {
   const styles = useStyles();
   const { colors } = useTheme();
   const options: { id: string | null; name: string; description?: string }[] = [
     { id: null, name: "Agent" },
     // Prototyping is the design prototypes project too: one row, with where pages are served and the backup.
     ...(vibe ? [{ id: VIBE_CHOICE, name: "Prototyping", description: vibeDescription(vibeLinks) }] : []),
+    // One row per project that says how to run its app: the app runs beside the chat.
+    ...live.map(p => ({ id: liveChoice(p.id), name: "Prototype the app", description: `${p.name}. It runs beside the chat and changes as the agent works` })),
     ...projects.map(p => ({ id: p.id, name: p.name, description: p.description || p.repo || undefined })),
   ];
   return <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
@@ -34,7 +37,7 @@ export function ProjectSheet({ visible, projects, vibe = true, vibeLinks, select
         {options.map(option => <Radio key={option.id ?? "none"} testID={`project-${option.id ?? "none"}`} accessibilityState={{ checked: option.id === selected }} aria-checked={option.id === selected}
           accessibilityLabel={option.description ? `${option.name}. ${option.description}` : option.name}
           onPress={() => onPick(option.id)} style={({ pressed }) => [styles.option, pressed && styles.pressed]}>
-          <View style={styles.icon}><AppIcon name={option.id === VIBE_CHOICE ? "code" : option.id ? "project" : "sparkles"} size={17} color={colors.blueDark} /></View>
+          <View style={styles.icon}><AppIcon name={option.id === VIBE_CHOICE ? "code" : liveProject(option.id) ? "play" : option.id ? "project" : "sparkles"} size={17} color={colors.blueDark} /></View>
           <View style={styles.copy}>
             <Text style={styles.label}>{option.name}</Text>
             {option.description ? <Text style={styles.description}>{option.description}</Text> : null}
