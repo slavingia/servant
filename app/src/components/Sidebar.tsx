@@ -100,6 +100,10 @@ export function Sidebar() {
   const channels = sortChannels(withPositions(active.filter(c => c.kind === "channel"), pending), sort);
   const dms = active.filter(c => c.kind === "dm").sort((a, b) => b.updatedAt - a.updatedAt);
   const archivedCount = (conversations ?? []).filter(c => c.archived).length;
+  // Until the conversations arrive nobody knows how many channels there are. The rows the launch screen drew hold the
+  // first places and nothing is drawn below them: "Browse channels" and the Chats section used to be, and moved down
+  // (out of sight, under a long list) the moment the channels came in.
+  const loading = conversations === null && !error;
   // Opening a channel or DM from the sidebar puts the cursor in its message box, ready to type.
   const open = (c: Conversation) => { if (account) openingConversation(account, c.id); go(pathname, { pathname: "/c/[id]", params: { id: c.id, compose: "1" } }); };
 
@@ -135,14 +139,14 @@ export function Sidebar() {
 
         {features.channels ? <Section title="Channels" open={channelsOpen} onToggle={() => setChannelsOpen(v => !v)} addLabel="Create a channel" onAdd={() => go(pathname, "/new-channel")}>
           {/* Until the list arrives, the rows the launch screen drew (HomeSkeleton.tsx) hold their places. */}
-          {conversations === null && !error ? <SidebarRowsSkeleton label="Loading channels" /> : channels.map(c => <ConversationItem key={c.id} c={c} selected={isOpen(c)} onPress={() => open(c)} />)}
-          <NavItem quiet icon="plus" label="Browse channels" selected={pathname === "/browse"} onPress={() => go(pathname, "/browse")} />
+          {loading ? <SidebarRowsSkeleton label="Loading channels" /> : channels.map(c => <ConversationItem key={c.id} c={c} selected={isOpen(c)} onPress={() => open(c)} />)}
+          {loading ? null : <NavItem quiet icon="plus" label="Browse channels" selected={pathname === "/browse"} onPress={() => go(pathname, "/browse")} />}
           {archivedCount ? <NavItem quiet icon="archive" label="Archived" count={archivedCount} countMuted selected={pathname === "/archived-channels"} onPress={() => go(pathname, "/archived-channels")} /> : null}
         </Section> : null}
 
-        {features.directMessages ? <Section title="Chats" open={dmsOpen} onToggle={() => setDmsOpen(v => !v)} addLabel="New message" onAdd={() => go(pathname, "/new-message")}>
-          {conversations === null && !error ? <SidebarRowsSkeleton label="Loading chats" count={2} /> : dms.map(c => <ConversationItem key={c.id} c={c} selected={isOpen(c)} onPress={() => open(c)} />)}
-          {!dms.length && (conversations !== null || error) ? <NavItem quiet icon="plus" label="New message" onPress={() => go(pathname, "/new-message")} /> : null}
+        {features.directMessages && !(loading && features.channels) ? <Section title="Chats" open={dmsOpen} onToggle={() => setDmsOpen(v => !v)} addLabel="New message" onAdd={() => go(pathname, "/new-message")}>
+          {loading ? <SidebarRowsSkeleton label="Loading chats" /> : dms.map(c => <ConversationItem key={c.id} c={c} selected={isOpen(c)} onPress={() => open(c)} />)}
+          {!dms.length && !loading ? <NavItem quiet icon="plus" label="New message" onPress={() => go(pathname, "/new-message")} /> : null}
           {!features.channels && archivedCount ? <NavItem quiet icon="archive" label="Archived" count={archivedCount} countMuted selected={pathname === "/archived-channels"} onPress={() => go(pathname, "/archived-channels")} /> : null}
         </Section> : null}
       </ScrollView>

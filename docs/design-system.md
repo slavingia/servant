@@ -483,7 +483,10 @@ daily limit in cards, and the row keeps a one-tap Message button.
 - Nothing moves unless the person moved it. A part of a list that is asked for
   separately is in place from the list's first frame: Home waits for the first
   word on its projects (`first-answers.ts`; three seconds at most) before it
-  draws the channels under them, and the sidebar holds one row for them. A clock
+  draws the channels under them, and the sidebar holds one row for them.
+  Nothing is drawn below a list whose length is not known yet: while the
+  conversations are on their way the sidebar ends at the rows that hold the
+  channels' place, and "Browse channels" and Chats come with the channels. A clock
   that ticks each second is drawn in digits of one width (`tabular-nums`). The
   page gives `body` no margin of its own, so it is the size it will be before
   the script runs.

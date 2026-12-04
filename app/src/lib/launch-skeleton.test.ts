@@ -158,7 +158,7 @@ test("the app's launch screen and Home's loading rows are the same shapes", () =
   // Home, the wide Home and the sidebar keep those shapes until their lists arrive.
   assert.match(read("src/components/ChannelList.tsx"), /<HomeListSkeleton label="Loading conversations" \/>/);
   assert.match(read("src/components/DesktopHome.tsx"), /loading \? <RecentSkeleton label="Loading recent conversations" \/>/);
-  assert.match(read("src/components/Sidebar.tsx"), /conversations === null && !error \? <SidebarRowsSkeleton label="Loading channels" \/>/);
+  assert.match(read("src/components/Sidebar.tsx"), /const loading = conversations === null && !error;[\s\S]*\{loading \? <SidebarRowsSkeleton label="Loading channels" \/>/);
   // Every pulse starts at full strength, as the still frames before it are drawn.
   assert.match(read("src/components/Skeleton.tsx"), /new Animated\.Value\(1\)/);
 });
