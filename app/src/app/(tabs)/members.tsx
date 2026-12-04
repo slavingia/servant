@@ -208,7 +208,8 @@ const useStyles = createThemedStyles(({ colors, controls }) => StyleSheet.create
   header: { minHeight: 60, paddingLeft: space.side, paddingRight: space.xs, paddingVertical: space.xs, flexDirection: "row", alignItems: "center", gap: space.xs },
   title: { ...typography.title, color: colors.ink, flexShrink: 1, minWidth: 0 },
   // Same pills as the filters on Home, Chats and Agent; the tab list is labelled "Sort people" for screen readers.
-  sorts: { flexDirection: "row", gap: space.xs, paddingHorizontal: space.side, paddingVertical: space.xs },
+  // Three pills are wider than the narrowest phone: they wrap instead of the last one being cut off at the edge.
+  sorts: { flexDirection: "row", flexWrap: "wrap", gap: space.xs, paddingHorizontal: space.side, paddingVertical: space.xs },
   sort: { minHeight: 44, paddingHorizontal: space.lg, paddingVertical: space.sm, justifyContent: "center", borderRadius: radius.pill },
   selectedSort: { backgroundColor: colors.blueSoft },
   sortText: { ...typography.bodyStrong, color: colors.muted },

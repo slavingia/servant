@@ -27,6 +27,15 @@ test("the tab headers have no divider under them", () => {
 test("People's sort options are the same pills as the filters on the other tabs, with no stray label", () => {
   const pill = (file: string, key: string) => style(file, key).replace(/^\s*\w+: /, "");
   assert.equal(pill("app/(tabs)/members.tsx", "sort"), pill("components/ChannelList.tsx", "filter").replace(/, flexDirection: "row", alignItems: "center", gap: space.xs/, ", justifyContent: \"center\""));
-  assert.equal(pill("app/(tabs)/members.tsx", "sorts"), pill("components/ChannelList.tsx", "filters"));
+  // People has three pills, so its row wraps on the narrowest phone (text-columns.test.ts). Home's two fit, and its
+  // row also holds the Reconnecting note, which must not move to a line of its own.
+  assert.equal(pill("app/(tabs)/members.tsx", "sorts").replace('flexWrap: "wrap", ', ""), pill("components/ChannelList.tsx", "filters"));
   assert.doesNotMatch(fs.readFileSync(path.join(root, "app/(tabs)/members.tsx"), "utf8"), /sortLabel/);
+});
+
+test("a row of three pills wraps when the screen is narrower than they are", () => {
+  // People sorts by Name, Last seen and Org chart; Agent shows Active, the team's chats and Archived. At 320 points
+  // the third pill was cut off at the edge, with no way to scroll to it.
+  assert.match(style("app/(tabs)/members.tsx", "sorts"), /flexWrap: "wrap"/);
+  assert.match(style("app/(tabs)/agent.tsx", "filters"), /flexWrap: "wrap"/);
 });
