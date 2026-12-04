@@ -13,10 +13,10 @@ const author = { id: "author", role: "member" };
 const other = { id: "other", role: "member" };
 const names = () => ({ owner: "Pat Tester", author: "Jo Park", other: "Ana Ruiz" });
 const code = value => error => error.code === value;
-function fixture(t, keepRecords = () => false) {
+function fixture(t, keepRecords = () => false, access = undefined) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "servant-wiki-"));
   const file = path.join(dir, "messages.db");
-  const store = createWikiStore({ file, keepRecords, names });
+  const store = createWikiStore({ file, keepRecords, names, ...(access ? { access, projectName: id => id === "servant" ? "Servant" : id } : {}) });
   t.after(() => { store.close(); fs.rmSync(dir, { recursive: true, force: true }); });
   return { file, store };
 }
@@ -25,7 +25,7 @@ test("pages form a tree, anyone edits them, and the list carries no text", t => 
   const { store } = fixture(t);
   const guide = store.create({ title: " Team guide ", body: "# Welcome\r\n\r\nStart here." }, author, 1);
   assert.match(guide.id, /^wiki_[A-Za-z0-9_-]{16}$/);
-  assert.deepEqual({ ...guide, id: "x" }, { id: "x", parentId: null, title: "Team guide", position: 1, createdAt: 1, updatedAt: 1, updatedByName: "Jo Park", version: 1, canDelete: true, body: "# Welcome\n\nStart here." });
+  assert.deepEqual({ ...guide, id: "x" }, { id: "x", parentId: null, projectId: null, private: false, mine: true, title: "Team guide", position: 1, createdAt: 1, updatedAt: 1, updatedByName: "Jo Park", version: 1, canEdit: true, canDelete: true, body: "# Welcome\n\nStart here." });
   const onboarding = store.create({ title: "Onboarding", parentId: guide.id }, other, 2);
   const tools = store.create({ title: "Tools", parentId: guide.id }, other, 3);
   assert.deepEqual([onboarding.parentId, onboarding.position, tools.position, onboarding.body], [guide.id, 1, 2, ""]);
@@ -109,7 +109,7 @@ test("the wiki stops at its page limit", t => {
     for (let n = 0; n < WIKI_LIMITS.pages; n += 1) insert.run(`wiki_${String(n).padStart(16, "0")}`, n + 1);
     db.exec("COMMIT");
   } finally { db.close(); }
-  assert.throws(() => store.create({ title: "One more" }, author), error => error.code === "limit" && /The wiki can hold 1,000 pages/.test(error.message));
+  assert.throws(() => store.create({ title: "One more" }, author), error => error.code === "limit" && /Documents can hold 5,000 pages/.test(error.message));
 });
 
 // Records preservation: a page's title and text are authored content.
@@ -145,4 +145,53 @@ test("records preservation archives the previous page before an edit or a delete
   assert.equal(records[0].detail.page.id, page.id);
   assert.equal(records[0].conversation_kind, "wiki");
   assert.equal(verifyChain(db).ok, true);
+});
+
+// Documents: each page belongs to the workspace or to one project, and is shared or private to its maker.
+// Here "author" writes to the servant project, "other" only reads it, and nobody else is in it.
+const projectAccess = (user, pid) => pid !== "servant" ? { read: false, write: false }
+  : user.id === "author" || user.role === "owner" ? { read: true, write: true } : user.id === "other" ? { read: true, write: false } : { read: false, write: false };
+const outsider = { id: "outsider", role: "member" };
+
+test("a project's documents are read by its people, changed by its writers and hidden from everyone else", t => {
+  const { store } = fixture(t, () => false, projectAccess);
+  const arch = store.create({ title: "Architecture", body: "One server, no dependencies.", projectId: "servant" }, author, 1);
+  const threat = store.create({ title: "Threat model", parentId: arch.id, projectId: "elsewhere" }, author, 2);
+  store.create({ title: "Handbook" }, outsider, 3);
+  assert.equal(threat.projectId, "servant", "a subpage sits in its parent's project, whatever was asked");
+  assert.deepEqual(store.list(author).map(page => page.title), ["Architecture", "Threat model", "Handbook"]);
+  assert.deepEqual(store.list(outsider).map(page => page.title), ["Handbook"], "someone outside the project doesn't see its documents");
+  assert.throws(() => store.get(arch.id, outsider), code("not_found"));
+  assert.deepEqual(store.list(author, { projectId: "servant" }).map(page => page.title), ["Architecture", "Threat model"]);
+  assert.deepEqual(store.list(author, { projectId: "" }).map(page => page.title), ["Handbook"]);
+  // A reader reads but changes nothing; the store says so, so the app can hide the box.
+  assert.deepEqual([store.get(arch.id, other).body, store.get(arch.id, other).canEdit], ["One server, no dependencies.", false]);
+  assert.throws(() => store.update(arch.id, { body: "x" }, other), code("forbidden"));
+  assert.throws(() => store.create({ title: "Mine", projectId: "servant" }, other), code("forbidden"));
+  assert.throws(() => store.create({ title: "Sneak", projectId: "elsewhere" }, author), code("forbidden"));
+  assert.throws(() => store.create({ title: "Bad", projectId: "../x" }, author), code("bad_request"));
+  // Moving a top-level document to the workspace takes its subpages along.
+  store.update(arch.id, { projectId: null }, author, 5);
+  assert.deepEqual(store.list(outsider).map(page => `${page.title}:${page.projectId}`).sort(), ["Architecture:null", "Handbook:null", "Threat model:null"]);
+  assert.throws(() => store.update(arch.id, { projectId: "servant" }, outsider), code("forbidden"), "nobody moves a document into a project they can't write to");
+  // The agent working in the project is told its documents.
+  store.update(arch.id, { projectId: "servant" }, author, 6);
+  assert.deepEqual(store.forProject("servant", other).map(page => page.title), ["Architecture", "Threat model"]);
+});
+
+test("a private document is seen only by its maker, subpages included, until it is shared", t => {
+  const { store } = fixture(t, () => false, projectAccess);
+  const draft = store.create({ title: "Security review draft", projectId: "servant", private: true }, author, 1);
+  const notes = store.create({ title: "Findings", parentId: draft.id }, author, 2);
+  assert.deepEqual([draft.private, notes.private], [true, false]);
+  assert.deepEqual(store.list(author).map(page => page.title), ["Security review draft", "Findings"]);
+  assert.deepEqual(store.list(other), [], "a page under someone's private page is hidden with it");
+  assert.deepEqual(store.list(owner), [], "an owner of the server doesn't read someone's private document either");
+  assert.throws(() => store.get(notes.id, other), code("not_found"));
+  assert.deepEqual(store.forProject("servant", other), []);
+  assert.throws(() => store.update(draft.id, { private: "no" }, author), code("bad_request"));
+  const shared = store.update(draft.id, { private: false }, author, 3);
+  assert.equal(shared.private, false);
+  assert.deepEqual(store.list(other).map(page => page.title), ["Security review draft", "Findings"]);
+  assert.throws(() => store.update(draft.id, { private: true }, owner), code("forbidden"), "only its maker makes a document private");
 });

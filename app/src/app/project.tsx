@@ -3,6 +3,7 @@ import { AppState, Pressable, StyleSheet, Text, View } from "react-native";
 import { router, Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { IssueBoard } from "../components/IssueBoard";
 import { LivePreview } from "../components/LivePreview";
+import { Documents } from "../components/Documents";
 import { LogView } from "../components/LogView";
 import { useWideLayout } from "../lib/layout";
 import { rememberProject } from "../lib/projects-store";
@@ -15,8 +16,9 @@ import { openNewChat } from "../lib/new-chat";
 
 // Log first. ?tab= opens one directly; links from before (releases, chats, about) open the Log.
 // Only tabs with something in them show: Issues when the repo has issue files, Log when it has a line, Preview
-// when the project says how to run its app or has an exported app preview. One tab alone shows no tab bar.
-const TABS = ["log", "issues", "preview"] as const;
+// when the project says how to run its app or has an exported app preview, Documents always (the project's
+// architecture, security and other documents, docs/projects.md#documents). One tab alone shows no tab bar.
+const TABS = ["log", "issues", "documents", "preview"] as const;
 type Tab = typeof TABS[number];
 const isTab = (v: unknown): v is Tab => TABS.includes(v as Tab);
 
@@ -26,7 +28,7 @@ export default function ProjectScreen() {
   const styles = useStyles();
   const { account } = useSession();
   const wide = useWideLayout();
-  const { id, tab: wanted } = useLocalSearchParams<{ id: string; tab?: string }>();
+  const { id, tab: wanted, page: docPage } = useLocalSearchParams<{ id: string; tab?: string; page?: string }>();
   // What's loaded is tagged with its project id, so moving to another project (the sidebar) starts clean.
   const [page, setPage] = useState<{ id: string; project: Project; hasPreview: boolean } | null>(null);
   // Which tabs have something in them, so only those show: any issue files, any line of the log.
@@ -68,12 +70,14 @@ export default function ProjectScreen() {
   </View>;
 
   const { hasPreview } = page!;
-  const filled = TABS.filter(t => t === "preview" ? !!project.live || hasPreview : has[t]);
+  const filled = TABS.filter(t => t === "preview" ? !!project.live || hasPreview : t === "documents" ? true : has[t]);
   // Nothing anywhere yet: the Log, with its empty state, and no tab bar.
-  const tabs: Tab[] = filled.length ? filled : ["log"];
-  const asked: Tab = picked?.id === id ? picked.tab : isTab(wanted) ? wanted : "log";
+  // Documents always shows, so a project with nothing else yet still has its Log beside it.
+  const tabs: Tab[] = filled.some(t => t !== "documents") ? filled : ["log", "documents"];
+  // A link to one of the project's documents (?page=) opens the Documents tab.
+  const asked: Tab = picked?.id === id ? picked.tab : isTab(wanted) ? wanted : docPage ? "documents" : "log";
   const shown: Tab = tabs.includes(asked) ? asked : tabs[0]!;
-  const labels: Record<Tab, string> = { issues: "Issues", log: "Log", preview: "Preview" };
+  const labels: Record<Tab, string> = { issues: "Issues", log: "Log", documents: "Documents", preview: "Preview" };
   // Something said about the preview (a comment, edits) becomes a new agent chat in this project, written out and waiting to be sent.
   const ask = (text: string) => { openNewChat(account, { projectId: project.id }, {}, text); };
   return (
@@ -95,7 +99,8 @@ export default function ProjectScreen() {
             onPress={() => router.push({ pathname: "/app-preview", params: { id: project.id } })} /> : null}
         </View> : null}
       </View>}
-      {shown === "log" ? <LogView key={project.id} account={account} params={{ project: project.id }} fixed />
+      {shown === "documents" ? <Documents key={project.id} account={account} projectId={project.id} />
+        : shown === "log" ? <LogView key={project.id} account={account} params={{ project: project.id }} fixed />
         : shown === "preview" ? (project.live
           ? <LivePreview key={project.id} account={account} projectId={project.id} stacked={!wide} readOnly={false} onAsk={ask} />
           : <Text style={styles.empty}>This project's app is exported, not run live. Open app preview shows what was on main when it was built.</Text>)

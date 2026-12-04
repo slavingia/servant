@@ -48,7 +48,7 @@ export const DESTINATIONS: Destination[] = [
   { id: "connections", label: "Connections", icon: "plug", path: "/connections", group: "team", sidebar: false, you: true, detail: "Your own logins for the tools your agent works with", keywords: "connections connect credentials token tokens github jira api key personal access login secrets tools" },
   { id: "tokens", label: "Access tokens", icon: "code", path: "/access-tokens", group: "team", sidebar: false, you: true, detail: "Use Servant from a script or a shell, without the app", keywords: "access token tokens personal pat api key script shell powershell curl terminal command line automation windows" },
   { id: "invite", label: "Invite people", icon: "addPerson", path: "/invite", group: "team", needs: "people", owner: true, sidebar: false, you: true, detail: "Share an invite to your server", keywords: "people invite join link teammates" },
-  { id: "wiki", label: "Wiki", icon: "book", path: "/wiki", group: "team", sidebar: true, you: true, detail: "Pages your team writes together, and the abbreviations that expand as you type", keywords: "wiki pages documents docs notes knowledge handbook guide text shortcuts abbreviations lexicon glossary expand" },
+  { id: "documents", label: "Documents", icon: "book", path: "/documents", group: "team", sidebar: true, you: true, detail: "Architecture, security and other documents for each project, the team's pages, and the abbreviations that expand as you type", keywords: "documents docs wiki pages specs architecture security design decisions notes knowledge handbook guide text shortcuts abbreviations lexicon glossary expand" },
   { id: "usage", label: "Agent usage", icon: "clock", path: "/leaderboard", group: "team", sidebar: false, you: true, detail: "How much each person uses the agent", keywords: "agent usage tokens leaderboard" },
 ];
 
@@ -75,7 +75,7 @@ export function placeIsOpen(place: Destination, pathname: string, kind: string |
     case "members": return pathname === "/members" || pathname === "/invite";
     case "recordings": return pathname === "/recordings" || pathname.startsWith("/recordings/");
     case "inbox": return pathname === "/inbox" || pathname.startsWith("/inbox/");
-    case "wiki": return pathname === "/wiki" || pathname === "/lexicon";
+    case "documents": return pathname === "/documents" || pathname === "/wiki" || pathname === "/lexicon";
     default: return pathname === place.path;
   }
 }

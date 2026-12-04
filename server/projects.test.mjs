@@ -405,3 +405,15 @@ test("with records preservation on, removing a project file or a whole project m
   plain.remove("p2", c);
   assert.equal(fs.existsSync(path.join(dir, "plain", ".removed")), false, "off: deleted as before, nothing kept");
 });
+
+test("the agent is told a project's documents whole until the budget, then only their titles", async () => {
+  const { documentLines, projectInstructions } = await import("./projects.mjs");
+  assert.equal(documentLines([]), "");
+  const text = documentLines([{ title: "Architecture", body: "One server." }, { title: "Security", body: "x".repeat(50) }, { title: "Empty", body: "" }], 20);
+  assert.match(text, /## Architecture\nOne server\./);
+  assert.match(text, /## Empty\n\(empty\)/);
+  assert.match(text, /Too long to include here[^\n]*\n- Security/);
+  assert.doesNotMatch(text, /xxxxx/);
+  const project = { id: "p", name: "P", notes: "", files: [], repo: "", path: "", workflow: "main", rules: [], releases: [], stages: [], owners: [], access: { merge: [], write: [], read: [] } };
+  assert.match(projectInstructions(project, { level: "write", files: {}, documents: [{ title: "Threat model", body: "Pin keys." }] }), /## Threat model\nPin keys\./);
+});

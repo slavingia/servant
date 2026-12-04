@@ -11,7 +11,7 @@ export const WIKI_REQUEST_LIMIT = 2000;
 const fault = (status, code, message) => Object.assign(new Error(message), { status, code });
 
 export const WIKI_DRAFT_PROMPT = [
-  "You edit one page of a team's wiki. You are given the page as it is now and what a teammate wants changed.",
+  "You edit one document the team keeps in Servant (a handbook, guide, or a project's architecture, security or design notes). You are given the page as it is now and what a teammate wants changed.",
   "Reply with the whole page after the change, and nothing else: no greeting, no explanation, no notes about what you did.",
   "The first line of your reply is `Title: ` followed by the page's title (at most 120 characters, one line). Keep the current title unless the request asks for another or the page has none worth keeping (for example \"Untitled\").",
   "Then one blank line, then the page's text in Markdown: headings, lists, tables, links, bold and italics. Do not wrap it in a code fence.",

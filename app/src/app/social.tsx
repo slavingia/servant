@@ -152,7 +152,7 @@ function Social({ account }: { account: Account }) {
       <Text testID="social-connection" style={[styles.caption, !!home.error && styles.problem]}>{connectionLine(home)}</Text>
       <ButtonGroup>
         {connected ? <Button testID="social-check" label="Check now" kind="link" compact busy={checking} onPress={() => void check()} /> : null}
-        <Button testID="social-guide" label="Guide" accessibilityLabel="Open the social media guide in the wiki" kind="link" compact onPress={() => router.push({ pathname: "/wiki", params: { page: home.guidePageId } })} />
+        <Button testID="social-guide" label="Guide" accessibilityLabel="Open the social media guide in Documents" kind="link" compact onPress={() => router.push({ pathname: "/documents", params: { page: home.guidePageId } })} />
       </ButtonGroup>
     </View> : null}
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}

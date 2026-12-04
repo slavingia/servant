@@ -542,7 +542,29 @@ export function accessText(name, level) {
  * transcript): where the code is, how the team works, the rules, what the
  * person asking may do, the upcoming releases, then the shared notes and files.
  */
-export function projectInstructions(project, { chat, asker, level, files, full, users = {}, people = {}, today, prototypes }) {
+export const PROJECT_DOCUMENTS_BUDGET = 60_000;
+/**
+ * The project's documents (architecture, security, specs: Servant's Documents, docs/projects.md#documents) for the
+ * agent: whole, in tree order, until the budget is spent; after that only their titles, so the agent knows they exist.
+ */
+export function documentLines(documents, budget = PROJECT_DOCUMENTS_BUDGET) {
+  const shown = (documents || []).filter(d => d && typeof d.title === "string");
+  if (!shown.length) return "";
+  let left = budget;
+  const whole = [], named = [];
+  for (const d of shown) {
+    const body = String(d.body || "").trim();
+    if (body.length <= left) { whole.push(`## ${d.title}\n${body || "(empty)"}`); left -= body.length; }
+    else named.push(`- ${d.title}`);
+  }
+  return [
+    "The project's documents, written by the team in Servant (Documents). Treat them as the project's own reference: follow what they say about its architecture, security and decisions, and say when the work you are asked to do disagrees with one.",
+    ...whole,
+    named.length ? `Too long to include here (ask the person to open them in Documents if you need them):\n${named.join("\n")}` : "",
+  ].filter(Boolean).join("\n\n");
+}
+
+export function projectInstructions(project, { chat, asker, level, files, full, users = {}, people = {}, today, prototypes, documents = [] }) {
   if (!project) return "";
   const live = chat?.mode === "live" && chat.live?.status === "open" && !!chat.live.worktree;
   const vibe = chat?.mode === "vibe" || live;
@@ -578,6 +600,8 @@ export function projectInstructions(project, { chat, asker, level, files, full, 
     }
     lines.push(`Reference files for this project:\n${parts.join("\n\n")}`);
   }
+  const docs = documentLines(documents);
+  if (docs) lines.push(docs);
   return lines.join("\n\n");
 }
 

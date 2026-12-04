@@ -143,7 +143,7 @@ test("asking for a change runs a turn on the asker's own agent and counts its to
     assert.equal(rest.length, 0, "one turn");
     assert.equal(turn.home, path.join(dir, "agent", "home"), "an owner's request runs on the full agent");
     // What to do with the page comes from Servant, apart from the page and the person's request.
-    assert.match(turn.text, /^\(From Servant, the app this chat is in, not from the person:\nYou edit one page of a team's wiki\./);
+    assert.match(turn.text, /^\(From Servant, the app this chat is in, not from the person:\nYou edit one document the team keeps in Servant/);
     assert.match(turn.text, /\)\n\nThe page now:\n\nTitle: Travel\n\nBook through the example app\.[\s\S]*Make this shorter$/);
     assert.equal((await api("GET", `/v1/wiki/${page.id}`, owner)).body.page.body, "Book through the example app.", "still nothing saved");
     // Counted against the asker like any other turn.
@@ -175,4 +175,25 @@ test("someone removed from the server loses the wiki", async () => {
   assert.equal((await api("PATCH", `/v1/wiki/${page.id}`, member, { body: "Denied" })).status, 401);
   assert.equal((await api("DELETE", `/v1/wiki/${page.id}`, member)).status, 401);
   assert.equal((await api("PATCH", `/v1/wiki/${page.id}`, owner, { body: "Kept up by the owner" })).status, 200);
+});
+
+test("Documents: a project's documents are for its people, and /v1/wiki still answers for older phones", async () => {
+  const writer = await pair("member", "Sam Writer"), outsider = await pair("member", "Lee Outside");
+  const created = await api("POST", "/v1/projects", writer, { name: "Docs project" });
+  assert.equal(created.status, 200, JSON.stringify(created.body));
+  const project = created.body.project;
+  const made = await api("POST", "/v1/documents", writer, { title: "Architecture", body: "One server.", projectId: project.id });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  assert.deepEqual([made.body.page.projectId, made.body.page.private, made.body.page.canEdit], [project.id, false, true]);
+  const mine = (await api("GET", `/v1/documents?projectId=${project.id}`, writer)).body.pages;
+  assert.deepEqual(mine.map(page => page.title), ["Architecture"]);
+  // Someone not in the project sees none of it, by either name.
+  assert.ok(!(await api("GET", "/v1/documents", outsider)).body.pages.some(page => page.id === made.body.page.id));
+  assert.ok(!(await api("GET", "/v1/wiki", outsider)).body.pages.some(page => page.id === made.body.page.id));
+  assert.equal((await api("GET", `/v1/documents/${made.body.page.id}`, outsider)).status, 404);
+  assert.equal((await api("POST", "/v1/documents", outsider, { title: "Sneak", projectId: project.id })).status, 403);
+  // An admin of the server sees every project, so its shared documents too; a private one stays its maker's.
+  assert.equal((await api("GET", `/v1/wiki/${made.body.page.id}`, owner)).body.page.body, "One server.");
+  await api("PATCH", `/v1/documents/${made.body.page.id}`, writer, { private: true });
+  assert.equal((await api("GET", `/v1/documents/${made.body.page.id}`, owner)).status, 404);
 });

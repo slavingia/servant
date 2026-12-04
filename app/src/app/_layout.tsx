@@ -160,9 +160,10 @@ function SessionNavigation() {
         <Stack.Screen name="queue" options={{ title: "Feedback", ...sidebarScreen }} />
         <Stack.Screen name="saved" options={{ title: "Saved", ...sidebarScreen }} />
         <Stack.Screen name="todos" options={{ title: "Log", ...sidebarScreen }} />
-        <Stack.Screen name="wiki" options={{ title: "Wiki", ...sidebarScreen }} />
+        <Stack.Screen name="documents" options={{ title: "Documents", ...sidebarScreen }} />
+        <Stack.Screen name="wiki" options={{ title: "Documents", ...sidebarScreen }} />
         {/* Where Text shortcuts used to be; it redirects to the wiki's Abbreviations page. */}
-        <Stack.Screen name="lexicon" options={{ title: "Wiki", ...sidebarScreen }} />
+        <Stack.Screen name="lexicon" options={{ title: "Documents", ...sidebarScreen }} />
         <Stack.Screen name="notifications" options={{ title: "Notifications", ...childScreen }} />
         <Stack.Screen name="code/[id]" options={{ title: "Enter code", ...childScreen }} />
         <Stack.Screen name="code/index" options={{ title: "Code from Messages", ...childScreen }} />

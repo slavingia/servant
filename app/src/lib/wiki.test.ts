@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { ABBREVIATIONS_PAGE, WIKI_MAX_DEPTH, wikiAskPlaceholder, wikiAncestors, wikiChange, wikiDepth, wikiEditedLine, wikiLanding, wikiOpened, wikiRows, type WikiPageSummary } from "./wiki.ts";
+import { ABBREVIATIONS_PAGE, documentPlaceName, documentSections, WIKI_MAX_DEPTH, wikiAskPlaceholder, wikiAncestors, wikiChange, wikiDepth, wikiEditedLine, wikiLanding, wikiOpened, wikiRows, type WikiPageSummary } from "./wiki.ts";
 
 const page = (id: string, parentId: string | null, position: number, title = id): WikiPageSummary =>
   ({ id, parentId, title, position, createdAt: position, updatedAt: 0, updatedByName: null, version: 1, canDelete: true });
@@ -76,13 +76,15 @@ test("the limits are the server's", () => {
 });
 
 // The wiring: the sidebar's place, the old address, and the page that is the shortcuts.
-test("Wiki takes Text shortcuts' place, and the old address lands on Abbreviations", () => {
+test("Documents takes Wiki's place, and the old addresses land there", () => {
   const destinations = read("lib/destinations.ts");
-  assert.match(destinations, /\{ id: "wiki", label: "Wiki", icon: "book", path: "\/wiki", group: "team", sidebar: true, you: true,/);
-  assert.doesNotMatch(destinations, /label: "Text shortcuts"/);
-  assert.match(read("app/lexicon.tsx"), /<Redirect href=\{\{ pathname: "\/wiki", params: \{ page: "abbreviations" \} \}\} \/>/);
-  assert.match(read("app/_layout.tsx"), /<Stack\.Screen name="wiki" options=\{\{ title: "Wiki", \.\.\.sidebarScreen \}\} \/>/);
-  const screen = read("app/wiki.tsx");
+  assert.match(destinations, /\{ id: "documents", label: "Documents", icon: "book", path: "\/documents", group: "team", sidebar: true, you: true,/);
+  assert.doesNotMatch(destinations, /label: "Text shortcuts"|label: "Wiki"/);
+  assert.match(read("app/lexicon.tsx"), /<Redirect href=\{\{ pathname: "\/documents", params: \{ page: "abbreviations" \} \}\} \/>/);
+  assert.match(read("app/wiki.tsx"), /<Redirect href=\{\{ pathname: "\/documents", params: page \? \{ page \} : \{\} \}\} \/>/, "a link to a wiki page opens it in Documents");
+  assert.match(read("app/_layout.tsx"), /<Stack\.Screen name="documents" options=\{\{ title: "Documents", \.\.\.sidebarScreen \}\} \/>/);
+  assert.match(read("app/project.tsx"), /shown === "documents" \? <Documents key=\{project\.id\} account=\{account\} projectId=\{project\.id\} \/>/, "a project has a Documents tab");
+  const screen = read("components/Documents.tsx");
   assert.match(screen, /open === ABBREVIATIONS_PAGE\s*\? <WikiAbbreviations account=\{account\}/, "the built-in page is the shortcuts list");
   assert.match(screen, /aria-expanded=\{row\.open\}/, "a branch says whether it is open");
   assert.match(screen, /aria-current=\{current \? "page" : undefined\}/, "the open page says so");
@@ -101,7 +103,8 @@ test("a page is changed by asking Agent: the draft is read first, and nothing is
   assert.match(source, /This is Agent&apos;s draft\. Nothing is saved until you choose Save\./);
   assert.match(source, /const change = wikiChange\(\{ \.\.\.page, version: draft\.version \}, draft\);/, "saved against the version the draft was made from");
   assert.match(source, /reason\.code === "stale" \? reason\.details\.page/, "someone else's newer version is shown, not overwritten");
-  assert.match(source, /\{!draft && page\.canDelete \? <Button label="Delete page" kind="danger"/);
+  assert.match(source, /\{!draft && page\.canDelete \? <Button label="Delete document" kind="danger"/);
+  assert.match(source, /page\.canEdit === false \? <Text testID="wiki-read-only"/, "someone who can only read a project's documents gets no box to change them");
 });
 
 test("the box suggests how to start an empty page and how to change a written one", () => {
@@ -111,13 +114,29 @@ test("the box suggests how to start an empty page and how to change a written on
 
 test("subpages are added from the tree, not from the page", () => {
   assert.doesNotMatch(read("components/WikiPage.tsx"), /subpage/i);
-  const screen = read("app/wiki.tsx");
+  const screen = read("components/Documents.tsx");
   assert.match(screen, /<IconButton icon="plus" label=\{`Add a page under \$\{row\.title\}`\} onPress=\{onAdd\} \/>/);
   assert.doesNotMatch(screen, /onAddSubpage|Add subpage/);
 });
 
 test("the tree sits on the page's own background, not a grey panel", () => {
-  const tree = /\n  treeWide: \{([^\n]*)\},/.exec(read("app/wiki.tsx"))![1]!;
+  const tree = /\n  treeWide: \{([^\n]*)\},/.exec(read("components/Documents.tsx"))![1]!;
   assert.match(tree, /backgroundColor: colors\.background/);
   assert.doesNotMatch(tree, /colors\.surface/);
+});
+
+test("documents are grouped by place: the workspace first, then each project that has some or takes new ones", () => {
+  const at = (id: string, projectId: string | null, extra: Partial<WikiPageSummary> = {}): WikiPageSummary =>
+    ({ id, parentId: null, title: id, position: 1, createdAt: 1, updatedAt: 1, updatedByName: null, version: 1, canDelete: true, projectId, ...extra });
+  const pages = [at("Handbook", null), at("Architecture", "servant", { private: true }), at("Threat model", "servant", { parentId: "Architecture" }), at("Old", "gone")];
+  const places = [{ id: "servant", name: "Servant", canWrite: true }, { id: "expo", name: "Expo IRS", canWrite: true }, { id: "read-only", name: "Read only", canWrite: false }];
+  const sections = documentSections(pages, places);
+  assert.deepEqual(sections.map(section => [section.title, section.canAdd]), [["Workspace", true], ["Servant", true], ["Expo IRS", true], ["gone", false]],
+    "a project you can only read shows when it has documents; one gone from your list keeps its pages under its id");
+  assert.deepEqual(sections[0]!.rows.map(row => row.title), ["Abbreviations", "Handbook"]);
+  assert.deepEqual(sections[1]!.rows.map(row => [row.title, row.depth, !!row.private]), [["Architecture", 0, true], ["Threat model", 1, false]]);
+  assert.deepEqual(documentSections(pages, places, new Set(), "servant").map(section => section.title), ["Servant"]);
+  assert.deepEqual(documentSections([], places, new Set(), "expo").map(section => [section.title, section.rows.length]), [["Expo IRS", 0]], "an empty project's tab still offers New document");
+  assert.equal(documentPlaceName({ projectId: "servant" }, places), "Servant");
+  assert.equal(documentPlaceName({ projectId: null }, places), "Workspace");
 });

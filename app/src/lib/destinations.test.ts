@@ -24,7 +24,7 @@ test("the sidebar is three short groups: where people talk, your work, the team"
   assert.deepEqual(labels("sidebar"), [
     ["Conversations", ["Home", "Agent", "Chats", "Cases"]],
     ["Your work", ["Log", "Saved", "Notetaker"]],
-    ["Team", ["People", "Wiki"]],
+    ["Team", ["People", "Documents"]],
   ]);
 });
 
@@ -32,12 +32,12 @@ test("You lists the same places under the same names, plus the ones a wide windo
   assert.deepEqual(labels("you"), [
     ["Conversations", ["Cases"]],
     ["Your work", ["Log", "Saved", "Notetaker", "Archived"]],
-    ["Team", ["People", "Entitlements", "Connections", "Access tokens", "Invite people", "Wiki", "Agent usage"]],
+    ["Team", ["People", "Entitlements", "Connections", "Access tokens", "Invite people", "Documents", "Agent usage"]],
   ]);
   assert.deepEqual(labels("you", member), [
     ["Conversations", ["Cases"]],
     ["Your work", ["Log", "Saved", "Notetaker", "Archived"]],
-    ["Team", ["People", "Entitlements", "Connections", "Access tokens", "Wiki", "Agent usage"]],
+    ["Team", ["People", "Entitlements", "Connections", "Access tokens", "Documents", "Agent usage"]],
   ], "a member sees no invites");
 });
 
@@ -77,13 +77,13 @@ test("search finds every place by its name", () => {
   }
   assert.ok(omnibarShortcuts("to-dos", false, ALL_FEATURES, false).some(item => item.path === "/todos"), "To-dos was not in search at all; the Log is still found by its old name");
   assert.ok(omnibarShortcuts("log", false, ALL_FEATURES, false).some(item => item.path === "/todos"));
-  assert.ok(omnibarShortcuts("shortcuts", false, ALL_FEATURES, false).some(item => item.path === "/wiki"));
+  assert.ok(omnibarShortcuts("shortcuts", false, ALL_FEATURES, false).some(item => item.path === "/documents"));
 });
 
 test("the sidebar and You draw the list instead of keeping their own", () => {
   const sidebar = read("components/Sidebar.tsx"), you = read("app/(tabs)/you.tsx");
   assert.match(sidebar, /destinationGroups\("sidebar"/);
   assert.match(you, /destinationGroups\("you"/);
-  assert.doesNotMatch(sidebar, /<NavItem icon="\w+" label="(Saved|To-dos|Log|Surveys|People|Recordings|Notetaker|Cases|Text shortcuts|Wiki)"/, "no place is written into the sidebar by hand");
-  assert.doesNotMatch(you, /<Row label="(Saved messages|Saved|To-dos|Log|Surveys|People|Recordings|Notetaker|Cases|Text shortcuts|Wiki)"/, "nor into You");
+  assert.doesNotMatch(sidebar, /<NavItem icon="\w+" label="(Saved|To-dos|Log|Surveys|People|Recordings|Notetaker|Cases|Text shortcuts|Wiki|Documents)"/, "no place is written into the sidebar by hand");
+  assert.doesNotMatch(you, /<Row label="(Saved messages|Saved|To-dos|Log|Surveys|People|Recordings|Notetaker|Cases|Text shortcuts|Wiki|Documents)"/, "nor into You");
 });

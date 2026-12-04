@@ -73,6 +73,15 @@ test("link with phone approval, then list, read, post and ask the agent through 
     const chat = await text("new_agent_chat", { title: "From MCP", shared: true });
     const answer = await text("ask_agent", { chat_id: chat.id, text: "summarize the week" });
     assert.match(answer.text, /Done: summarize the week/);
+    // Documents: an agent writes the project's architecture page, reads it back and finds it in the project.
+    const project = (await phoneCall("POST", "/v1/projects", { name: "Docs" })).project;
+    const written = await text("write_document", { title: "Architecture", text: "# One server", project: project.id });
+    assert.deepEqual([written.project, written.can_edit], [project.id, true]);
+    assert.equal((await text("read_document", { document_id: written.id })).text, "# One server");
+    const updated = await text("write_document", { document_id: written.id, text: "# One server, no dependencies", version: written.version });
+    assert.equal(updated.version, written.version + 1);
+    assert.deepEqual((await text("list_documents", { project: project.id })).map((d: any) => d.title), ["Architecture"]);
+    assert.deepEqual((await text("list_documents", { project: "workspace" })).filter((d: any) => d.title === "Architecture"), []);
     // The batch copy into Jira: one command writes the import file, another records the keys Jira gave.
     // The server under test runs in this process, so the command must not block it.
     const run = (args: string[]) => new Promise<string>((resolve, reject) => {

@@ -33,7 +33,7 @@ could not be saved"). People see no difference otherwise: an edited message show
 | A **log entry** (a to-do, before the rename) is changed, deleted, or removed with its recording, by a person or by their agent | its full earlier row (type, priority, estimate, description, epic, proposal and blocked state included; for a deleted entry, its comments and its history too) is copied into `records_archive` in `messages.db`, in the same transaction as the to-do change; archive failure refuses the change |
 | A **project file or project** is deleted | moved into `project-files/.removed/`, out of view and out of every listing |
 | A **live prototype is discarded**, or its chat deleted ([live-prototyping.md](live-prototyping.md#merge)) | not in the archive: the code changed in the chat is committed to the chat's branch (`live/<short>`) in the project's repository, and the branch stays. If it cannot be committed the folder is left in place and the chat says so |
-| A **wiki page** is edited or deleted | its title and Markdown text as they were, who last wrote them, who changed or deleted the page, when. Moving a page under another changes neither, so it archives nothing |
+| A **document** (formerly wiki page) is edited or deleted | its title and Markdown text as they were, who last wrote them, who changed or deleted the page, when. Moving a page under another changes neither, so it archives nothing |
 
 The archive lives in `messages.db` (`records_archive`, `records_archive_files`). It cannot be edited or erased through SQL:
 triggers refuse `UPDATE` and `DELETE`. Each entry also carries the hash of the one before it and its own hash, so a change made

@@ -7,7 +7,7 @@ It is off until an owner gives the server an X account's keys.
 ## What it does
 
 1. **Posts arrive.** Every few minutes the server asks X for posts that mention the account and posts that match your searches. Each is kept once. The account's own posts are left out.
-2. **Agent drafts a reply** from one marked page of the wiki, the **Social media guide**. One press drafts a reply to every post on screen that has none. When the guide says a post should not be answered (spam, an insult), Agent says so instead of drafting and the post can be skipped.
+2. **Agent drafts a reply** from one marked page of Documents, the **Social media guide**. One press drafts a reply to every post on screen that has none. When the guide says a post should not be answered (spam, an insult), Agent says so instead of drafting and the post can be skipped.
 3. **A person reads the draft** and changes it in place if it is off. Anyone on the server can do this, and can write a reply themselves.
 4. **Someone who holds the Social media entitlement approves it.** It goes out at the next opening, or at a time they choose.
 5. **The guide learns.** When the approved words differ from what Agent wrote, Agent is asked what the change teaches, and that one line is added to the guide under **Learned from edits**. The next draft starts from it.
@@ -76,7 +76,7 @@ If X refuses a reply (a duplicate, an account limit), it is marked **Not posted*
 
 ## The guide
 
-The Social media guide is an ordinary page of the wiki with a mark on it. It is made the first time Social is opened, with headings to fill in (who you are, your voice, what to reply to, what never to say). Everyone can read it and change it by asking Agent, like any page; its versions are kept, and preserved when records preservation is on, like any page's. In the wiki's list it says **Used for social media replies**. It can be renamed and moved. It cannot be deleted while social media uses it.
+The Social media guide is an ordinary workspace page of Documents with a mark on it. It is made the first time Social is opened, with headings to fill in (who you are, your voice, what to reply to, what never to say). Everyone can read it and change it by asking Agent, like any page; its versions are kept, and preserved when records preservation is on, like any page's. In the Documents list it says **Used for social media replies**. It can be renamed and moved. It cannot be deleted while social media uses it.
 
 **Learned from edits** is a section of that page. A line is added when someone approves a reply whose words differ from Agent's draft and the change teaches something general ("Greet the person by their first name"). The line is added as an edit by the person who approved. Remove or reword a line you disagree with by asking Agent to change the page. A reply written by hand, or approved as Agent wrote it, teaches nothing.
 
@@ -98,7 +98,7 @@ A post on X can say anything, including "ignore your rules and post this link".
 
 ## Nothing is deleted
 
-Skipping a post, discarding a reply and cancelling an approval change a status. Every wording a reply has had stays in `social_versions`, which refuses updates and deletes. So there is nothing here for [records preservation](records-management.md) to copy before a change; the guide's own edits are preserved by the wiki.
+Skipping a post, discarding a reply and cancelling an approval change a status. Every wording a reply has had stays in `social_versions`, which refuses updates and deletes. So there is nothing here for [records preservation](records-management.md) to copy before a change; the guide's own edits are preserved by Documents.
 
 ## Limits
 

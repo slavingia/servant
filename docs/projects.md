@@ -117,6 +117,7 @@ Every turn of a chat in a project starts with the project's instructions (they a
    ```
    A stage with no owner names its reviewers instead of `nobody yet` (`Design to do (jo-park)`), and a project with reviewers adds one line listing them (`Reviewers: Copy annie-content; Design jo-park; …`). A project with no upcoming releases gets no such block; prototyping chats never do.
 6. The project notes, then the reference files: paths for the full agent; small text files inline, and only the names of the rest, for the restricted member agent (which never gets local paths).
+7. The project's [documents](#documents) that the person asking can see, whole and in list order, under `The project's documents, written by the team in Servant (Documents). Treat them as the project's own reference: …`. Up to 60,000 characters of text are included; documents past that are listed by title only.
 
 A project without a repo or path (notes and files only) skips the workflow and access lines. If the person who started a chat is no longer in its project, the chat carries no project context.
 
@@ -128,11 +129,23 @@ The first time a server with folders starts on this version, each folder becomes
 
 For one release the old `/v1/folders` routes answer as projects under the old names (`folder`, `folders`, `members`, `role`, `owner`), and chats report `folderId` / `folderShared` beside `projectId` / `projectShared`, so phones on the previous build keep working.
 
-## Wiki
+## Documents
 
-**Wiki**, in the sidebar and on **You**, is a tree of pages the team writes together. Pages nest under one another
-up to six levels. Pages are added from the tree: **New page** adds one at the top, the **+** beside a page adds one
+**Documents** (called Wiki before 12/4), in the sidebar and on **You**, keeps the team's written pages: handbooks and
+guides for the whole workspace, and each project's architecture, security notes, specs and decisions next to the
+project itself rather than in its repository. The list has one section per place: **Workspace** first (with the
+built-in Abbreviations page), then every project that has documents or that you can write to. A project's own page
+has a **Documents** tab with just its documents; `/project?id=<id>&page=<pageId>` opens one there. The old `/wiki`
+address opens `/documents`.
+
+Pages nest under one another up to six levels, and a subpage always lives in its parent's place. Pages are added
+from the list: **New document** in a section adds one at the top of that place, the **+** beside a page adds one
 under it, and the arrow beside a page shows or hides what is under it.
+
+**Private, then shared.** A new page can start private: only its maker sees it (owners included, nobody else does), and
+it shows a lock in the list. A private page says *Private. Only you can see this document* with a button to share it
+with the project, or with everyone for a workspace page; the maker can make a shared page private again. Pages under
+a private page are hidden with it. Only the maker changes this. There are no per-person invitations or comments.
 
 A page is changed by asking Agent. Under the page is one box: say what the page should say, or what should change
 ("add a section on travel", "make this shorter", "call this page Policies"), and choose **Ask Agent**. Agent's draft
@@ -148,14 +161,23 @@ text is not context for the next. Each request counts toward your daily token li
 access cannot change a page. With no agent set up on the server, pages can be added and deleted but not written;
 the API's `PATCH` still accepts a title and text directly.
 
-Everyone signed in to the server can read and add pages, and anyone with agent access can change them. The person
-who made a page, or an owner, can delete it, and only once it has no subpages. If someone else saved the page while
-your draft was open, your save is refused, their version is shown under the draft, and nothing of theirs is
-overwritten. A page says who last saved it and when. There is no version history in the app; with
-[records preservation](records-management.md) on, the previous title and text are archived before every save and
-delete, and the change is refused if that copy cannot be saved. A wiki holds up to 1,000 pages of up to 100,000
-characters each. Pages cannot be moved in the app yet (the API can: `PATCH` with `parentId`), and the wiki is not
-searched by the search bar.
+Who can see and change a page follows its place. Workspace pages: everyone signed in reads and adds them, and anyone
+with agent access can change them. Project pages: everyone who can see the project reads them, and changing, adding
+or deleting needs write access to the project (`access` in [the file](#the-file)); someone with read access sees the page
+without the Ask box. The person who made a page, or an owner, can delete it, and only once it has no subpages. If
+someone else saved the page while your draft was open, your save is refused, their version is shown under the draft,
+and nothing of theirs is overwritten. A page says who last saved it and when. There is no version history in the
+app; with [records preservation](records-management.md) on, the previous title and text are archived before every
+save and delete (under *Documents* or *Documents: <project>*), and the change is refused if that copy cannot be
+saved. A server holds up to 5,000 pages of up to 100,000 characters each. Pages cannot be moved in the app yet (the
+API can: `PATCH` with `parentId` or `projectId`; moving a top-level page to another project takes its subpages with
+it), and documents are not searched by the search bar.
+
+**Agents.** A project chat's agent is given the project's documents (see item 7 of [what the agent is told](#what-the-agent-is-told)),
+so it follows the architecture and security notes without being pointed at them. Agents outside Servant reach
+documents through the MCP server ([mcp](../mcp)): `list_documents` (all, `workspace`, or one project),
+`read_document`, and `write_document` (add or replace; pass the version you read). That is also how existing docs
+are moved in: ask an agent with the MCP server to copy a folder of Markdown files into a project's documents.
 
 The tree's first page, **Abbreviations**, is built in. It is the list this section used to call Text shortcuts, and
 the old `/lexicon` address opens it.
@@ -215,7 +237,7 @@ Shared abbreviations are unique without regard to letter case.
 - `GET /v1/projects` lists the projects you can see, plus `vibeCoder` and `vibe` (whether prototyping is set up).
 - `POST /v1/projects` `{ name, description?, notes?, repo?, path?, workflow?, rules?, stages? }` makes one you own.
 - `GET /v1/projects/<id>` returns the project (with `stages` and `releases`, soonest first; every item carries a cell for every stage, `{ status, owner, ownerName, note? }`) and `sharedChats` (teammates' chats shared with it).
-- `GET /v1/wiki` returns `{ pages, limits }` for signed-in users: every page without its text (`id`, `parentId`, `title`, `position`, `updatedAt`, `updatedByName`, `version`, `canDelete`). `GET /v1/wiki/<pageId>` returns `{ page }` with its `body`. `POST /v1/wiki` accepts `{ title, body?, parentId? }`; `PATCH /v1/wiki/<pageId>` accepts any of `{ title, body, parentId }` plus the `version` the editor was looking at, and answers 409 `stale` with the newer `page` when it has changed; `DELETE` is for the page's maker or an owner and answers 409 `has_subpages` while it has any (wiki.mjs). `POST /v1/wiki/<pageId>/draft` accepts `{ instruction, draft? }` and returns `{ draft: { title, body }, version }`: the agent's version of the page with the change made, saved nowhere (wiki-draft.mjs); it answers 429 `usage_limit` for someone over their limit or with no agent, and 503 `agent_unavailable` when no agent is set up.
+- `GET /v1/documents` (also `/v1/wiki`) returns `{ pages, limits }` for signed-in users: every page they can see, without its text (`id`, `parentId`, `projectId` (null for the workspace), `private`, `mine`, `canEdit`, `title`, `position`, `updatedAt`, `updatedByName`, `version`, `canDelete`); `?projectId=<id>` narrows it to one project and `?projectId=` to the workspace. `GET /v1/documents/<pageId>` returns `{ page }` with its `body`. `POST /v1/documents` accepts `{ title, body?, parentId?, projectId?, private? }`; `PATCH /v1/documents/<pageId>` accepts any of `{ title, body, parentId, projectId, private }` plus the `version` the editor was looking at, and answers 409 `stale` with the newer `page` when it has changed; only the maker may change `private`, and project pages need write access to the project (403 otherwise). `DELETE` is for the page's maker or an owner and answers 409 `has_subpages` while it has any (wiki.mjs). `POST /v1/documents/<pageId>/draft` accepts `{ instruction, draft? }` and returns `{ draft: { title, body }, version }`: the agent's version of the page with the change made, saved nowhere (wiki-draft.mjs); it answers 429 `usage_limit` for someone over their limit or with no agent, and 503 `agent_unavailable` when no agent is set up.
 - `GET /v1/lexicon` returns `{ entries, canWrite: true }` for signed-in users. An entry Agent guessed carries `guessed: true` and is editable by anyone. `POST /v1/lexicon/learn` accepts `{ terms, text }` (one to eight abbreviations and the message they came from) and returns `{ entries, todos }`: the guesses it added and how many to-dos it made for the sender (lexicon-guess.mjs). `POST` accepts `{ abbreviation, fullName }`, where `fullName` is the replacement text, and returns `{ entry }`. `PATCH /v1/lexicon/<entryId>` updates those fields; `DELETE` returns `{ ok: true }`. Changes need authorship or a server owner role. Entries include `id`, `abbreviation`, `fullName`, `createdAt`, `updatedAt`, and `canEdit`. An identical existing pair is reused; a different replacement for an existing shared abbreviation is rejected.
 - `GET /v1/projects/<id>/glossary` returns `{ entries, canWrite, projectRepo }`. `POST` on the same path adds `{ abbreviation, fullName }`, returning `{ entry }`. `PATCH /v1/projects/<id>/glossary/<entryId>` updates the pair and returns `{ entry }`; `DELETE` returns `{ ok: true }`. Reads need project visibility; changes need write access. Legacy metadata fields remain stored for compatibility but are not shown in the shortcut UI.
 - `PATCH /v1/projects/<id>`: `notes` with write access; the rest (including `stages` and `reviewers`) as an owner. `reviewers` must be an object of stage name to GitHub usernames (up to five each); anything else is a 400.

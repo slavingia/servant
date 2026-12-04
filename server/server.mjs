@@ -770,7 +770,10 @@ let wikiStore;
 // A page's text may be up to WIKI_LIMITS.body characters, each up to four bytes, plus the JSON around it.
 const WIKI_BODY_LIMIT = WIKI_LIMITS.body * 4 + 4096;
 const wiki = () => wikiStore ??= createWikiStore({ file: path.join(DATA_DIR, "messages.db"), keepRecords: () => recordsPreservationEnabled((glossaryConfig || loadConfig()).recordsPreservation),
-  names: () => Object.fromEntries(Object.values(readState().users).map(person => [person.id, person.name])) });
+  names: () => Object.fromEntries(Object.values(readState().users).map(person => [person.id, person.name])),
+  // A project's documents: read by anyone in the project, changed by those who can write to it (docs/projects.md#documents).
+  access: (user, pid) => { const project = projectFor(user, pid); if (!project) return { read: false, write: false }; const data = projects().read(); return { read: true, write: accessOf(project, user, readState().users, data.people).canWrite }; },
+  projectName: pid => projects().byId(pid)?.name || pid });
 // Social media (docs/social.md). Posts from X and the replies to them live in their own file; the guide the agent
 // drafts from is a marked page of the wiki.
 let socialDb = null, socialRun = null, socialTimer = null, socialConfig = null;
@@ -909,7 +912,10 @@ function chatContextBase(chat) {
   const access = accessOf(project, users[chat.userId], users, data.people);
   // Whoever started the chat must still be in the project; otherwise the chat carries no project context.
   if (chat.mode !== "vibe" && !access.visible) return "";
-  return projectInstructions(project, { chat, asker: users[chat.userId], level: access.level, files: projectFiles(), full: agentRole(chat.role, loadConfig()) === "owner", users, people: data.people, prototypes: { dir: PROTOTYPES_DIR, url: prototypePreview(chat), kit: expandPath(project.path), backup: agentRole(chat.role, loadConfig()) === "owner" } });
+  // The project's shared documents (and the asker's own private ones) go with every turn, like its notes.
+  let documents = [];
+  try { if (users[chat.userId]) documents = wiki().forProject(project.id, users[chat.userId]); } catch { documents = []; }
+  return projectInstructions(project, { documents, chat, asker: users[chat.userId], level: access.level, files: projectFiles(), full: agentRole(chat.role, loadConfig()) === "owner", users, people: data.people, prototypes: { dir: PROTOTYPES_DIR, url: prototypePreview(chat), kit: expandPath(project.path), backup: agentRole(chat.role, loadConfig()) === "owner" } });
 }
 const documents = () => documentStore ??= createDocumentStore(path.join(DATA_DIR, "chat-files"), { keep: () => recordsPreservationEnabled(loadConfig().recordsPreservation) });
 let usageDb;
@@ -2533,8 +2539,12 @@ async function handle(req, res, cfg) {
   }
   // The wiki: every signed-in person reads and edits pages; the store checks who may delete. Mutations recheck
   // the device after awaiting the body.
-  if (parts[1] === "wiki") {
-    if (method === "GET" && parts.length === 2) return send(res, 200, { pages: wiki().list(user), limits: WIKI_LIMITS });
+  // Documents (docs/projects.md#documents); /v1/wiki is the same thing under its old name, for phones on older builds.
+  if (parts[1] === "documents" || parts[1] === "wiki") {
+    if (method === "GET" && parts.length === 2) {
+      const pid = url.searchParams.get("projectId");
+      return send(res, 200, { pages: wiki().list(user, pid === null ? {} : { projectId: pid }), limits: WIKI_LIMITS });
+    }
     if (method === "GET" && parts.length === 3) return send(res, 200, { page: wiki().get(parts[2], user) });
     if ((method === "POST" && parts.length === 2) || (method === "PATCH" && parts.length === 3)) {
       const body = await readAuthorizedBody(req, WIKI_BODY_LIMIT);
