@@ -110,7 +110,7 @@ export function LogEntry({ account, entry, busy, onClose, onChange }: { account:
     ["Jira issue", entry.jiraKey ?? ""],
   ] as [string, string][]).filter(([, value]) => value);
   return (
-    <Modal transparent animationType="slide" onRequestClose={onClose}>
+    <Modal transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.sheetWrap}>
         <Pressable accessibilityLabel="Close" accessibilityRole="button" style={StyleSheet.absoluteFill} onPress={onClose} />
         <View testID="log-details" accessibilityViewIsModal style={styles.sheet}>

@@ -522,6 +522,22 @@ in a desktop browser's phone view: check them on a phone
 - A row that is swiped sideways leaves up and down to the browser
   (`touch-action: pan-y`); a picture that is pinched owns every direction.
 
+## Motion
+
+Little moves, and what does has a reason: it shows that something is alive (the
+agent's status line, a loader that has waited long enough to be worth showing),
+or it follows a finger (a swiped row, a picture pulled away).
+
+- What is opened from the keyboard, or many times a day, opens at once. Search
+  (Cmd K) has no fade.
+- A sheet or dialog fades in. None slides: the dim layer behind it would slide
+  up with it.
+- What a finger lets go of slows to rest (`SETTLE_CURVE` in `swipe-row.ts`); it
+  does not start again from a standstill.
+- Nothing on a control takes longer than a fifth of a second. Only `transform`
+  and `opacity` move.
+- Reduce Motion keeps the words and the color and takes the movement away.
+
 ## Validation
 
 Run `npm run typecheck`, `npm run lint`, and `npm test` from `app/`. Export all

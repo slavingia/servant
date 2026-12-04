@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
-import { Animated, PanResponder } from "react-native";
-import { SETTLE_MS, swipePosition, swipeReveals } from "../lib/swipe-row";
+import { Animated, Easing, PanResponder } from "react-native";
+import { SETTLE_CURVE, SETTLE_MS, swipePosition, swipeReveals } from "../lib/swipe-row";
 import type { SwipeSurfaceProps } from "./SwipeSurface";
+
+// Quick at first, then slowing to rest (lib/swipe-row.ts). Someone who has asked their device for less motion gets
+// the row in its place at once; the phone's animation library does the same for them on its own.
+const SETTLE = Easing.bezier(...SETTLE_CURVE);
+const settleMs = () => (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? 0 : SETTLE_MS);
 
 // What the browser may still do with a touch on a row: scroll the list up and down. Sideways is the row's swipe.
 const SIDEWAYS_IS_OURS = { touchAction: "pan-y" } as object;
@@ -13,7 +18,7 @@ export function SwipeSurface({ open, width, enabled, onSettle, rowStyle, behind,
   const [x] = useState(() => new Animated.Value(0));
   const shown = useMemo(() => x.interpolate({ inputRange: [-1, 0], outputRange: [1, 0], extrapolate: "clamp" }), [x]);
   useEffect(() => {
-    const animation = Animated.timing(x, { toValue: open ? -width : 0, duration: SETTLE_MS, useNativeDriver: true });
+    const animation = Animated.timing(x, { toValue: open ? -width : 0, duration: settleMs(), easing: SETTLE, useNativeDriver: true });
     animation.start();
     return () => animation.stop();
   }, [open, width, x]);
@@ -22,7 +27,7 @@ export function SwipeSurface({ open, width, enabled, onSettle, rowStyle, behind,
     const settle = (reveal: boolean) => {
       onSettle(reveal);
       // Also settle when the requested open state hasn't changed.
-      Animated.timing(x, { toValue: reveal ? -width : 0, duration: SETTLE_MS, useNativeDriver: true }).start();
+      Animated.timing(x, { toValue: reveal ? -width : 0, duration: settleMs(), easing: SETTLE, useNativeDriver: true }).start();
     };
     return PanResponder.create({
       // Sideways only: a drag that starts up or down belongs to the list.

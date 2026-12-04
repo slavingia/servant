@@ -205,7 +205,9 @@ function SearchBar({ account, variant }: { account: Account; variant: "bar" | "s
       <Text style={styles.sidebarPlaceholder}>Search</Text>
       <Text style={styles.sidebarShortcut}>⌘K</Text>
     </Pressable> : null}
-    <Modal transparent visible={visible} animationType="fade" onRequestClose={close} onShow={() => input.current?.focus()}>
+    {/* No fade: search is opened from the keyboard (Cmd K) many times a day, and anything that plays each time makes
+        it feel slow. It is there the moment it is asked for. */}
+    <Modal transparent visible={visible} animationType="none" onRequestClose={close} onShow={() => input.current?.focus()}>
       {visible && mobile ? <StatusBar style={scheme === "dark" ? "light" : "dark"} /> : null}
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.modalRoot}>
         <View style={[styles.overlay, mobile && styles.mobileOverlay, { paddingTop: insets.top + (mobile ? 0 : variant === "sidebar" ? 96 : space.sm), paddingBottom: mobile ? 0 : Math.max(insets.bottom, space.sm) }]}>

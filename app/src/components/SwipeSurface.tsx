@@ -1,8 +1,11 @@
 import { useEffect, type ReactNode } from "react";
 import { type StyleProp, type ViewProps, type ViewStyle } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
-import Animated, { cancelAnimation, interpolate, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
-import { SETTLE_MS, swipePosition, swipeReveals } from "../lib/swipe-row";
+import Animated, { cancelAnimation, Easing, interpolate, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
+import { SETTLE_CURVE, SETTLE_MS, swipePosition, swipeReveals } from "../lib/swipe-row";
+
+// Quick at first, then slowing to rest (lib/swipe-row.ts). Plain numbers, so the gesture's own thread can use them.
+const [X1, Y1, X2, Y2] = SETTLE_CURVE;
 
 export type SwipeSurfaceProps = {
   /** Is the row slid open, showing what is behind it? */
@@ -29,7 +32,7 @@ export function SwipeSurface({ open, width, enabled, onSettle, rowStyle, behind,
   const x = useSharedValue(0);
   const from = useSharedValue(0);
   useEffect(() => {
-    x.set(withTiming(open ? -width : 0, { duration: SETTLE_MS }));
+    x.set(withTiming(open ? -width : 0, { duration: SETTLE_MS, easing: Easing.bezier(X1, Y1, X2, Y2) }));
   }, [open, width, x]);
   const pan = usePanGesture({
     enabled,
@@ -50,7 +53,7 @@ export function SwipeSurface({ open, width, enabled, onSettle, rowStyle, behind,
       // A drag taken away by something else closes the row.
       const reveal = !e.canceled && swipeReveals(from.get() + e.translationX, e.velocityX, width);
       // Also settle when the requested open state hasn't changed.
-      x.set(withTiming(reveal ? -width : 0, { duration: SETTLE_MS }));
+      x.set(withTiming(reveal ? -width : 0, { duration: SETTLE_MS, easing: Easing.bezier(X1, Y1, X2, Y2) }));
       runOnJS(onSettle)(reveal);
     },
   });

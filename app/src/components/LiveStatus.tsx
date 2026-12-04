@@ -69,7 +69,7 @@ export function FadeIn({ text, still, style, children }: { text: string; still: 
   const [shown] = useState(() => new Animated.Value(still ? 1 : 0));
   useEffect(() => {
     if (still) { shown.setValue(1); return; }
-    const anim = Animated.timing(shown, { toValue: 1, duration: 320, easing: Easing.out(Easing.quad), useNativeDriver: native });
+    const anim = Animated.timing(shown, { toValue: 1, duration: 200, easing: Easing.out(Easing.quad), useNativeDriver: native });
     anim.start();
     return () => anim.stop();
   }, [still, shown]);

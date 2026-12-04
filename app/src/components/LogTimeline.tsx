@@ -160,7 +160,7 @@ export function LogTimeline({ account, days, todos, more = false, loadingMore = 
         {more ? <View style={styles.more}><Button testID="log-more" label="Show earlier days" kind="link" compact busy={loadingMore} onPress={() => onMore?.()} /></View> : null}
       </View>
       {menu ? (
-        <Modal transparent animationType="slide" onRequestClose={() => setMenu(false)}>
+        <Modal transparent animationType="fade" onRequestClose={() => setMenu(false)}>
           <View style={styles.sheetWrap}>
             <Pressable accessibilityLabel="Close" accessibilityRole="button" style={StyleSheet.absoluteFill} onPress={() => setMenu(false)} />
             <View testID="log-menu-sheet" accessibilityViewIsModal style={styles.sheet}>
@@ -186,7 +186,7 @@ export function LogTimeline({ account, days, todos, more = false, loadingMore = 
         </Modal>
       ) : null}
       {reports ? (
-        <Modal transparent animationType="slide" onRequestClose={() => setReports(false)}>
+        <Modal transparent animationType="fade" onRequestClose={() => setReports(false)}>
           <View style={styles.sheetWrap}>
             <Pressable accessibilityLabel="Close" accessibilityRole="button" style={StyleSheet.absoluteFill} onPress={() => setReports(false)} />
             <View testID="log-copy-sheet" accessibilityViewIsModal style={styles.sheet}>

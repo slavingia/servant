@@ -4,6 +4,13 @@
 /** How long the row takes to slide open or shut once let go. */
 export const SETTLE_MS = 180;
 
+/**
+ * How the row moves in that time: quickly at first, then slowing to rest (a strong ease-out, as the control points
+ * of a cubic bezier). A row let go mid-swipe was already moving; the usual curve starts from a standstill, so the
+ * row seemed to stop under the finger and set off again.
+ */
+export const SETTLE_CURVE = [0.23, 1, 0.32, 1] as const;
+
 /** Where the row sits while dragged: never right of closed, never left of fully open. */
 export function swipePosition(from: number, dragged: number, width: number) {
   "worklet";
