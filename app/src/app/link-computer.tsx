@@ -141,7 +141,8 @@ const useStyles = createThemedStyles(({ colors, controls }) => StyleSheet.create
   lead: { ...typography.body, marginTop: space.xs, color: colors.muted },
   card: { marginTop: space.lg, padding: space.md, borderWidth: 1, borderColor: colors.line, borderRadius: radius.lg },
   link: { ...typography.bodyStrong, color: colors.ink, padding: space.sm, borderRadius: radius.md, backgroundColor: colors.subtle },
-  countdown: { ...typography.captionStrong, marginTop: space.sm, color: colors.muted },
+  // Digits of one width: "more" after the countdown holds still as the seconds change.
+  countdown: { ...typography.captionStrong, marginTop: space.sm, color: colors.muted, fontVariant: ["tabular-nums"] },
   doneRow: { flexDirection: "row", alignItems: "center", gap: space.xs },
   doneTitle: { ...typography.bodyStrong, color: colors.ink },
   replaceNote: { ...typography.caption, color: colors.muted, textAlign: "center", marginTop: -space.xs },

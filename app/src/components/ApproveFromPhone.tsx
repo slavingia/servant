@@ -71,7 +71,8 @@ const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   qr: { backgroundColor: "#FFFFFF", padding: space.sm, borderRadius: radius.md },
   codeLabel: { ...typography.caption, color: colors.muted, marginTop: space.md },
   code: { ...typography.display, letterSpacing: 4, color: colors.ink, marginTop: space.xxs },
-  expiry: { ...typography.caption, color: colors.muted, marginTop: space.xxs },
+  // The seconds count down in digits of one width, so the centered line holds still as they change.
+  expiry: { ...typography.caption, color: colors.muted, marginTop: space.xxs, fontVariant: ["tabular-nums"] },
   lead: { ...typography.body, color: colors.muted, textAlign: "center", marginTop: space.sm },
   error: { ...typography.body, color: colors.red, textAlign: "center", maxWidth: 340 },
   retry: { marginTop: space.lg, alignSelf: "stretch" },
