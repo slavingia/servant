@@ -9,7 +9,7 @@ import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { deleteDescription } from "../../lib/records-notice";
 import { SwipeRow } from "../../components/SwipeChannelRow";
 import { allFailed, forEachRow, rowsToMove } from "../../lib/archive-all";
-import { VIBE_CHOICE, choiceKey, defaultChoice, newChatOptions, resolveChoice } from "../../lib/new-chat-choice";
+import { choiceKey, newChatOptions, resolveChoice } from "../../lib/new-chat-choice";
 import { getItem } from "../../lib/storage";
 import { refreshProjects, useProjects } from "../../lib/projects-store";
 import { isSessionExpired, isSignedOut } from "../../lib/session-expiry-rules";
@@ -182,9 +182,7 @@ export default function Chats() {
 
   // One tap: a chat about the remembered choice (business owners always build prototypes).
   const start = () => {
-    const picked = projects && !projects.vibeCoder ? resolveChoice(projects, choice) : null;
-    // A chat no longer has an About picker to switch out of prototyping, so a remembered "Prototyping" starts a plain chat.
-    const project = picked === VIBE_CHOICE ? defaultChoice(projects) : picked;
+    const project = projects && !projects.vibeCoder ? resolveChoice(projects, choice) : null;
     setError(null);
     // Opens at once; the server makes the chat behind it (lib/new-chat.ts).
     openNewChat(account, newChatOptions(project));

@@ -1095,7 +1095,9 @@ const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   editingLabel: { ...typography.captionStrong, color: colors.muted, paddingTop: space.xs, paddingHorizontal: space.sm },
   // In a browser the box grows with what is in it (up to maxHeight), so a message put there for you (App preview's
   // asks, a forwarded quote) shows whole lines instead of one and a half.
-  input: { ...typography.typed, minHeight: 44, maxHeight: 144, paddingHorizontal: space.sm, paddingTop: space.sm, paddingBottom: space.xs, color: colors.ink, backgroundColor: colors.background, ...(Platform.OS === "web" ? { fieldSizing: "content" } : {}) } as object,
+  input: { ...typography.typed, minHeight: 44, maxHeight: 144, paddingHorizontal: space.sm, paddingTop: space.sm, paddingBottom: space.xs, color: colors.ink, backgroundColor: colors.background,
+    // The box around it shows focus, so the browser draws no ring of its own (in dark mode its outer edge is a black line).
+    ...(Platform.OS === "web" ? { fieldSizing: "content", outlineStyle: "none" } : {}) } as object,
   // The colored copy behind the box, and the box made see-through over it (caret stays visible).
   // The copy is positioned, so a browser draws it over a box that is not: the box is positioned too (inputOverlay)
   // and comes later, which puts it on top as it already is on a phone. The copy also lets clicks through, so a

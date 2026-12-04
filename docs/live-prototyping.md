@@ -146,7 +146,7 @@ The reply's commands start in the worktree (the app's folder in it), not in the 
 
 ## In the app
 
-**Prototype a change** is on the project's Preview tab, for a project with a `live` block, for someone who can write in it. It opens a chat with a panel beside the conversation (`components/LivePreview.tsx`):
+**Prototype a change** is on the project's Preview tab, and **Prototype the app** in the list a new chat's **About** opens, for a project with a `live` block, for someone who can write in it. It opens a chat with a panel beside the conversation (`components/LivePreview.tsx`):
 
 - While the app starts the panel says how far along it is: getting a copy of the code, installing what the app needs, starting the app. When no more can run at once it says so and keeps trying.
 - Then it shows the app at phone size. Above it are **Use**, **Comment** and **Edit**, a box to go to another screen by its path, and **Reload**. A comment, or edits made on the screen, are sent as a message in this chat: the agent is told which screen and what was pointed at, never the preview's address.
