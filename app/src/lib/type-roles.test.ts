@@ -39,7 +39,7 @@ test("one-off sizes use the nearest role", () => {
 test("initials in a small avatar are one letter that can be read", () => {
   const messaging = read("components/Messaging.tsx");
   assert.match(messaging, /const SMALL_AVATAR = 26;/);
-  assert.match(messaging, /\.slice\(0, small \? 1 : 2\)/);
+  assert.match(messaging, /initials\(name, small \? 1 : 2\)/);
   assert.match(messaging, /fontSize: Math\.round\(size \* \(small \? 0\.55 : 0\.4\)\)/);
   // The sidebar's 18-point avatar and a stage chip's 22: about 10 and 12 points, where two letters were 7 and 9.
   assert.ok(Math.round(18 * 0.55) >= 10 && Math.round(22 * 0.55) >= 12);

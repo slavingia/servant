@@ -45,6 +45,7 @@ import { parseForward } from "../lib/forward";
 import { SelectableText } from "./SelectableText";
 import { radius, space, typography, useTheme, createThemedStyles, linkUnderline } from "../lib/theme";
 import { openNewChat } from "../lib/new-chat";
+import { initials } from "../lib/initials";
 
 // What picking Agent does (server/messaging.mjs WORK_CHAT_INSTRUCTIONS): one agent, no hand-off to others.
 const AGENT_SUGGESTION_DETAIL = "Answers in a thread; bigger work gets its own chat";
@@ -99,12 +100,7 @@ function AvatarFace({ name, agent, size, userId, onBrand }: { name: string; agen
   if (photo) return <Image accessibilityElementsHidden importantForAccessibility="no" source={{ uri: photo }} style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: colors.subtle }} />;
   // Two initials at 0.4 of a small circle are under 10 points (7 in the sidebar's 18-point avatar); one is legible.
   const small = size < SMALL_AVATAR;
-  const initials = name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, small ? 1 : 2)
-    .map((w) => w[0]!.toUpperCase())
-    .join("");
+  const letters = initials(name, small ? 1 : 2);
   const tone = avatarTones[Array.from(name).reduce((hash, letter) => (hash * 31 + letter.codePointAt(0)!) >>> 0, 0) % avatarTones.length]!;
   return (
     <View
@@ -112,7 +108,7 @@ function AvatarFace({ name, agent, size, userId, onBrand }: { name: string; agen
       importantForAccessibility="no"
       style={[styles.avatar, { width: size, height: size, borderRadius: agent ? radius.sm : size / 2, backgroundColor: agent ? (onBrand ? colors.onBrand : colors.navy) : tone.background }]}
     >
-      {agent ? <AppIcon name="sparkles" size={size * 0.5} color={onBrand ? colors.navy : colors.onBrand} /> : <Text style={[styles.avatarText, { fontSize: Math.round(size * (small ? 0.55 : 0.4)), color: tone.foreground }]}>{initials || "?"}</Text>}
+      {agent ? <AppIcon name="sparkles" size={size * 0.5} color={onBrand ? colors.navy : colors.onBrand} /> : <Text style={[styles.avatarText, { fontSize: Math.round(size * (small ? 0.55 : 0.4)), color: tone.foreground }]}>{letters || "?"}</Text>}
     </View>
   );
 }

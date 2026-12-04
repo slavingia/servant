@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
 import { accountId } from "../lib/accounts-store";
+import { initials } from "../lib/initials";
 import { useSession } from "../lib/session";
 import { onBrandTint, radius, space, typography, createThemedStyles, useTheme } from "../lib/theme";
 import { AppIcon } from "./AppIcon";
@@ -26,7 +27,7 @@ export function ServerSwitcher({ sidebar = false }: { sidebar?: boolean }) {
   };
   return <>
     <Pressable accessibilityRole="button" accessibilityLabel={`Switch server, ${account.serverName}`} accessibilityState={{ expanded: open }} aria-expanded={open} onPress={() => { setError(null); setOpen(true); }} style={({ pressed }) => [styles.trigger, pressed && { opacity: 0.75 }]}>
-      <View style={[styles.mark, sidebar && { backgroundColor: onBrandTint.field }]}><Text style={[styles.initial, { color }]}>{account.serverName.slice(0, 1).toUpperCase() || "S"}</Text></View>
+      <View style={[styles.mark, sidebar && { backgroundColor: onBrandTint.field }]}><Text style={[styles.initial, { color }]}>{initials(account.serverName, 1) || "S"}</Text></View>
       <Text style={[styles.name, { color }]}>{account.serverName}</Text>
       <AppIcon name="chevronDown" size={16} color={color} />
     </Pressable>

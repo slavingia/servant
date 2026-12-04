@@ -199,6 +199,8 @@ with `more`, never with a character such as "✕" or "•••". Native tabs us
 platform symbols and system-managed touch targets.
 
 `Avatar` uses initials in a circle for people, with a radius of half its size.
+The initials are the first letter of the first two words (`lib/initials.ts`); an
+emoji before a name is skipped, never cut in half.
 Agent avatars use rounded squares. A stable name hash selects one of five
 `avatarTones` background/foreground pairs:
 
