@@ -43,7 +43,7 @@ import { tweetIds } from "../lib/tweet-embed";
 import { conversationPreview } from "../lib/conversation-preview";
 import { parseForward } from "../lib/forward";
 import { SelectableText } from "./SelectableText";
-import { radius, space, typography, useTheme, createThemedStyles, linkUnderline, nameDirection } from "../lib/theme";
+import { radius, space, typography, useTheme, createThemedStyles, linkUnderline, nameDirection, pressedDim } from "../lib/theme";
 import { openNewChat } from "../lib/new-chat";
 import { initials } from "../lib/initials";
 
@@ -359,14 +359,14 @@ export const PostRow = memo(function PostRow({ post, me, receipt, compact, onOpe
             </Pressable>;
           })}
         </View> : null}
-        {available && Platform.OS === "web" ? <Pressable accessibilityRole="button" accessibilityLabel={`Actions for ${post.user.name}'s message`} onPress={actions} style={styles.more}><Text selectable={false} style={styles.moreText}>•••</Text></Pressable> : null}
+        {available && Platform.OS === "web" ? <Pressable accessibilityRole="button" accessibilityLabel={`Actions for ${post.user.name}'s message`} onPress={actions} style={({ pressed }) => [styles.more, pressed && pressedDim]}><Text selectable={false} style={styles.moreText}>•••</Text></Pressable> : null}
         {onOpenThread && post.alsoInChannel && !post.deleted ? (
-          <Pressable accessibilityRole="button" accessibilityLabel={`${replyContext(post)}. View thread`} onPress={onOpenThread} style={styles.replies}>
+          <Pressable accessibilityRole="button" accessibilityLabel={`${replyContext(post)}. View thread`} onPress={onOpenThread} style={({ pressed }) => [styles.replies, pressed && pressedDim]}>
             <Text style={styles.repliesText}>View thread</Text>
           </Pressable>
         ) : null}
         {onOpenThread && post.replyCount > 0 ? (
-          <Pressable accessibilityRole="button" accessibilityLabel={`${post.replyCount} ${post.replyCount === 1 ? "reply" : "replies"}, open thread`} onPress={onOpenThread} style={styles.replies}>
+          <Pressable accessibilityRole="button" accessibilityLabel={`${post.replyCount} ${post.replyCount === 1 ? "reply" : "replies"}, open thread`} onPress={onOpenThread} style={({ pressed }) => [styles.replies, pressed && pressedDim]}>
             <Text style={styles.repliesText}>
               {post.replyCount} {post.replyCount === 1 ? "reply" : "replies"}
             </Text>
@@ -386,11 +386,11 @@ export const PostRow = memo(function PostRow({ post, me, receipt, compact, onOpe
           <ScrollView keyboardShouldPersistTaps="handled">
             <Text style={styles.menuAuthor}>{post.user.name}</Text>
             {post.text ? <>
-              <Pressable testID="message-copy" accessibilityRole="button" accessibilityLabel="Copy message" accessibilityState={{ disabled: copying }} disabled={copying} onPress={copy} style={styles.menuAction}>
+              <Pressable testID="message-copy" accessibilityRole="button" accessibilityLabel="Copy message" accessibilityState={{ disabled: copying }} disabled={copying} onPress={copy} style={({ pressed }) => [styles.menuAction, pressed && pressedDim]}>
                 <Text style={styles.menuActionText}>{copying ? "Copying…" : "Copy"}</Text>
               </Pressable>
               {copyStatus ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.copyStatus}>{copyStatus}</Text> : null}
-              <Pressable testID="message-select-text" accessibilityRole="button" onPress={() => setSelecting(!selecting)} style={styles.menuAction}>
+              <Pressable testID="message-select-text" accessibilityRole="button" onPress={() => setSelecting(!selecting)} style={({ pressed }) => [styles.menuAction, pressed && pressedDim]}>
                 <Text style={styles.menuActionText}>{selecting ? "Back to message actions" : "Select text"}</Text>
               </Pressable>
               {selecting
@@ -414,8 +414,8 @@ export const PostRow = memo(function PostRow({ post, me, receipt, compact, onOpe
                 return <Pressable key={emoji} accessibilityRole="button" accessibilityLabel={`${selected ? "Remove" : "Add"} ${name} reaction`} accessibilityState={{ selected, disabled: busy }} aria-pressed={selected} disabled={busy} onPress={() => choose(emoji!)} style={[styles.emojiButton, selected && styles.selectedReaction]}><Text style={styles.emoji}>{emoji}</Text></Pressable>;
               })}</View>
             </> : null}
-            {!selecting && options.map(option => <Pressable key={option.text} accessibilityRole="button" onPress={() => { setMenu(false); option.onPress(); }} style={styles.menuAction}><Text style={[styles.menuActionText, option.text === "Delete" && { color: colors.red }]}>{option.text}</Text></Pressable>)}
-            <Pressable accessibilityRole="button" onPress={() => setMenu(false)} style={styles.menuAction}><Text style={styles.menuActionText}>Cancel</Text></Pressable>
+            {!selecting && options.map(option => <Pressable key={option.text} accessibilityRole="button" onPress={() => { setMenu(false); option.onPress(); }} style={({ pressed }) => [styles.menuAction, pressed && pressedDim]}><Text style={[styles.menuActionText, option.text === "Delete" && { color: colors.red }]}>{option.text}</Text></Pressable>)}
+            <Pressable accessibilityRole="button" onPress={() => setMenu(false)} style={({ pressed }) => [styles.menuAction, pressed && pressedDim]}><Text style={styles.menuActionText}>Cancel</Text></Pressable>
           </ScrollView>
         </View>
       </View>
@@ -916,22 +916,22 @@ export function Composer({
         </View>
         {files.length ? <DraftAttachments files={files} disabled={busy || picking} onRemove={i => setFiles(old => old.filter((_, index) => index !== i))} /> : null}
         {!onCancel && allowAttachments && attachmentMenu ? <View style={styles.attachmentMenu}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Attach photos or videos" accessibilityState={{ disabled: busy || picking }} disabled={busy || picking} onPress={() => pick(true)} style={styles.attachmentChoice}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Attach photos or videos" accessibilityState={{ disabled: busy || picking }} disabled={busy || picking} onPress={() => pick(true)} style={({ pressed }) => [styles.attachmentChoice, pressed && pressedDim]}>
             <AppIcon name="plus" size={18} color={colors.ink} /><Text style={styles.attachmentText}>Photos & videos</Text>
           </Pressable>
-          {allowFileAttachments ? <Pressable accessibilityRole="button" accessibilityLabel="Attach files" accessibilityState={{ disabled: busy || picking }} disabled={busy || picking} onPress={() => pick(false)} style={styles.attachmentChoice}>
+          {allowFileAttachments ? <Pressable accessibilityRole="button" accessibilityLabel="Attach files" accessibilityState={{ disabled: busy || picking }} disabled={busy || picking} onPress={() => pick(false)} style={({ pressed }) => [styles.attachmentChoice, pressed && pressedDim]}>
             <AppIcon name="paperclip" size={18} color={colors.ink} /><Text style={styles.attachmentText}>Files</Text>
           </Pressable> : null}
-          {allowDocuments ? <Pressable accessibilityRole="button" accessibilityLabel="Attach documents or design files, up to 100 MB each" accessibilityState={{ disabled: busy || picking }} disabled={busy || picking} onPress={() => pick(false, true)} style={styles.attachmentChoice}>
+          {allowDocuments ? <Pressable accessibilityRole="button" accessibilityLabel="Attach documents or design files, up to 100 MB each" accessibilityState={{ disabled: busy || picking }} disabled={busy || picking} onPress={() => pick(false, true)} style={({ pressed }) => [styles.attachmentChoice, pressed && pressedDim]}>
             <AppIcon name="paperclip" size={18} color={colors.ink} /><Text style={styles.attachmentText}>Documents</Text>
           </Pressable> : null}
         </View> : null}
         <View style={styles.composerToolbar}>
-          {onCancel ? <Pressable accessibilityRole="button" onPress={onCancel} style={styles.cancel}><Text style={styles.cancelText}>Cancel</Text></Pressable>
-            : allowAttachments ? <Pressable accessibilityRole="button" accessibilityLabel={attachmentMenu ? "Close attachment options" : "Add attachments"} accessibilityState={{ disabled: busy || picking, expanded: attachmentMenu }} aria-expanded={attachmentMenu} disabled={busy || picking} onPress={() => setAttachmentMenu(open => !open)} style={[styles.attachmentButton, attachmentMenu && styles.attachmentButtonSelected]}>
+          {onCancel ? <Pressable accessibilityRole="button" onPress={onCancel} style={({ pressed }) => [styles.cancel, pressed && pressedDim]}><Text style={styles.cancelText}>Cancel</Text></Pressable>
+            : allowAttachments ? <Pressable accessibilityRole="button" accessibilityLabel={attachmentMenu ? "Close attachment options" : "Add attachments"} accessibilityState={{ disabled: busy || picking, expanded: attachmentMenu }} aria-expanded={attachmentMenu} disabled={busy || picking} onPress={() => setAttachmentMenu(open => !open)} style={({ pressed }) => [styles.attachmentButton, attachmentMenu && styles.attachmentButtonSelected, pressed && pressedDim]}>
               <AppIcon name={attachmentMenu ? "close" : "plus"} size={21} color={colors.muted} />
             </Pressable> : null}
-          {selection.end > selection.start && !dictation.listening ? <Pressable testID="composer-copy" accessibilityRole="button" accessibilityLabel="Copy the highlighted text" onPress={copySelected} style={styles.copySelected}>
+          {selection.end > selection.start && !dictation.listening ? <Pressable testID="composer-copy" accessibilityRole="button" accessibilityLabel="Copy the highlighted text" onPress={copySelected} style={({ pressed }) => [styles.copySelected, pressed && pressedDim]}>
             <AppIcon name="copy" size={17} color={colors.blue} /><Text style={styles.copySelectedText}>{copiedSelected ? "Copied" : "Copy"}</Text>
           </Pressable> : null}
           <Text style={[styles.composerHint, holdHint && styles.composerHintEnd]} numberOfLines={1} accessibilityLiveRegion="polite">{dictation.listening ? (dictation.partial || "Listening…") : picking ? "Adding attachment…" : holdHint ? "Hold to queue" : onCancel && enterSends ? "Esc to cancel, Enter to save" : ""}</Text>

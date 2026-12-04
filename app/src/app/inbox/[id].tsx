@@ -13,7 +13,7 @@ import { useSession } from "../../lib/session";
 import { useWideLayout } from "../../lib/layout";
 import { landingHref, useFeatures } from "../../lib/features";
 import { createInboxClient, inboxContactConfirmed, inboxDueLabel, inboxOverdue, inboxReplyEmailLine, pollInbox, type InboxCase } from "../../lib/secure-inbox";
-import { createThemedStyles, radius, space, typography } from "../../lib/theme";
+import { createThemedStyles, radius, space, typography, pressedDim } from "../../lib/theme";
 import { ServeLoader } from "../../components/ServeLoader";
 
 type CaseTab = "conversation" | "team" | "tasks" | "activity";
@@ -134,7 +134,7 @@ function CaseWorkspace({ account, id, initialTab }: { account: Account; id: stri
           <Button label="Details" accessibilityLabel="Case details" kind="link" compact onPress={() => setDetailsOpen(true)} />
         </View> : null}
 
-        {!writing ? <View style={styles.tabsRow}><View accessibilityRole="tablist" style={styles.tabs}>{TABS.map(item => <Pressable key={item.id} accessibilityRole="tab" accessibilityLabel={item.label} accessibilityState={{ selected: tab === item.id }} aria-selected={tab === item.id} onPress={() => setTab(item.id)} style={[styles.tab, tab === item.id && styles.tabOn]}><Text style={[styles.tabText, tab === item.id && styles.tabTextOn]}>{item.label}{item.id === "tasks" && workspace.openTaskCount ? ` · ${workspace.openTaskCount}` : ""}</Text></Pressable>)}</View></View> : null}
+        {!writing ? <View style={styles.tabsRow}><View accessibilityRole="tablist" style={styles.tabs}>{TABS.map(item => <Pressable key={item.id} accessibilityRole="tab" accessibilityLabel={item.label} accessibilityState={{ selected: tab === item.id }} aria-selected={tab === item.id} onPress={() => setTab(item.id)} style={({ pressed }) => [styles.tab, tab === item.id && styles.tabOn, pressed && pressedDim]}><Text style={[styles.tabText, tab === item.id && styles.tabTextOn]}>{item.label}{item.id === "tasks" && workspace.openTaskCount ? ` · ${workspace.openTaskCount}` : ""}</Text></Pressable>)}</View></View> : null}
 
         <CaseMessagePanel key="public-replies" client={client} id={id} audience="conversation" visitorName={conversation.name} active={tab === "conversation"} compact={mobile} onFocusChange={setComposing} onChanged={refresh} />
         <CaseMessagePanel key="private-team-notes" client={client} id={id} audience="team" visitorName={conversation.name} active={tab === "team"} compact={mobile} onFocusChange={setComposing} onChanged={refresh} />

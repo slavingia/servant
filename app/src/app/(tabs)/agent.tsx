@@ -19,7 +19,7 @@ import { useLiveActions } from "../../lib/live";
 import { openingChat, warmChats } from "../../lib/chat-cache";
 import { reuseEqual } from "../../lib/reuse-equal";
 import { setRowChange, withRowChanges, type RowChanges } from "../../lib/row-changes";
-import { radius, space, typography, useTheme, createThemedStyles, linkUnderline } from "../../lib/theme";
+import { radius, space, typography, useTheme, createThemedStyles, linkUnderline, pressedDim } from "../../lib/theme";
 import { activeAgentTurn, agentTurnLabel, liveAgentLine, replyTime, type AgentTurn, type ReplyTime } from '../../lib/agent-turns';
 import { useNow } from "../../lib/use-now";
 import { LiveStatus } from "../../components/LiveStatus";
@@ -210,7 +210,7 @@ export default function Chats() {
           <View>
             <View style={styles.header}>
               <Text accessibilityRole="header" style={styles.title}>Agent</Text>
-              <Pressable accessibilityRole="button" accessibilityLabel="New chat" onPress={() => void start()} style={styles.compose}>
+              <Pressable accessibilityRole="button" accessibilityLabel="New chat" onPress={() => void start()} style={({ pressed }) => [styles.compose, pressed && pressedDim]}>
                 <AppIcon name="compose" size={22} color={colors.ink} />
               </Pressable>
             </View>

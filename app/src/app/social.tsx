@@ -11,7 +11,7 @@ import type { Account } from "../lib/server";
 import { useSession } from "../lib/session";
 import { connectionLine, lengthLine, monthRange, undrafted, type SocialFilter, type SocialHome, type SocialPost, type SocialReply, type SocialSource } from "../lib/social";
 import { socialApi } from "../lib/social-api";
-import { createThemedStyles, radius, space, typography, useTheme } from "../lib/theme";
+import { createThemedStyles, radius, space, typography, useTheme, pressedDim } from "../lib/theme";
 
 export default function SocialScreen() {
   const { account } = useSession();
@@ -136,7 +136,7 @@ function Social({ account }: { account: Account }) {
   const connected = home?.connected !== false;
   const tabs = <View accessibilityRole="tablist" accessibilityLabel="Social" style={styles.tabs}>
     {(connected ? [["reply", "To reply", home?.counts.open], ["schedule", "Scheduled", home?.counts.scheduled]] as const : [["schedule", "Posts", home?.counts.scheduled]] as const).map(([id, label, count]) =>
-      <Pressable key={id} testID={`social-tab-${id}`} accessibilityRole="tab" accessibilityLabel={count ? `${label}, ${count}` : label} accessibilityState={{ selected: tab === id }} aria-selected={tab === id} onPress={() => setTab(id)} style={[styles.tab, tab === id && styles.tabOn]}>
+      <Pressable key={id} testID={`social-tab-${id}`} accessibilityRole="tab" accessibilityLabel={count ? `${label}, ${count}` : label} accessibilityState={{ selected: tab === id }} aria-selected={tab === id} onPress={() => setTab(id)} style={({ pressed }) => [styles.tab, tab === id && styles.tabOn, pressed && pressedDim]}>
         <Text style={[styles.tabText, tab === id && styles.tabTextOn]}>{count ? `${label} · ${count}` : label}</Text>
       </Pressable>)}
   </View>;
@@ -159,7 +159,7 @@ function Social({ account }: { account: Account }) {
 
     {tab === "reply" ? <>
       <View accessibilityRole="radiogroup" accessibilityLabel="Posts to show" style={styles.chips}>
-        {SHOWS.map(item => <Pressable key={item.id} testID={`social-show-${item.id}`} accessibilityRole="radio" accessibilityLabel={item.label} accessibilityState={{ checked: show === item.id }} aria-checked={show === item.id} onPress={() => setShow(item.id)} style={[styles.chip, show === item.id && styles.chipOn]}>
+        {SHOWS.map(item => <Pressable key={item.id} testID={`social-show-${item.id}`} accessibilityRole="radio" accessibilityLabel={item.label} accessibilityState={{ checked: show === item.id }} aria-checked={show === item.id} onPress={() => setShow(item.id)} style={({ pressed }) => [styles.chip, show === item.id && styles.chipOn, pressed && pressedDim]}>
           <Text style={[styles.chipText, show === item.id && styles.chipTextOn]}>{item.label}</Text>
         </Pressable>)}
       </View>

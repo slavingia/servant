@@ -5,7 +5,7 @@ import * as Haptics from "expo-haptics";
 import { boardColumns, columnAt, FILTER_PROPERTIES, filterBoard, filterChoices, pillText, propertyTitle, shortDue, splitPast, todayKey, withMove, type BoardColumn, type BoardFilter, type BoardIssue, type FilterProperty, type IssueBoardData } from "../lib/issue-board";
 import { getItem, setItem } from "../lib/storage";
 import { api, ServerError, type Account, type Project } from "../lib/server";
-import { radius, space, typography, useTheme, createThemedStyles } from "../lib/theme";
+import { radius, space, typography, useTheme, createThemedStyles, pressedDim } from "../lib/theme";
 import { AppIcon } from "./AppIcon";
 import { Button } from "./Button";
 import { IssueFilterSheet, type Anchor } from "./IssueFilterSheet";
@@ -196,7 +196,7 @@ export function IssueBoard({ account, project }: { account: Account; project: Pr
           <TextInput accessibilityLabel="Search issues" placeholder="Search" placeholderTextColor={colors.muted} value={filter} onChangeText={setFilter} autoFocus
             onKeyPress={e => { if (e.nativeEvent.key === "Escape") closeSearch(); }} onBlur={() => { if (!filter) setSearching(false); }}
             autoCapitalize="none" autoCorrect={false} style={styles.searchInput} />
-          <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={closeSearch} style={styles.iconButton}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={closeSearch} style={({ pressed }) => [styles.iconButton, pressed && pressedDim]}>
             <AppIcon name="close" size={16} color={colors.muted} />
           </Pressable>
         </View> : null}

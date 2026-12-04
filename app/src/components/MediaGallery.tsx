@@ -7,7 +7,7 @@ import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { request, ServerError, type Account, type Attachment } from "../lib/server";
 import { useSession } from "../lib/session";
 import { createMediaCache, formatFileSize, isPreviewImage, isPreviewVideo, MAX_FILE_BYTES, MAX_VIDEO_BYTES, mediaRoute, mergeMediaItems, readMediaPage, type MediaItem, type MediaScope } from "../lib/media";
-import { radius, space, typography } from "../lib/theme";
+import { radius, space, typography, pressedDim } from "../lib/theme";
 import { downloadDocument } from "../lib/document-upload";
 import { appMediaStore, mediaNamespace } from "../lib/media-disk";
 import { prefetch } from "../lib/media-store";
@@ -262,12 +262,12 @@ function GalleryContent({ account, scope, seeds, opened, onClose }: { account: A
       <View style={styles.headerCopy}>
         <Text style={styles.counter} accessibilityLiveRegion="polite">{selected ? `${index + 1} of ${items.length}${page.complete ? "" : " loaded"}` : "Conversation files"}</Text>
       </View>
-      <Pressable accessibilityRole="button" accessibilityLabel={Platform.OS === "web" ? "Download attachment" : "Share attachment"} accessibilityState={{ disabled: sharing || !selected, busy: sharing }} disabled={sharing || !selected} onPress={() => void share()} style={styles.shareButton}>
+      <Pressable accessibilityRole="button" accessibilityLabel={Platform.OS === "web" ? "Download attachment" : "Share attachment"} accessibilityState={{ disabled: sharing || !selected, busy: sharing }} disabled={sharing || !selected} onPress={() => void share()} style={({ pressed }) => [styles.shareButton, pressed && pressedDim]}>
         {sharing ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.actionText}>{Platform.OS === "web" ? "Save" : "Share"}</Text>}
       </Pressable>
     </Animated.View>
     {loading ? <View style={styles.notice}><ActivityIndicator size="small" color="#C5CFDB" /><Text style={styles.note}>Loading conversation files…</Text></View> : null}
-    {page.error ? <View style={styles.notice}><Text accessibilityRole="alert" style={styles.note}>{page.error}</Text><Pressable accessibilityRole="button" onPress={() => setAttempt(value => value + 1)} style={styles.retry}><Text style={styles.actionText}>Retry</Text></Pressable></View> : null}
+    {page.error ? <View style={styles.notice}><Text accessibilityRole="alert" style={styles.note}>{page.error}</Text><Pressable accessibilityRole="button" onPress={() => setAttempt(value => value + 1)} style={({ pressed }) => [styles.retry, pressed && pressedDim]}><Text style={styles.actionText}>Retry</Text></Pressable></View> : null}
     <View style={styles.viewport} onLayout={event => {
       const { width, height } = event.nativeEvent.layout;
       if (width > 0 && height > 0 && (width !== viewport.width || height !== viewport.height)) setViewport({ width, height });
@@ -313,7 +313,7 @@ function GalleryPage({ item, width, height, active, nearby, playingAllowed, auto
   const retry = () => { setDecodeError(false); content.retry(); };
   return <View style={{ width, height }} accessibilityElementsHidden={!active} importantForAccessibility={active ? "auto" : "no-hide-descendants"}>
     {video ? playingAllowed ? <GalleryVideo key={item.id} file={item} autoPlay={autoPlay} paused={busy} /> : <View style={styles.center}><Text style={styles.note}>Video</Text></View>
-      : image ? content.error || decodeError ? <View style={styles.center}><Text style={styles.emptyTitle}>Image unavailable</Text><Pressable accessibilityRole="button" onPress={retry} style={styles.fileAction}><Text style={styles.actionText}>Retry image</Text></Pressable></View>
+      : image ? content.error || decodeError ? <View style={styles.center}><Text style={styles.emptyTitle}>Image unavailable</Text><Pressable accessibilityRole="button" onPress={retry} style={({ pressed }) => [styles.fileAction, pressed && pressedDim]}><Text style={styles.actionText}>Retry image</Text></Pressable></View>
       : content.uri ? <View style={styles.zoom}>
         {/* Pinch works straight away: at 1x the content fits the frame, so a
             one-finger swipe still pages and pulls down to close; past 1x the
@@ -324,9 +324,9 @@ function GalleryPage({ item, width, height, active, nearby, playingAllowed, auto
             <Image source={{ uri: content.uri }} resizeMode="contain" accessibilityLabel={item.name} style={{ width, height }} onError={() => setDecodeError(true)} />
           </ScrollView>
           : <ZoomableImage key={`${item.id}:${fitCount}`} uri={content.uri} label={item.name} width={width} height={height} active={active} onZoomChange={onZoomChange} onError={() => setDecodeError(true)} />}
-        {active && zoomMode ? <Pressable accessibilityRole="button" accessibilityLabel="Fit image and return to swipe browsing" onPress={() => { setFitCount((count) => count + 1); onZoomChange(false); }} style={styles.zoomButton}><Text style={styles.actionText}>Fit</Text></Pressable> : null}
+        {active && zoomMode ? <Pressable accessibilityRole="button" accessibilityLabel="Fit image and return to swipe browsing" onPress={() => { setFitCount((count) => count + 1); onZoomChange(false); }} style={({ pressed }) => [styles.zoomButton, pressed && pressedDim]}><Text style={styles.actionText}>Fit</Text></Pressable> : null}
       </View> : <View style={styles.center}><ServeLoader size="large" /><Text style={styles.note}>Loading image…</Text></View>
-      : <View style={styles.center}><View style={styles.fileSymbol}><AppIcon name="paperclip" color="#C5CFDB" size={42} /></View><Text numberOfLines={3} style={styles.emptyTitle}>{item.name}</Text><Text style={styles.note}>{item.mime} · {formatFileSize(item.size)}</Text><Pressable accessibilityRole="button" accessibilityState={{ disabled: busy, busy }} disabled={busy} onPress={onOpenFile} style={styles.fileAction}><Text style={styles.actionText}>{busy ? "Opening…" : "Open file"}</Text></Pressable></View>}
+      : <View style={styles.center}><View style={styles.fileSymbol}><AppIcon name="paperclip" color="#C5CFDB" size={42} /></View><Text numberOfLines={3} style={styles.emptyTitle}>{item.name}</Text><Text style={styles.note}>{item.mime} · {formatFileSize(item.size)}</Text><Pressable accessibilityRole="button" accessibilityState={{ disabled: busy, busy }} disabled={busy} onPress={onOpenFile} style={({ pressed }) => [styles.fileAction, pressed && pressedDim]}><Text style={styles.actionText}>{busy ? "Opening…" : "Open file"}</Text></Pressable></View>}
   </View>;
 }
 

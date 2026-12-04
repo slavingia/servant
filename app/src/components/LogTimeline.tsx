@@ -10,7 +10,7 @@ import { LOG_REPORTS, logReport, type LogReportKind } from "../lib/log-reports";
 import { dayHeading, foldDay, withoutOpenProposals, timelineLine, timelineMeta, type TimelineDay, type TimelineEvent } from "../lib/log-timeline";
 import { api, ServerError, type Account, type Conversation, type TodoItem } from "../lib/server";
 import { logDraft } from "../lib/todo-list";
-import { radius, space, typography, useTheme, createThemedStyles } from "../lib/theme";
+import { radius, space, typography, useTheme, createThemedStyles, pressedDim } from "../lib/theme";
 
 // The Log, to read: a timeline of what happened, newest day first. Under each day, one row for each thing: finished,
 // started, blocked, time spent, logged, proposed, accepted, commented, reopened. The row says it as a sentence, with
@@ -102,7 +102,7 @@ export function LogTimeline({ account, days, todos, more = false, loadingMore = 
     const meta = timelineMeta(event, { project: showProject });
     const finished = event.kind === "done", stuck = event.kind === "blocked";
     return (
-      <Pressable key={event.id} testID={`log-event-${event.kind}`} accessibilityRole="button" accessibilityLabel={`${line}. ${meta}. Details`} onPress={() => setOpenId(event.todo.id)} style={styles.row}>
+      <Pressable key={event.id} testID={`log-event-${event.kind}`} accessibilityRole="button" accessibilityLabel={`${line}. ${meta}. Details`} onPress={() => setOpenId(event.todo.id)} style={({ pressed }) => [styles.row, pressed && pressedDim]}>
         <View style={styles.mark}>{finished ? <AppIcon name="check" size={18} color={colors.greenDark} strokeWidth={2.4} /> : stuck ? <AppIcon name="warning" size={18} color={colors.red} /> : <View style={styles.dot} />}</View>
         <View style={styles.words}>
           <Text style={finished ? styles.lineDone : styles.line}>{line}</Text>
@@ -116,7 +116,7 @@ export function LogTimeline({ account, days, todos, more = false, loadingMore = 
   const proposal = (t: TodoItem) => {
     const meta = [t.source?.title ? `From ${t.source.title}` : "", t.assignee?.name ? `For ${t.assignee.name}` : "", t.projectName ?? ""].filter(Boolean).join(" · ");
     return (
-      <Pressable key={t.id} testID={`log-proposed-${t.id}`} accessibilityRole="button" accessibilityLabel={`Proposed: ${t.text}. Details`} onPress={() => setOpenId(t.id)} style={styles.proposal}>
+      <Pressable key={t.id} testID={`log-proposed-${t.id}`} accessibilityRole="button" accessibilityLabel={`Proposed: ${t.text}. Details`} onPress={() => setOpenId(t.id)} style={({ pressed }) => [styles.proposal, pressed && pressedDim]}>
         <View style={styles.mark}><View style={styles.dot} /></View>
         <View style={styles.words}>
           <Text style={styles.line}>{t.text}</Text>

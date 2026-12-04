@@ -7,7 +7,7 @@ import { Button } from "../components/Button";
 import { DraftAttachments, pickAttachments, type DraftAttachment } from "../components/Attachments";
 import { useSession } from "../lib/session";
 import { api, type FeedbackReport } from "../lib/server";
-import { radius, space, typography, useTheme, createThemedStyles, linkUnderline } from "../lib/theme";
+import { radius, space, typography, useTheme, createThemedStyles, linkUnderline, pressedDim } from "../lib/theme";
 
 const labels: Record<string, string> = { queued: "Queued", working: "Sending", filed: "Sent to the team", released: "Fix released", needs_info: "More information needed", reviewed: "Reviewed", interrupted: "Needs retry" };
 
@@ -78,7 +78,7 @@ export default function Feedback() {
       {report.status === "interrupted" ? <Pressable accessibilityRole="button" onPress={async () => {
         try { await api.retryFeedback(account, report.id); setReports(await api.feedback(account)); }
         catch { setError("Couldn't retry. Please try again."); }
-      }}><Text style={styles.link}>Retry investigation</Text></Pressable> : null}
+      }} style={({ pressed }) => pressed && pressedDim}><Text style={styles.link}>Retry investigation</Text></Pressable> : null}
     </View>)}
   </ScrollView>;
 }

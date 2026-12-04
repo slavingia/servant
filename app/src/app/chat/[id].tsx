@@ -54,7 +54,7 @@ import { AppIcon, type AppIconName } from "../../components/AppIcon";
 import { SkeletonRows } from "../../components/Skeleton";
 import { ForwardSheet, type ForwardTarget } from "../../components/ForwardSheet";
 import * as Clipboard from "expo-clipboard";
-import { headerTitleType, radius, space, typography, useTheme, createThemedStyles, linkUnderline } from "../../lib/theme";
+import { headerTitleType, radius, space, typography, useTheme, createThemedStyles, linkUnderline, pressedDim } from "../../lib/theme";
 import { useWideLayout } from "../../lib/layout";
 import { Toggle } from "../../components/Toggle";
 import { SelectableText } from "../../components/SelectableText";
@@ -214,7 +214,7 @@ function HeaderTitle({ title, open, links, onPress }: { title: string; open: boo
   const maxWidth = wide ? undefined : Math.max(120, width - 150 - links * 44);
   return <Pressable testID="chat-title" accessibilityRole="button" accessibilityLabel={title}
     accessibilityHint={open ? "Hides the full title" : "Shows the full title"} accessibilityState={{ expanded: open }} aria-expanded={open}
-    onPress={onPress} style={{ maxWidth, flexShrink: 1, minHeight: 44, justifyContent: "center" }}>
+    onPress={onPress} style={({ pressed }) => [{ maxWidth, flexShrink: 1, minHeight: 44, justifyContent: "center" }, pressed && pressedDim]}>
     <Text numberOfLines={1} style={{ ...size, color: colors.ink }}>{title}</Text>
   </Pressable>;
 }
@@ -240,7 +240,7 @@ function filesHeader(id: string, title: string, tint: string, extra: HeaderLink[
     ? { unstable_headerRightItems: () => links.map(link => ({ type: "button" as const, label: link.accessibilityLabel ?? link.label, accessibilityLabel: link.accessibilityLabel,
         ...(link.icon && link.icon in HEADER_SYMBOL ? { icon: { type: "sfSymbol" as const, name: HEADER_SYMBOL[link.icon as keyof typeof HEADER_SYMBOL] } } : {}), tintColor: tint, labelStyle: { fontFamily: typography.label.fontFamily, color: tint, fontSize: typography.label.fontSize, fontWeight: "600" as const }, hidesSharedBackground: true, onPress: link.onPress })) }
     : { headerRight: () => <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs, paddingRight: Platform.OS === "web" ? space.xs : 0 }}>
-        {links.map(link => <Pressable key={link.testID} testID={link.testID} accessibilityRole="button" accessibilityLabel={link.accessibilityLabel ?? link.label} onPress={link.onPress} style={{ minHeight: 44, minWidth: 44, alignItems: "center", justifyContent: "center" }}>
+        {links.map(link => <Pressable key={link.testID} testID={link.testID} accessibilityRole="button" accessibilityLabel={link.accessibilityLabel ?? link.label} onPress={link.onPress} style={({ pressed }) => [{ minHeight: 44, minWidth: 44, alignItems: "center", justifyContent: "center" }, pressed && pressedDim]}>
           {link.icon ? <AppIcon name={link.icon} size={20} color={tint} /> : <Text style={{ ...typography.label, color: tint }}>{link.label}</Text>}
         </Pressable>)}
       </View> };
@@ -311,13 +311,13 @@ function PreviewPane({ url, version, stacked, onSave, onShare, comments = [] }: 
       </Pressable> : null}
       {/* Sharing sits with the prototype, not only under the chat's options: on a phone the prototype's own menu
           (the browser's, once it is opened full screen) is the first place people look, and it can't list this. */}
-      {onShare && !editing ? <Pressable testID="preview-share-prototype" accessibilityRole="button" accessibilityLabel="Share with a business owner" onPress={onShare} style={styles.previewBarLink}>
+      {onShare && !editing ? <Pressable testID="preview-share-prototype" accessibilityRole="button" accessibilityLabel="Share with a business owner" onPress={onShare} style={({ pressed }) => [styles.previewBarLink, pressed && pressedDim]}>
         <Text style={styles.headerLinkText}>Share</Text>
       </Pressable> : null}
-      {onSave ? <Pressable testID="edit-preview" accessibilityRole="button" accessibilityLabel={editing ? "Done editing" : "Edit the words and styles"} onPress={() => setEditing(e => !e)} style={styles.previewBarLink}>
+      {onSave ? <Pressable testID="edit-preview" accessibilityRole="button" accessibilityLabel={editing ? "Done editing" : "Edit the words and styles"} onPress={() => setEditing(e => !e)} style={({ pressed }) => [styles.previewBarLink, pressed && pressedDim]}>
         <Text style={styles.headerLinkText}>{editing ? "Done" : "Edit"}</Text>
       </Pressable> : null}
-      <Pressable accessibilityRole="button" accessibilityLabel={Platform.OS === "web" ? "Open preview in a new tab" : "Open preview full screen"} onPress={() => openPreview(url)} style={styles.previewBarLink}>
+      <Pressable accessibilityRole="button" accessibilityLabel={Platform.OS === "web" ? "Open preview in a new tab" : "Open preview full screen"} onPress={() => openPreview(url)} style={({ pressed }) => [styles.previewBarLink, pressed && pressedDim]}>
         <Text style={styles.headerLinkText}>{Platform.OS === "web" ? "Open" : "Full screen"}</Text>
       </Pressable>
     </View>
@@ -385,14 +385,14 @@ function OptionsSheet({ id, title, onRename, shared, projectId, projectShared, o
     finally { setSaving(false); }
   };
   return <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-    <Pressable accessibilityLabel="Close" style={styles.menuOverlay} onPress={onClose}>
+    <Pressable accessibilityLabel="Close" style={({ pressed }) => [styles.menuOverlay, pressed && pressedDim]} onPress={onClose}>
       <Pressable testID="chat-options" accessibilityViewIsModal style={styles.menuCard} onPress={() => {}}>
         {/* The whole title: a header has room for the start of it only. */}
         {naming === null ? <Text testID="chat-options-title" selectable accessibilityRole="header" style={styles.optionsTitle}>{title}</Text>
           : <TextInput testID="chat-name-input" accessibilityLabel="Chat name" value={naming} onChangeText={setNaming} autoFocus selectTextOnFocus maxLength={80}
             returnKeyType="done" onSubmitEditing={() => void rename()} editable={!saving} placeholder="Name this chat" placeholderTextColor={colors.muted} style={styles.nameInput} />}
         {onRename ? naming === null
-          ? <Pressable testID="rename-chat" accessibilityRole="button" disabled={saving} onPress={() => setNaming(title === "New chat" ? "" : title)} style={styles.menuAction}><Text style={styles.menuActionText}>Rename</Text></Pressable>
+          ? <Pressable testID="rename-chat" accessibilityRole="button" disabled={saving} onPress={() => setNaming(title === "New chat" ? "" : title)} style={({ pressed }) => [styles.menuAction, pressed && pressedDim]}><Text style={styles.menuActionText}>Rename</Text></Pressable>
           : <View style={styles.nameActions}>
             <Button label="Cancel" kind="secondary" compact disabled={saving} onPress={() => setNaming(null)} />
             <Button label="Save" compact disabled={saving || !naming.trim()} onPress={() => void rename()} />
@@ -407,7 +407,7 @@ function OptionsSheet({ id, title, onRename, shared, projectId, projectShared, o
         </View> : null}
         {error ? <Text accessibilityRole="alert" style={styles.shareError}>{error}</Text> : null}
         {projects && (projects.length > 0 || projectId) ? <>
-          <Pressable testID="chat-project" accessibilityRole="button" accessibilityState={{ expanded: choosing }} aria-expanded={choosing} disabled={saving} onPress={() => setChoosing(!choosing)} style={[styles.menuAction, styles.projectLine]}>
+          <Pressable testID="chat-project" accessibilityRole="button" accessibilityState={{ expanded: choosing }} aria-expanded={choosing} disabled={saving} onPress={() => setChoosing(!choosing)} style={({ pressed }) => [styles.menuAction, styles.projectLine, pressed && pressedDim]}>
             <Text style={styles.menuActionText}>Project</Text>
             <Text style={styles.turnDetail}>{current?.name ?? "None"}</Text>
           </Pressable>
@@ -435,11 +435,11 @@ function OptionsSheet({ id, title, onRename, shared, projectId, projectShared, o
             </View>
             <Button label="Remove" accessibilityLabel={`Remove ${m.name} from this chat`} kind="danger" compact onPress={() => onUninvite(m.id)} />
           </View>)}
-          <Pressable testID="add-people" accessibilityRole="button" onPress={onInvite} style={styles.menuAction}><Text style={styles.menuActionText}>Add people</Text></Pressable>
+          <Pressable testID="add-people" accessibilityRole="button" onPress={onInvite} style={({ pressed }) => [styles.menuAction, pressed && pressedDim]}><Text style={styles.menuActionText}>Add people</Text></Pressable>
         </> : null}
-        {onReview ? <Pressable testID="share-prototype" accessibilityRole="button" onPress={onReview} style={styles.menuAction}><Text style={styles.menuActionText}>Share with a business owner</Text></Pressable> : null}
-        <Pressable testID="open-files" accessibilityRole="button" onPress={() => { onClose(); router.push({ pathname: "/files", params: { kind: "chat", id, title } }); }} style={styles.menuAction}><Text style={styles.menuActionText}>Files</Text></Pressable>
-        <Pressable accessibilityRole="button" onPress={onClose} style={styles.menuAction}><Text style={styles.menuActionText}>Done</Text></Pressable>
+        {onReview ? <Pressable testID="share-prototype" accessibilityRole="button" onPress={onReview} style={({ pressed }) => [styles.menuAction, pressed && pressedDim]}><Text style={styles.menuActionText}>Share with a business owner</Text></Pressable> : null}
+        <Pressable testID="open-files" accessibilityRole="button" onPress={() => { onClose(); router.push({ pathname: "/files", params: { kind: "chat", id, title } }); }} style={({ pressed }) => [styles.menuAction, pressed && pressedDim]}><Text style={styles.menuActionText}>Files</Text></Pressable>
+        <Pressable accessibilityRole="button" onPress={onClose} style={({ pressed }) => [styles.menuAction, pressed && pressedDim]}><Text style={styles.menuActionText}>Done</Text></Pressable>
       </Pressable>
     </Pressable>
   </Modal>;
@@ -1090,7 +1090,7 @@ function ChatConversation({ account }: { account: Account }) {
       {/* A live prototype on a phone: the app and the chat are two tabs, each with the whole screen. */}
       {livePane && stacked ? <View accessibilityRole="tablist" style={styles.liveTabs}>
         {(["chat", "preview"] as const).map(key => <Pressable key={key} testID={`live-tab-${key}`} accessibilityRole="tab" accessibilityState={{ selected: liveTab === key }} aria-selected={liveTab === key}
-          onPress={() => setLiveTab(key)} style={[styles.liveTab, liveTab === key && styles.liveTabOn]}>
+          onPress={() => setLiveTab(key)} style={({ pressed }) => [styles.liveTab, liveTab === key && styles.liveTabOn, pressed && pressedDim]}>
           <Text style={[styles.liveTabText, liveTab === key && styles.liveTabTextOn]}>{key === "chat" ? "Chat" : "Preview"}</Text>
         </Pressable>)}
       </View> : null}
@@ -1263,12 +1263,12 @@ function MessageActions({ item, me, onReact, author, chatId, canForward, onForwa
     try { setCopied(await Clipboard.setStringAsync(text) ? "Copied" : "Couldn't copy"); } catch { setCopied("Couldn't copy"); }
   };
   return <>
-    <Pressable onLongPress={show} delayLongPress={400} accessible={false} style={style}>
+    <Pressable onLongPress={show} delayLongPress={400} accessible={false} style={({ pressed }) => [style, pressed && pressedDim]}>
       <View accessible accessibilityLabel={label} accessibilityHint={available ? "Touch and hold to copy or forward" : undefined}
         accessibilityActions={available ? [{ name: "activate", label: onReact ? "React, copy or forward" : "Copy or forward" }] : undefined} onAccessibilityAction={show} style={styles.actionsRow}>
         {children}
       </View>
-      {available && Platform.OS === "web" ? <Pressable testID={`message-actions-${item.id}`} accessibilityRole="button" accessibilityLabel={`Actions for ${author}'s message`} onPress={show} style={styles.more}><Text style={styles.moreText}>•••</Text></Pressable> : null}
+      {available && Platform.OS === "web" ? <Pressable testID={`message-actions-${item.id}`} accessibilityRole="button" accessibilityLabel={`Actions for ${author}'s message`} onPress={show} style={({ pressed }) => [styles.more, pressed && pressedDim]}><Text style={styles.moreText}>•••</Text></Pressable> : null}
     </Pressable>
     {open ? <Modal transparent animationType="fade" visible onRequestClose={() => setOpen(false)}>
       <View style={styles.menuOverlay}>
@@ -1286,11 +1286,11 @@ function MessageActions({ item, me, onReact, author, chatId, canForward, onForwa
           {selecting ? <ScrollView style={styles.selectScroll}>
             <SelectableText testID="message-selectable-text" style={styles.selectableText}>{text}</SelectableText>
           </ScrollView> : <>
-            {forwardable ? <Pressable testID="message-forward" accessibilityRole="button" onPress={forward} style={styles.menuAction}><Text style={styles.menuActionText}>Forward</Text></Pressable> : null}
-            {text ? <Pressable testID="message-copy" accessibilityRole="button" onPress={() => { void copy(); }} style={styles.menuAction}><Text style={styles.menuActionText}>Copy</Text></Pressable> : null}
+            {forwardable ? <Pressable testID="message-forward" accessibilityRole="button" onPress={forward} style={({ pressed }) => [styles.menuAction, pressed && pressedDim]}><Text style={styles.menuActionText}>Forward</Text></Pressable> : null}
+            {text ? <Pressable testID="message-copy" accessibilityRole="button" onPress={() => { void copy(); }} style={({ pressed }) => [styles.menuAction, pressed && pressedDim]}><Text style={styles.menuActionText}>Copy</Text></Pressable> : null}
             {copied ? <Text accessibilityRole="alert" style={styles.menuStatus}>{copied}</Text> : null}
           </>}
-          {text && Platform.OS !== "web" ? <Pressable testID="message-select-text" accessibilityRole="button" onPress={() => setSelecting(!selecting)} style={styles.menuAction}>
+          {text && Platform.OS !== "web" ? <Pressable testID="message-select-text" accessibilityRole="button" onPress={() => setSelecting(!selecting)} style={({ pressed }) => [styles.menuAction, pressed && pressedDim]}>
             <Text style={styles.menuActionText}>{selecting ? "Back to message actions" : "Select text"}</Text>
           </Pressable> : null}
         </View>

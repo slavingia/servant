@@ -3,7 +3,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-nati
 import { Button } from "./Button";
 import { CheckBox } from "./CheckBox";
 import type { PiiChoice } from "../lib/pii-warning";
-import { radius, space, typography, createThemedStyles } from "../lib/theme";
+import { radius, space, typography, createThemedStyles, pressedDim } from "../lib/theme";
 
 type Ask = (message: string, options?: { reportable?: boolean }) => Promise<PiiChoice>;
 
@@ -27,7 +27,7 @@ export function usePiiConfirm(): { ask: Ask; dialog: ReactNode } {
             <Text accessibilityRole="header" style={styles.title}>Send with sensitive information?</Text>
             <Text style={styles.description}>{state?.message ?? ""}</Text>
             {state?.reportable ? (
-              <Pressable testID="pii-not-sensitive" accessibilityRole="checkbox" accessibilityState={{ checked: wrong }} aria-checked={wrong} onPress={() => setWrong(v => !v)} style={styles.check}>
+              <Pressable testID="pii-not-sensitive" accessibilityRole="checkbox" accessibilityState={{ checked: wrong }} aria-checked={wrong} onPress={() => setWrong(v => !v)} style={({ pressed }) => [styles.check, pressed && pressedDim]}>
                 <CheckBox on={wrong} style={styles.box} />
                 <View style={styles.checkCopy}>
                   <Text style={styles.checkLabel}>This wasn't sensitive</Text>

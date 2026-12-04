@@ -19,7 +19,7 @@ import { emailLine } from "../../lib/person-email";
 import { EmailNote } from "../../components/EmailNote";
 import { roleLabel } from "../../lib/agent-roles";
 import type { RoleCosts, RoleLimits } from "../../lib/token-limit";
-import { radius, space, typography, useTheme, createThemedStyles, nameDirection } from "../../lib/theme";
+import { radius, space, typography, useTheme, createThemedStyles, nameDirection, pressedDim } from "../../lib/theme";
 
 export default function Members() {
   const styles = useStyles();
@@ -125,7 +125,7 @@ export default function Members() {
           </View>
           <Text aria-hidden={!reconnecting} accessibilityLiveRegion="polite" style={[styles.status, { opacity: reconnecting ? 1 : 0 }]}>Reconnecting…</Text>
           {/* Anyone can invite: everyone shares the same team link (only an owner can replace it). */}
-          <Pressable accessibilityRole="button" accessibilityLabel="Invite people" onPress={() => router.push("/invite")} style={styles.compose}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Invite people" onPress={() => router.push("/invite")} style={({ pressed }) => [styles.compose, pressed && pressedDim]}>
             <AppIcon name="addPerson" size={22} color={colors.ink} />
           </Pressable>
         </View>

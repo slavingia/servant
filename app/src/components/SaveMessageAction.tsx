@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { api, ServerError, type Account, type SavedMessage } from "../lib/server";
-import { createThemedStyles, space, typography, useTheme } from "../lib/theme";
+import { createThemedStyles, space, typography, useTheme, pressedDim } from "../lib/theme";
 import { AppIcon } from "./AppIcon";
 
 /** Mounted only while a message menu is open, so saved state is fresh across devices. */
@@ -56,16 +56,16 @@ export function SaveMessageAction({ account, messageId, onOpenSaved }: {
   const label = busy ? "Saving…" : item === undefined ? "Checking saved messages…" : item ? "Remove from saved" : "Save for later";
   return <View>
     <Pressable accessibilityRole="button" accessibilityState={{ disabled: busy || item === undefined, busy }}
-      disabled={busy || item === undefined} onPress={() => void toggle()} style={styles.action}>
+      disabled={busy || item === undefined} onPress={() => void toggle()} style={({ pressed }) => [styles.action, pressed && pressedDim]}>
       <AppIcon name="bookmark" size={18} color={item ? colors.red : colors.blueDark} />
       <Text style={[styles.actionText, item && styles.removeText]}>{label}</Text>
     </Pressable>
     {notice ? <Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text> : null}
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-    {error && item === undefined ? <Pressable accessibilityRole="button" onPress={() => { setError(null); setAttempt(v => v + 1); }} style={styles.action}>
+    {error && item === undefined ? <Pressable accessibilityRole="button" onPress={() => { setError(null); setAttempt(v => v + 1); }} style={({ pressed }) => [styles.action, pressed && pressedDim]}>
       <Text style={styles.actionText}>Try again</Text>
     </Pressable> : null}
-    {item ? <Pressable accessibilityRole="button" onPress={onOpenSaved} style={styles.action}>
+    {item ? <Pressable accessibilityRole="button" onPress={onOpenSaved} style={({ pressed }) => [styles.action, pressed && pressedDim]}>
       <Text style={styles.actionText}>View saved messages{item.completedAt !== null ? " · Completed" : ""}</Text>
     </Pressable> : null}
   </View>;

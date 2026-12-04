@@ -4,7 +4,7 @@ import { AppIcon } from "./AppIcon";
 import { Button } from "./Button";
 import { api, ServerError, type Account } from "../lib/server";
 import { commentBy, waitingLine, type PinnedComment } from "../lib/prototype-reviews";
-import { createThemedStyles, radius, space, typography, useTheme } from "../lib/theme";
+import { createThemedStyles, radius, space, typography, useTheme, pressedDim } from "../lib/theme";
 
 // What reviewers said about this chat's prototype, waiting above the message box until the person whose chat it is
 // decides (docs/prototype-reviews.md). The chat is the one place a prototype's work happens, so comments come here
@@ -42,7 +42,7 @@ export function ReviewComments({ account, chatId, comments, onAsked }: {
   return <View testID="review-comments" style={styles.box}>
     {comments.length > 1
       ? <Pressable testID="review-comments-toggle" accessibilityRole="button" accessibilityLabel={`${waitingLine(comments.length)}. ${open ? "Show only the newest" : "Show all"}`} accessibilityState={{ expanded: open }} aria-expanded={open}
-          onPress={() => setOpen(value => !value)} style={styles.head}>
+          onPress={() => setOpen(value => !value)} style={({ pressed }) => [styles.head, pressed && pressedDim]}>
           <Text style={styles.count}>{waitingLine(comments.length)}</Text>
           <AppIcon name={open ? "chevronDown" : "chevronRight"} size={16} color={colors.muted} />
         </Pressable>

@@ -1,7 +1,7 @@
 import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { safeUrl } from "../lib/message-format";
 import type { LinkPreview as Preview } from "../lib/server";
-import { radius, space, typography, createThemedStyles, linkUnderline } from "../lib/theme";
+import { radius, space, typography, createThemedStyles, linkUnderline, pressedDim } from "../lib/theme";
 
 // What a linked page says about itself, under the message that linked it. The server read the page once when
 // the message was posted (server/link-preview.mjs); showing this contacts nobody. It is words only: no picture.
@@ -10,7 +10,7 @@ export function LinkPreview({ preview }: { preview: Preview }) {
   const url = safeUrl(preview.url);
   if (!url || !preview.title) return null;
   return (
-    <Pressable accessibilityRole="link" accessibilityLabel={`${preview.title}, ${preview.site}`} onPress={() => void Linking.openURL(url).catch(() => {})} style={styles.card}>
+    <Pressable accessibilityRole="link" accessibilityLabel={`${preview.title}, ${preview.site}`} onPress={() => void Linking.openURL(url).catch(() => {})} style={({ pressed }) => [styles.card, pressed && pressedDim]}>
       <View style={styles.bar} />
       <View style={styles.copy}>
         {preview.site ? <Text style={styles.site}>{preview.site}</Text> : null}

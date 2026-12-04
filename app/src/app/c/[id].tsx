@@ -43,7 +43,7 @@ import { conversationHidden, landingHref, useFeatures } from "../../lib/features
 import { ChannelDetails } from "../channel-info";
 import { useWideLayout } from "../../lib/layout";
 import { useDetailsPanelOpen } from "../../lib/details-panel";
-import { radius, space, typography, useTheme, createThemedStyles, linkUnderline } from "../../lib/theme";
+import { radius, space, typography, useTheme, createThemedStyles, linkUnderline, pressedDim } from "../../lib/theme";
 import { AppIcon } from "../../components/AppIcon";
 import { channelVisibility } from "../../lib/channel-visibility";
 import { messagePlaceholder } from "../../lib/message-placeholder";
@@ -479,10 +479,10 @@ function OpenConversation({ account, id, compose }: { account: Account; id: stri
         loadedConversation && Platform.OS !== "ios"
           ? () => (
               <View style={styles.headerActions}>
-                <Pressable testID="open-files" accessibilityRole="button" onPress={onFiles} style={styles.headerAction}>
+                <Pressable testID="open-files" accessibilityRole="button" onPress={onFiles} style={({ pressed }) => [styles.headerAction, pressed && pressedDim]}>
                   <Text style={styles.headerLink}>Files</Text>
                 </Pressable>
-                {isChannel ? <Pressable accessibilityRole="button" onPress={onDetails} style={styles.headerAction}>
+                {isChannel ? <Pressable accessibilityRole="button" onPress={onDetails} style={({ pressed }) => [styles.headerAction, pressed && pressedDim]}>
                   <Text style={styles.headerLink}>Details</Text>
                 </Pressable> : null}
               </View>

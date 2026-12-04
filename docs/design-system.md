@@ -325,6 +325,12 @@ apart.
   300MB) and the newest 24 pictures in a conversation load eagerly. Video playback uses temporary private files
   or browser Blob URLs, released when the player closes.
 
+Every control answers a press the moment it lands: a row fills with `surface`,
+the Button has its own pressed look, and every other control dims
+(`pressedDim`, from the theme). A `Pressable` that does something and looks the
+same while it is pressed fails `press-feedback.test.ts`. The dim layer behind a
+sheet is the one thing that does not answer: it closes the sheet.
+
 ## Information architecture
 
 Primary tabs, in order:

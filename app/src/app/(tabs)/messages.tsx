@@ -12,7 +12,7 @@ import type { Conversation } from "../../lib/server";
 import { useSession } from "../../lib/session";
 import { openingConversation } from "../../lib/conversation-cache";
 import { landingHref, useFeatures } from "../../lib/features";
-import { radius, space, typography, useTheme, createThemedStyles } from "../../lib/theme";
+import { radius, space, typography, useTheme, createThemedStyles, pressedDim } from "../../lib/theme";
 
 export default function Messages() {
   // Under another screen the list is handed what it last showed until the changes pause (lib/hidden-screen.ts):
@@ -70,7 +70,7 @@ const MessageRows = memo(function MessageRows({ conversations, error, unreachabl
           <View>
             <View style={styles.header}>
               <Text accessibilityRole="header" style={styles.title}>Chats</Text>
-              <Pressable accessibilityRole="button" accessibilityLabel="New message" onPress={() => router.push("/new-message")} style={styles.compose}>
+              <Pressable accessibilityRole="button" accessibilityLabel="New message" onPress={() => router.push("/new-message")} style={({ pressed }) => [styles.compose, pressed && pressedDim]}>
                 <AppIcon name="compose" size={22} color={colors.ink} />
               </Pressable>
             </View>

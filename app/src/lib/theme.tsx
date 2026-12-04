@@ -17,6 +17,10 @@ export const radius = { sm: 6, md: 10, lg: 12, xl: 24, pill: 999 };
 // Spread it into any text style that is a link: `link: { ...typography.label, color: colors.blue, ...linkUnderline }`.
 export const linkUnderline: TextStyle = Platform.OS === "web" ? { textDecorationLine: "underline" } : {};
 
+// What a small control looks like while a finger or the pointer is down on it: every control answers a press the
+// moment it lands. A row fills with `colors.surface` instead; the Button has its own look (Button.tsx).
+export const pressedDim = { opacity: 0.7 } as const;
+
 // `typed` is text someone types: the body, but never under 16 in a phone's browser, which would zoom into the field
 // (typed-text.ts).
 const TOUCH_BROWSER = isTouchBrowser(Platform.OS, typeof window === "undefined" || !window.matchMedia ? undefined : query => window.matchMedia(query));

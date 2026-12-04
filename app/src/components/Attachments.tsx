@@ -6,7 +6,7 @@ import { File } from "expo-file-system";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import type { Attachment, LocalDocument, Upload } from "../lib/server";
 import type { SharedFile } from "../lib/share-payload";
-import { radius, space, typography, useTheme, createThemedStyles, linkUnderline } from "../lib/theme";
+import { radius, space, typography, useTheme, createThemedStyles, linkUnderline, pressedDim } from "../lib/theme";
 import { formatFileSize, isPreviewImage, isPreviewVideo, jpegPhotoUpload, MAX_FILE_BYTES, MAX_UPLOAD_BYTES, MAX_VIDEO_BYTES, uploadImageUri, uploadMediaMime, validateAttachmentSelection } from "../lib/media";
 import { PICTURE_MAX_HEIGHT, pictureBox, pictureSize, rememberSize, sameBox, sizeFor } from "../lib/picture-box";
 import { LOADER_DELAY_MS, LOADER_FADE_MS } from "../lib/serve-loop";
@@ -299,7 +299,7 @@ function ImageAttachment({ file, tiled }: { file: Attachment; tiled: boolean }) 
       </View>}
       <View style={styles.openBadge}><AppIcon name="plus" color={colors.white} size={15} /></View>
     </Pressable>
-    {failed ? <Pressable accessibilityRole="button" onPress={retry} style={styles.retry}><Text style={styles.retryText}>Retry image</Text></Pressable> : null}
+    {failed ? <Pressable accessibilityRole="button" onPress={retry} style={({ pressed }) => [styles.retry, pressed && pressedDim]}><Text style={styles.retryText}>Retry image</Text></Pressable> : null}
   </View>;
 }
 

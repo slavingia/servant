@@ -7,7 +7,7 @@ import { api, ServerError, type Account, type LogEvent, type TodoComment, type T
 import { releaseDate } from "../lib/releases";
 import { dueLine, historyLine, logDraft, loggedBy, pointsText, PRIORITY_LABEL, sortTodos, STAGE_LABEL, todoCountLine, todoMeta, todoStage, TYPE_LABEL } from "../lib/todo-list";
 import { savedWorkLabel } from "../lib/saved-report";
-import { radius, space, typography, createThemedStyles } from "../lib/theme";
+import { radius, space, typography, createThemedStyles, pressedDim } from "../lib/theme";
 
 // A recording's follow-ups in the log, to read: a plain list, open entries first. Nothing here adds, edits, moves,
 // ticks off or deletes an entry: the log is changed by telling Agent, and "Change with Agent" opens that chat with the
@@ -50,7 +50,7 @@ export function LogList({ account, todos, empty = "Nothing logged yet", about }:
     const from = t.proposed && t.source?.title ? `From ${t.source.title}` : "";
     const rest = [from, meta].filter(Boolean).join(" · ");
     return (
-      <Pressable key={t.id} testID={`log-entry-${t.id}`} accessibilityRole="button" accessibilityLabel={`${t.text}. ${STAGE_LABEL[todoStage(t)]}${stuck ? `, ${stuck}` : ""}. Details`} onPress={() => setOpenId(t.id)} style={[styles.row, finished && styles.rowDone]}>
+      <Pressable key={t.id} testID={`log-entry-${t.id}`} accessibilityRole="button" accessibilityLabel={`${t.text}. ${STAGE_LABEL[todoStage(t)]}${stuck ? `, ${stuck}` : ""}. Details`} onPress={() => setOpenId(t.id)} style={({ pressed }) => [styles.row, finished && styles.rowDone, pressed && pressedDim]}>
         <Text style={[styles.text, finished && styles.textDone]}>{t.text}</Text>
         {/* One quiet line: what stands out (blocked, when it is due), then who it is for and where it belongs. */}
         {stuck || due || rest ? <Text style={styles.meta}>

@@ -4,7 +4,7 @@ import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { SwipeSurface } from "./SwipeSurface";
 import { api, ServerError, type Account, type Conversation } from "../lib/server";
 import { useLiveActions } from "../lib/live";
-import { space, typography, useTheme, createThemedStyles } from "../lib/theme";
+import { space, typography, useTheme, createThemedStyles, pressedDim } from "../lib/theme";
 import { ConversationRow } from "./Messaging";
 import { AppIcon } from "./AppIcon";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -196,7 +196,7 @@ export function SwipeRow({ name, kind, archived, muted, open, busy, canDelete, l
     onLongPress: () => { if (!busy) onOpen(); },
     accessibilityActions: [...(onMute ? [{ name: "mute", label: muteLabel }] : []), { name: "archive", label: archiveLabel }, ...(onArchiveAll ? [{ name: "archive-all", label: everyLabel }] : []), ...(canDelete ? [{ name: "delete", label: `Delete ${kind}` }] : [])],
     onAccessibilityAction: (e) => { if (!busy) { if (e.nativeEvent.actionName === "mute") onMute?.(); if (e.nativeEvent.actionName === "archive") onArchive(); if (e.nativeEvent.actionName === "archive-all") onArchiveAll?.(); if (e.nativeEvent.actionName === "delete" && canDelete) onDelete(); } },
-    trailing: Platform.OS === "web" && !locked ? <Pressable disabled={busy} accessibilityRole="button" accessibilityLabel={`Actions for ${name}`} accessibilityState={{ expanded: open, disabled: busy }} aria-expanded={open} onPress={open ? onClose : onOpen} style={styles.more}><AppIcon name="more" size={18} color={colors.muted} /></Pressable> : undefined,
+    trailing: Platform.OS === "web" && !locked ? <Pressable disabled={busy} accessibilityRole="button" accessibilityLabel={`Actions for ${name}`} accessibilityState={{ expanded: open, disabled: busy }} aria-expanded={open} onPress={open ? onClose : onOpen} style={({ pressed }) => [styles.more, pressed && pressedDim]}><AppIcon name="more" size={18} color={colors.muted} /></Pressable> : undefined,
   };
   return (
     <View style={styles.root}>
@@ -207,13 +207,13 @@ export function SwipeRow({ name, kind, archived, muted, open, busy, canDelete, l
         behindStyle={styles.actions}
         behindProps={{ ...(Platform.OS === "web" ? { "aria-hidden": !open } : { accessibilityElementsHidden: !open, importantForAccessibility: open ? "auto" as const : "no-hide-descendants" as const }), pointerEvents: open && !busy ? "auto" : "none" }}
         behind={<>
-          {onMute ? <Pressable disabled={!open || busy} accessibilityRole="button" accessibilityLabel={`${muteLabel} ${name}`} onPress={onMute} style={[styles.action, styles.mute]}>
+          {onMute ? <Pressable disabled={!open || busy} accessibilityRole="button" accessibilityLabel={`${muteLabel} ${name}`} onPress={onMute} style={({ pressed }) => [styles.action, styles.mute, pressed && pressedDim]}>
             <Text style={styles.label}>{muteLabel}</Text>
           </Pressable> : null}
-          <Pressable disabled={!open || busy} accessibilityRole="button" accessibilityLabel={`${archiveLabel} ${name}`} accessibilityHint={archiveAll ? `Hold to ${everyLabel.toLowerCase()}` : undefined} onPress={onArchive} onLongPress={onArchiveAll ? archiveAll : undefined} delayLongPress={450} style={[styles.action, styles.archive]}>
+          <Pressable disabled={!open || busy} accessibilityRole="button" accessibilityLabel={`${archiveLabel} ${name}`} accessibilityHint={archiveAll ? `Hold to ${everyLabel.toLowerCase()}` : undefined} onPress={onArchive} onLongPress={onArchiveAll ? archiveAll : undefined} delayLongPress={450} style={({ pressed }) => [styles.action, styles.archive, pressed && pressedDim]}>
             <Text style={styles.label}>{archiveLabel}</Text>
           </Pressable>
-          {canDelete ? <Pressable disabled={!open || busy} accessibilityRole="button" accessibilityLabel={`Delete ${name}`} onPress={onDelete} style={[styles.action, styles.delete]}>
+          {canDelete ? <Pressable disabled={!open || busy} accessibilityRole="button" accessibilityLabel={`Delete ${name}`} onPress={onDelete} style={({ pressed }) => [styles.action, styles.delete, pressed && pressedDim]}>
             <Text style={styles.label}>Delete</Text>
           </Pressable> : null}
         </>}>

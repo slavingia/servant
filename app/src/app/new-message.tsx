@@ -9,7 +9,7 @@ import { CheckBox } from "../components/CheckBox";
 import { api, ServerError, type Person } from "../lib/server";
 import { useSession } from "../lib/session";
 import { landingHref, useFeatures } from "../lib/features";
-import { radius, space, typography, useTheme, createThemedStyles, nameDirection } from "../lib/theme";
+import { radius, space, typography, useTheme, createThemedStyles, nameDirection, pressedDim } from "../lib/theme";
 import { ServeLoader } from "../components/ServeLoader";
 
 // Pick one person for a direct message, or a few for a group message.
@@ -64,7 +64,7 @@ export default function NewMessage() {
       {!picked.length ? <Text style={styles.intro}>Up to 8 people</Text> : null}
       {picked.length ? <View style={styles.selection}>
         <Text accessibilityLiveRegion="polite" style={styles.selectionCount}>{picked.length} of 8 selected</Text>
-        <ScrollView horizontal contentContainerStyle={styles.chips} keyboardShouldPersistTaps="handled">{picked.map(id => <Pressable key={id} disabled={busy} accessibilityState={{ disabled: busy }} accessibilityRole="button" accessibilityLabel={`Remove ${people?.find(p => p.id === id)?.name ?? "person"}`} onPress={() => toggle(id)} style={styles.chip}>
+        <ScrollView horizontal contentContainerStyle={styles.chips} keyboardShouldPersistTaps="handled">{picked.map(id => <Pressable key={id} disabled={busy} accessibilityState={{ disabled: busy }} accessibilityRole="button" accessibilityLabel={`Remove ${people?.find(p => p.id === id)?.name ?? "person"}`} onPress={() => toggle(id)} style={({ pressed }) => [styles.chip, pressed && pressedDim]}>
           <Text style={styles.chipText}>{people?.find(p => p.id === id)?.name ?? "Person"}</Text><AppIcon name="close" size={14} color={colors.blueDark} />
         </Pressable>)}</ScrollView>
       </View> : null}

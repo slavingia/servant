@@ -1,5 +1,5 @@
 import { Platform, Pressable, StyleSheet, Switch, View } from "react-native";
-import { radius, useTheme, createThemedStyles } from "../lib/theme";
+import { radius, useTheme, createThemedStyles, pressedDim } from "../lib/theme";
 
 // The one switch. It sits at the end of a row whose words say what it turns on; `label` is those words for a
 // screen reader. A phone draws its own switch. A browser and the Mac app draw the track and thumb below inside
@@ -32,7 +32,7 @@ export function Toggle({ label, hint, value, onValueChange, disabled, offColor, 
   } } as object;
   return (
     <Pressable testID={testID} accessibilityRole="switch" accessibilityLabel={label} accessibilityHint={hint} aria-checked={value} aria-disabled={!!disabled}
-      disabled={!!disabled} onPress={() => onValueChange(!value)} {...space} style={[styles.target, disabled && styles.off]}>
+      disabled={!!disabled} onPress={() => onValueChange(!value)} {...space} style={({ pressed }) => [styles.target, disabled && styles.off, pressed && pressedDim]}>
       <SwitchPicture on={value} offColor={offColor} />
     </Pressable>
   );

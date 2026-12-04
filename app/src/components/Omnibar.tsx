@@ -7,7 +7,7 @@ import { api, ServerError, type Account, type Chat, type Conversation, type Pers
 import { useSession } from "../lib/session";
 import { useFeatures } from "../lib/features";
 import { matchesQuery, omnibarShortcuts, searchExcerpt, SEARCH_FILTERS_HINT, splitSearch } from "../lib/omnibar";
-import { onBrandTint, radius, space, typography, useTheme, createThemedStyles, linkUnderline, nameDirection } from "../lib/theme";
+import { onBrandTint, radius, space, typography, useTheme, createThemedStyles, linkUnderline, nameDirection, pressedDim } from "../lib/theme";
 import { Button } from "./Button";
 import { AppIcon, type AppIconName } from "./AppIcon";
 
@@ -224,7 +224,7 @@ function SearchBar({ account, variant }: { account: Account; variant: "bar" | "s
                 }}
                 onSubmitEditing={() => { if (results[selected]) void activate(results[selected]); }}
                 style={styles.input} />
-              <Pressable accessibilityRole="button" onPress={close} style={styles.cancel}><Text style={styles.cancelText}>Cancel</Text></Pressable>
+              <Pressable accessibilityRole="button" onPress={close} style={({ pressed }) => [styles.cancel, pressed && pressedDim]}><Text style={styles.cancelText}>Cancel</Text></Pressable>
             </View>
             <View style={styles.context}>
               <Text style={styles.contextText}>{account.serverName}</Text>

@@ -10,7 +10,7 @@ import { useSession } from "../lib/session";
 import { openNewChat } from "../lib/new-chat";
 import { useWideLayout } from "../lib/layout";
 import { cleanPreviewPath, commentAsk, editsAsk, reviewerAsk, type PreviewChanges, type PreviewSpot } from "../lib/app-preview";
-import { createThemedStyles, radius, space, typography, useTheme } from "../lib/theme";
+import { createThemedStyles, radius, space, typography, useTheme, pressedDim } from "../lib/theme";
 
 // App preview (docs/app-preview.md): the project's app running in the browser, at phone size. Use it as normal,
 // switch to Comment and click anything (or right-click it any time) to ask the agent about that spot, or switch to
@@ -114,7 +114,7 @@ export default function AppPreviewScreen() {
         <ModeSegments bridge={bridge} />
         {wide ? <View accessibilityRole="radiogroup" accessibilityLabel="Screen size" style={styles.segments}>
           {(Object.keys(SIZES) as (keyof typeof SIZES)[]).map(k => <Pressable key={k} accessibilityRole="radio" accessibilityState={{ checked: size === k }} aria-checked={size === k}
-            onPress={() => { setSize(k); bridge.setSpot(null); }} style={[styles.segment, size === k && styles.segmentOn]}>
+            onPress={() => { setSize(k); bridge.setSpot(null); }} style={({ pressed }) => [styles.segment, size === k && styles.segmentOn, pressed && pressedDim]}>
             <Text style={[styles.segmentText, size === k && styles.segmentTextOn]}>{k === "phone" ? "Phone" : "Tablet"}</Text>
           </Pressable>)}
         </View> : null}

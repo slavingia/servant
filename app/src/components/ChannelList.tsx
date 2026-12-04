@@ -25,7 +25,7 @@ import { useLiveActions, useLiveList } from "../lib/live";
 import { useSession } from "../lib/session";
 import { openingConversation } from "../lib/conversation-cache";
 import { landingHref, useFeatures } from "../lib/features";
-import { radius, space, typography, useTheme, createThemedStyles, linkUnderline } from "../lib/theme";
+import { radius, space, typography, useTheme, createThemedStyles, linkUnderline, pressedDim } from "../lib/theme";
 import { ServeLoader } from "./ServeLoader";
 
 type HomeRow =
@@ -218,17 +218,17 @@ const ChannelRows = memo(function ChannelRows({ archived, conversations, error, 
             const expanded = isProjects ? projectsOpen : isChannels ? channelsOpen : dmsOpen;
             const title = isProjects ? "Projects" : isChannels ? "Channels" : "Chats";
             return <View style={styles.section}>
-              <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ expanded }} aria-expanded={expanded} onPress={() => { closeRow(); if (isProjects) setProjectsOpen(value => !value); else if (isChannels) setChannelsOpen(value => !value); else setDmsOpen(value => !value); }} style={styles.sectionToggle}>
+              <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ expanded }} aria-expanded={expanded} onPress={() => { closeRow(); if (isProjects) setProjectsOpen(value => !value); else if (isChannels) setChannelsOpen(value => !value); else setDmsOpen(value => !value); }} style={({ pressed }) => [styles.sectionToggle, pressed && pressedDim]}>
                 <AppIcon name={expanded ? "chevronDown" : "chevronRight"} size={16} color={colors.muted} />
                 <Text style={styles.sectionTitle}>{title}</Text>
               </Pressable>
-              {isChannels && reordering ? <Pressable accessibilityRole="button" accessibilityLabel="Done reordering" onPress={() => setReordering(false)} style={styles.sortButton}>
+              {isChannels && reordering ? <Pressable accessibilityRole="button" accessibilityLabel="Done reordering" onPress={() => setReordering(false)} style={({ pressed }) => [styles.sortButton, pressed && pressedDim]}>
                 <Text style={styles.doneText}>Done</Text>
-              </Pressable> : isChannels ? <Pressable accessibilityRole="button" accessibilityLabel={`Sort channels, ${CHANNEL_SORTS.find(s => s.value === sort)?.label}`} onPress={() => { closeRow(); setSortOpen(true); }} style={styles.sortButton}>
+              </Pressable> : isChannels ? <Pressable accessibilityRole="button" accessibilityLabel={`Sort channels, ${CHANNEL_SORTS.find(s => s.value === sort)?.label}`} onPress={() => { closeRow(); setSortOpen(true); }} style={({ pressed }) => [styles.sortButton, pressed && pressedDim]}>
                 <Text style={styles.sortText}>{CHANNEL_SORTS.find(s => s.value === sort)?.label}</Text>
                 <AppIcon name="chevronDown" size={14} color={colors.muted} />
               </Pressable> : null}
-              {isChannels && reordering ? null : <Pressable accessibilityRole="button" accessibilityLabel={isProjects ? "New project" : isChannels ? "Create a channel" : "New message"} onPress={() => { if (isProjects) setNaming(true); else router.push(isChannels ? "/new-channel" : "/new-message"); }} style={styles.iconButton}>
+              {isChannels && reordering ? null : <Pressable accessibilityRole="button" accessibilityLabel={isProjects ? "New project" : isChannels ? "Create a channel" : "New message"} onPress={() => { if (isProjects) setNaming(true); else router.push(isChannels ? "/new-channel" : "/new-message"); }} style={({ pressed }) => [styles.iconButton, pressed && pressedDim]}>
                 <AppIcon name="plus" size={18} color={colors.muted} />
               </Pressable>}
             </View>;

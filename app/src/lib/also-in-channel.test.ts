@@ -39,6 +39,6 @@ test("the screens use these rules", () => {
   assert.match(thread, /if \(alsoThis\) setAlso\(true\);/, "a reply that did not go gets its choice back");
   assert.match(api, /threadRoot && alsoInChannel \? \{ alsoInChannel: true \} : \{\}/, "only a thread reply can ask for it");
   assert.match(messaging, /onOpenThread \? replyContext\(post\) : "Also sent to the conversation"/, "what it answers in the conversation; that it was also sent, in the thread");
-  assert.match(messaging, /onOpenThread && post\.alsoInChannel && !post\.deleted \? \(\n\s+<Pressable[^\n]+onPress=\{onOpenThread\} style=\{styles\.replies\}>\n\s+<Text style=\{styles\.repliesText\}>View thread<\/Text>/);
+  assert.match(messaging, /onOpenThread && post\.alsoInChannel && !post\.deleted \? \(\n\s+<Pressable[^\n]+onPress=\{onOpenThread\} style=\{\(\{ pressed \}\) => \[styles\.replies, pressed && pressedDim\]\}>\n\s+<Text style=\{styles\.repliesText\}>View thread<\/Text>/);
   assert.match(messaging, /Also sent to the conversation/);
 });

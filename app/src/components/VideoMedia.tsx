@@ -7,7 +7,7 @@ import { AppState, Platform, Pressable, StyleSheet, Text, View } from "react-nat
 import Svg, { Path } from "react-native-svg";
 import type { Attachment } from "../lib/server";
 import { formatFileSize } from "../lib/media";
-import { radius, space, typography } from "../lib/theme";
+import { radius, space, typography, pressedDim } from "../lib/theme";
 import { useMediaGallery } from "./MediaGalleryContext";
 import { ServeLoader } from "./ServeLoader";
 
@@ -166,7 +166,7 @@ function Playback({ uri, name, autoPlay, paused, onRetry, onSize, compact = fals
 }
 
 function VideoError({ text, onRetry, compact = false }: { text: string; onRetry: () => void; compact?: boolean }) {
-  return <View style={styles.center}>{compact ? null : <Text style={styles.errorTitle}>Video unavailable</Text>}<Text style={styles.note}>{text}</Text><Pressable accessibilityRole="button" onPress={onRetry} style={styles.retry}><Text style={styles.retryText}>Retry video</Text></Pressable></View>;
+  return <View style={styles.center}>{compact ? null : <Text style={styles.errorTitle}>Video unavailable</Text>}<Text style={styles.note}>{text}</Text><Pressable accessibilityRole="button" onPress={onRetry} style={({ pressed }) => [styles.retry, pressed && pressedDim]}><Text style={styles.retryText}>Retry video</Text></Pressable></View>;
 }
 
 const styles = StyleSheet.create({

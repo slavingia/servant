@@ -11,7 +11,7 @@ import { accountId, api, ServerError, type Recording } from "../../lib/server";
 import { useSession } from "../../lib/session";
 import { deleteDescription } from "../../lib/records-notice";
 import { shortTime } from "../../lib/time-label";
-import { radius, space, typography, createThemedStyles, linkUnderline } from "../../lib/theme";
+import { radius, space, typography, createThemedStyles, linkUnderline, pressedDim } from "../../lib/theme";
 import { ServeLoader } from "../../components/ServeLoader";
 
 /** One voice memo: what it was about, the notes, to-dos and the transcript. */
@@ -146,7 +146,7 @@ function RecordingDetailContent() {
       </View>)}
       </> : null}
       {recording.transcript ? <>
-        <Pressable accessibilityRole="button" accessibilityState={{ expanded: showTranscript }} aria-expanded={showTranscript} onPress={() => setShowTranscript(s => !s)} style={styles.toggle}><Text style={styles.link}>{showTranscript ? "Hide transcript" : "Show transcript"}</Text></Pressable>
+        <Pressable accessibilityRole="button" accessibilityState={{ expanded: showTranscript }} aria-expanded={showTranscript} onPress={() => setShowTranscript(s => !s)} style={({ pressed }) => [styles.toggle, pressed && pressedDim]}><Text style={styles.link}>{showTranscript ? "Hide transcript" : "Show transcript"}</Text></Pressable>
         {showTranscript ? <Text selectable style={styles.transcript}>{recording.transcript}</Text> : null}
       </> : null}
     </> : null}

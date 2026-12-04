@@ -10,7 +10,7 @@ import { logDraft, todoFilterSummary } from "../lib/todo-list";
 import { useFeatures } from "../lib/features";
 import { useProjects } from "../lib/projects-store";
 import { api, ServerError, type Account, type TodoItem } from "../lib/server";
-import { radius, space, typography, createThemedStyles } from "../lib/theme";
+import { radius, space, typography, createThemedStyles, pressedDim } from "../lib/theme";
 import { ServeLoader } from "./ServeLoader";
 
 // The Log (docs/log.md): a timeline of what happened, newest day first, for every entry you can see. Yours, the ones for you, and
@@ -82,7 +82,7 @@ export function LogView({ account, params, fixed = false }: { account: Account; 
   const list = projects?.list ?? [];
   const chosen = list.find(p => p.id === project);
   const chip = (label: string, on: boolean, press: () => void) => (
-    <Pressable key={label} accessibilityRole="radio" accessibilityState={{ checked: on }} aria-checked={on} accessibilityLabel={label} onPress={press} style={[styles.chip, on && styles.chipOn]}>
+    <Pressable key={label} accessibilityRole="radio" accessibilityState={{ checked: on }} aria-checked={on} accessibilityLabel={label} onPress={press} style={({ pressed }) => [styles.chip, on && styles.chipOn, pressed && pressedDim]}>
       <Text style={[styles.chipText, on && styles.chipTextOn]}>{label}</Text>
     </Pressable>
   );

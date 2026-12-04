@@ -10,7 +10,7 @@ import { request, type Account } from "../lib/server";
 import { useSession } from "../lib/session";
 import { landingHref, useFeatures } from "../lib/features";
 import { createInboxClient, inboxDueLabel, inboxOverdue, pollInbox, type InboxConversation, type InboxFilter, type InboxScope } from "../lib/secure-inbox";
-import { createThemedStyles, radius, space, typography, useTheme } from "../lib/theme";
+import { createThemedStyles, radius, space, typography, useTheme, pressedDim } from "../lib/theme";
 import { ServeLoader } from "../components/ServeLoader";
 
 export default function InboxScreen() {
@@ -85,13 +85,13 @@ function Inbox({ account }: { account: Account }) {
           <Text style={styles.caption}>{linkNote}</Text>
         </View>
         {/* Open, Resolved and All divide the list, like the tabs on Saved; the chips under the search narrow it. */}
-        <View accessibilityRole="tablist" accessibilityLabel="Case status" style={styles.tabs}>{(["open", "resolved", "all"] as const).map(value => <Pressable key={value} accessibilityRole="tab" accessibilityLabel={value === "all" ? "All conversations" : value === "open" ? "Open conversations" : "Resolved conversations"} accessibilityState={{ selected: status === value }} aria-selected={status === value} onPress={() => { setStatus(value); setPages(1); }} style={[styles.tab, status === value && styles.tabOn]}>
+        <View accessibilityRole="tablist" accessibilityLabel="Case status" style={styles.tabs}>{(["open", "resolved", "all"] as const).map(value => <Pressable key={value} accessibilityRole="tab" accessibilityLabel={value === "all" ? "All conversations" : value === "open" ? "Open conversations" : "Resolved conversations"} accessibilityState={{ selected: status === value }} aria-selected={status === value} onPress={() => { setStatus(value); setPages(1); }} style={({ pressed }) => [styles.tab, status === value && styles.tabOn, pressed && pressedDim]}>
           <Text style={[styles.tabText, status === value && styles.tabTextOn]}>{value === "all" ? "All" : value === "open" ? "Open" : "Resolved"}</Text>
         </Pressable>)}</View>
         <TextInput accessibilityLabel="Search cases" placeholder="Case reference, person, email, or subject" placeholderTextColor={colors.muted} value={search} onChangeText={setSearch} style={styles.search} returnKeyType="search" autoCapitalize="none" />
         {/* The four wrap rather than scroll sideways, so none is cut off at the edge of a phone. */}
         <View accessibilityRole="radiogroup" accessibilityLabel="Cases to show" style={styles.chips}>
-          {SCOPES.map(item => <Pressable key={item.id} accessibilityRole="radio" accessibilityLabel={item.label} accessibilityState={{ checked: scope === item.id }} aria-checked={scope === item.id} onPress={() => { setScope(item.id); setPages(1); }} style={[styles.chip, scope === item.id && styles.chipOn]}>
+          {SCOPES.map(item => <Pressable key={item.id} accessibilityRole="radio" accessibilityLabel={item.label} accessibilityState={{ checked: scope === item.id }} aria-checked={scope === item.id} onPress={() => { setScope(item.id); setPages(1); }} style={({ pressed }) => [styles.chip, scope === item.id && styles.chipOn, pressed && pressedDim]}>
             <Text style={[styles.chipText, scope === item.id && styles.chipTextOn]}>{item.label}</Text>
           </Pressable>)}
         </View>

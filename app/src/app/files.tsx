@@ -9,7 +9,7 @@ import { request, ServerError } from "../lib/server";
 import { useSession } from "../lib/session";
 import { dayLabel } from "../lib/time-label";
 import { formatFileSize, isPreviewImage, isPreviewVideo, mediaRoute, mergeMediaItems, readMediaPage, type MediaItem, type MediaScope } from "../lib/media";
-import { createThemedStyles, radius, space, typography, useTheme } from "../lib/theme";
+import { createThemedStyles, radius, space, typography, useTheme, pressedDim } from "../lib/theme";
 import { ServeLoader } from "../components/ServeLoader";
 
 type Tab = "media" | "files";
@@ -83,7 +83,7 @@ function FilesBody({ items, error, refreshing, onRefresh }: { items: MediaItem[]
   const header = <View style={styles.header}>
     <View accessibilityRole="tablist" style={styles.tabs}>
       {([["media", `Photos & videos${media.length ? ` · ${media.length}` : ""}`], ["files", `Files${files.length ? ` · ${files.length}` : ""}`]] as const).map(([key, label]) =>
-        <Pressable key={key} testID={`files-tab-${key}`} accessibilityRole="tab" accessibilityState={{ selected: shown === key }} aria-selected={shown === key} onPress={() => setTab(key)} style={[styles.tab, shown === key && styles.tabOn]}>
+        <Pressable key={key} testID={`files-tab-${key}`} accessibilityRole="tab" accessibilityState={{ selected: shown === key }} aria-selected={shown === key} onPress={() => setTab(key)} style={({ pressed }) => [styles.tab, shown === key && styles.tabOn, pressed && pressedDim]}>
           <Text style={[styles.tabText, shown === key && styles.tabTextOn]}>{label}</Text>
         </Pressable>)}
     </View>

@@ -17,7 +17,7 @@ import { buildWorkLogReport, filterWorkLog, savedWorkLabel, type SavedReportPeri
 import { visibleWorkLog, workLogActor, workLogChanged, workLogDue, workLogHref, workLogLabel, workLogPreview } from "../lib/work-log";
 import { accountId, api, ServerError, type Account, type SavedCompletion, type SavedMessage, type WorkLogEntry } from "../lib/server";
 import { useSession } from "../lib/session";
-import { createThemedStyles, radius, space, typography, useTheme } from "../lib/theme";
+import { createThemedStyles, radius, space, typography, useTheme, pressedDim } from "../lib/theme";
 import { ServeLoader } from "../components/ServeLoader";
 
 type Snapshot = { items: SavedMessage[]; history: SavedCompletion[]; workLog: WorkLogEntry[] };
@@ -198,7 +198,7 @@ function SavedTasks({ account }: { account: Account }) {
         {/* The header says where this is. The sections are the section tabs of Project and Files. */}
         <View style={styles.tabBar}><View accessibilityRole="tablist" style={styles.tabs}>{([["open", "In progress", open.length], ["completed", "Completed", completed.length], ["history", "Work log", workLog.length]] as const).map(([value, label, count]) =>
           <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected: view === value }} aria-selected={view === value} onPress={() => { setView(value); setCopyState("idle"); }}
-            style={[styles.tab, view === value && styles.tabOn]}><Text style={[styles.tabText, view === value && styles.tabTextOn]}>{label}{data ? ` · ${count}` : ""}</Text></Pressable>)}</View></View>
+            style={({ pressed }) => [styles.tab, view === value && styles.tabOn, pressed && pressedDim]}><Text style={[styles.tabText, view === value && styles.tabTextOn]}>{label}{data ? ` · ${count}` : ""}</Text></Pressable>)}</View></View>
         {notice ? <View style={styles.notice}><AppIcon name="check" size={18} color={colors.greenDark} />
           <Text accessibilityLiveRegion="polite" style={styles.noticeText}>{notice.text}</Text>
           {notice.undo ? <Button label="Undo" kind="link" compact disabled={!!busy} onPress={() => void change(notice.undo!)} /> : null}

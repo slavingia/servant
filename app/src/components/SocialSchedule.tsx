@@ -7,7 +7,7 @@ import type { Account } from "../lib/server";
 import { cellLabel, monthGrid, monthTitle, replyBadge, replyLine, replyTarget, replyTime, scheduleDays, socialDayLabel, stepMonth, type CalendarCell, type SocialReply } from "../lib/social";
 import { socialApi } from "../lib/social-api";
 import { localFormat } from "../lib/local-format";
-import { createThemedStyles, radius, space, typography } from "../lib/theme";
+import { createThemedStyles, radius, space, typography, pressedDim } from "../lib/theme";
 
 const said = (reason: unknown, fallback: string) => reason instanceof Error && reason.message ? reason.message : fallback;
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -17,7 +17,7 @@ export function ScheduleViewToggle({ view, onChange }: { view: "list" | "calenda
   const styles = useStyles();
   return <View accessibilityRole="tablist" accessibilityLabel="Show the schedule as" style={styles.toggle}>
     {(["list", "calendar"] as const).map(value => <Pressable key={value} testID={`social-view-${value}`} accessibilityRole="tab" accessibilityLabel={value === "list" ? "List" : "Calendar"} accessibilityState={{ selected: view === value }} aria-selected={view === value}
-      onPress={() => onChange(value)} style={[styles.toggleTab, view === value && styles.toggleOn]}>
+      onPress={() => onChange(value)} style={({ pressed }) => [styles.toggleTab, view === value && styles.toggleOn, pressed && pressedDim]}>
       <Text style={[styles.toggleText, view === value && styles.toggleTextOn]}>{value === "list" ? "List" : "Calendar"}</Text>
     </Pressable>)}
   </View>;

@@ -9,7 +9,7 @@ import { Toggle } from "../components/Toggle";
 import { api, ServerError } from "../lib/server";
 import { useSession } from "../lib/session";
 import { daysLabel, EMAIL_SETUP_HINT, EMAIL_TOKEN_HINT, EMAIL_TOKEN_LABEL, emailedLine, emailSetupLabel, OFF_LINE, orderTokens, shellSetup, tokenLine, TOKEN_DAYS, WHAT_LINE, type AccessToken, type AccessTokensPage, type Emailed } from "../lib/access-tokens";
-import { createThemedStyles, radius, space, typography, useTheme } from "../lib/theme";
+import { createThemedStyles, radius, space, typography, useTheme, pressedDim } from "../lib/theme";
 
 // Access tokens (docs/access-tokens.md): make a token to use Servant from a script or a shell on a computer where
 // the app can't be installed. A token is shown once, here, when it is made, with the lines to paste into a shell;
@@ -103,7 +103,7 @@ export default function AccessTokensScreen() {
       <Text style={styles.label}>How long it lasts</Text>
       <View accessibilityRole="radiogroup" accessibilityLabel="How long it lasts" style={styles.chips}>
         {TOKEN_DAYS.map(value => <Pressable key={value} testID={`token-days-${value}`} accessibilityRole="radio" accessibilityLabel={daysLabel(value)} accessibilityState={{ checked: days === value, disabled: busy }} aria-checked={days === value} disabled={busy}
-          onPress={() => setDays(value)} style={[styles.chip, days === value && styles.chipOn]}>
+          onPress={() => setDays(value)} style={({ pressed }) => [styles.chip, days === value && styles.chipOn, pressed && pressedDim]}>
           <Text style={[styles.chipText, days === value && styles.chipTextOn]}>{daysLabel(value)}</Text>
         </Pressable>)}
       </View>

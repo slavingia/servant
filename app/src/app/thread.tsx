@@ -31,7 +31,7 @@ import { reuseEqual } from "../lib/reuse-equal";
 import { useSession } from "../lib/session";
 import { conversationHidden, landingHref, useFeatures } from "../lib/features";
 import { askAgentAbout } from "../lib/ask-agent";
-import { space, typography, createThemedStyles } from "../lib/theme";
+import { space, typography, createThemedStyles, pressedDim } from "../lib/theme";
 import { ServeLoader } from "../components/ServeLoader";
 
 export default function ThreadScreen() {
@@ -378,7 +378,7 @@ function OpenThread({ account, conv, root, title, focus, from }: { account: Acco
         {unavailable ? null : editing ? (
           <Composer members={conversation?.members} mentionAgent me={me} key={`edit-${editing.id}`} placeholder="Edit message" autoFocus initial={editing.text} sendLabel="Save" onSend={saveEdit} onCancel={() => setEditing(null)} onDeleteEmpty={() => setConfirmDelete(editing)} />
         ) : (
-          <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: also }} aria-checked={also} accessibilityLabel={alsoSendLabel(conversation)} onPress={() => setAlso(on => !on)} style={styles.also}>
+          <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: also }} aria-checked={also} accessibilityLabel={alsoSendLabel(conversation)} onPress={() => setAlso(on => !on)} style={({ pressed }) => [styles.also, pressed && pressedDim]}>
             <CheckBox on={also} />
             <Text style={styles.alsoText}>{alsoSendLabel(conversation)}</Text>
           </Pressable>

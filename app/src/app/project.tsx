@@ -8,7 +8,7 @@ import { useWideLayout } from "../lib/layout";
 import { rememberProject } from "../lib/projects-store";
 import { api, ServerError, type Project } from "../lib/server";
 import { useSession } from "../lib/session";
-import { radius, space, typography, createThemedStyles } from "../lib/theme";
+import { radius, space, typography, createThemedStyles, pressedDim } from "../lib/theme";
 import { ServeLoader } from "../components/ServeLoader";
 import { Button } from "../components/Button";
 import { openNewChat } from "../lib/new-chat";
@@ -81,7 +81,7 @@ export default function ProjectScreen() {
       <Stack.Screen options={{ title: project.name }} />
       {tabs.length < 2 && !error && !(shown === "preview" && (hasPreview || (project.live && project.canWrite))) ? null : <View style={styles.header}>
         {tabs.length < 2 ? null : <View accessibilityRole="tablist" style={styles.tabs}>
-          {tabs.map(key => <Pressable key={key} testID={`project-tab-${key}`} accessibilityRole="tab" accessibilityState={{ selected: shown === key }} aria-selected={shown === key} onPress={() => setPicked({ id: String(id), tab: key })} style={[styles.tab, shown === key && styles.tabOn]}>
+          {tabs.map(key => <Pressable key={key} testID={`project-tab-${key}`} accessibilityRole="tab" accessibilityState={{ selected: shown === key }} aria-selected={shown === key} onPress={() => setPicked({ id: String(id), tab: key })} style={({ pressed }) => [styles.tab, shown === key && styles.tabOn, pressed && pressedDim]}>
             <Text style={[styles.tabText, shown === key && styles.tabTextOn]}>{labels[key]}</Text>
           </Pressable>)}
         </View>}

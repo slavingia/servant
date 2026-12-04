@@ -10,7 +10,7 @@ import { describeJoinError } from "../lib/join-errors";
 import { deviceLabel, discover, pair, sendEmailCode, ServerError, type Account, type EmailProof } from "../lib/server";
 import { useSession } from "../lib/session";
 import { ALL_FEATURES, landingHref, normalizeFeatures, useFeatures } from "../lib/features";
-import { space, typography, useTheme, createThemedStyles } from "../lib/theme";
+import { space, typography, useTheme, createThemedStyles, pressedDim } from "../lib/theme";
 import { CheckBox } from "../components/CheckBox";
 import { ServeLoader } from "../components/ServeLoader";
 
@@ -144,7 +144,7 @@ export default function Pair() {
         {TERMS_CHECKS.map((c) => {
           const on = agreed.includes(c.id);
           return (
-            <Pressable key={c.id} accessibilityRole="checkbox" aria-checked={on} accessibilityState={{ checked: on }} accessibilityLabel={c.label} accessibilityHint={c.detail} onPress={() => toggle(c.id)} style={styles.check}>
+            <Pressable key={c.id} accessibilityRole="checkbox" aria-checked={on} accessibilityState={{ checked: on }} accessibilityLabel={c.label} accessibilityHint={c.detail} onPress={() => toggle(c.id)} style={({ pressed }) => [styles.check, pressed && pressedDim]}>
               <CheckBox on={on} style={styles.box} />
               <View style={{ flex: 1 }}>
                 <Text style={styles.checkLabel}>{c.label}</Text>

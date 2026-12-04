@@ -114,7 +114,7 @@ test("every control is at least 44 points by its own size, and the options are i
   assert.ok(minHeight(timeline, "proposal") >= 44, "a proposal");
   for (const source of [list, timeline]) {
     assert.doesNotMatch(source, /hitSlop/, "hit slop does nothing in a browser or the Mac app");
-    const controls = source.split("<Pressable").slice(1).map(rest => rest.match(/style=\{\[?([\w.]+)/)?.[1] ?? "no style");
+    const controls = source.split("<Pressable").slice(1).map(rest => rest.match(/style=\{(?:\(\{ pressed \}\) => )?\[?([\w.]+)/)?.[1] ?? "no style");
     assert.deepEqual(controls.filter(name => !["styles.row", "styles.proposal", "StyleSheet.absoluteFill"].includes(name)), []);
   }
   assert.match(timeline, /icon: \{ type: "sfSymbol" as const, name: "line\.3\.horizontal\.decrease" \}, tintColor: colors\.blue, hidesSharedBackground: true, onPress: openMenu/, "the system's own button on iOS");

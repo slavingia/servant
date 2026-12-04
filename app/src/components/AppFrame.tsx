@@ -2,7 +2,7 @@ import { createElement, useCallback, useEffect, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { Button } from "./Button";
 import { boxPlace, changesLine, parsePreviewMessage, type PreviewChanges, type PreviewMode, type PreviewSpot } from "../lib/app-preview";
-import { createThemedStyles, radius, space, typography, useTheme } from "../lib/theme";
+import { createThemedStyles, radius, space, typography, useTheme, pressedDim } from "../lib/theme";
 
 // A project's app in a frame, with the bridge the server puts in its pages (server/app-preview.mjs): Use it as
 // normal, Comment on anything, or Edit words and styles right on the screen. Two screens show an app this way and
@@ -65,7 +65,7 @@ export function ModeSegments({ bridge, compact = false }: { bridge: AppFrameStat
   const styles = useStyles();
   return <View accessibilityRole="radiogroup" accessibilityLabel="What clicking does" style={styles.segments}>
     {PREVIEW_MODES.map(m => <Pressable key={m.key} testID={`preview-mode-${m.key}`} accessibilityRole="radio" accessibilityState={{ checked: bridge.mode === m.key }} aria-checked={bridge.mode === m.key}
-      onPress={() => bridge.pick(m.key)} style={[styles.segment, compact && styles.segmentCompact, bridge.mode === m.key && styles.segmentOn]}>
+      onPress={() => bridge.pick(m.key)} style={({ pressed }) => [styles.segment, compact && styles.segmentCompact, bridge.mode === m.key && styles.segmentOn, pressed && pressedDim]}>
       <Text style={[styles.segmentText, bridge.mode === m.key && styles.segmentTextOn]}>{m.label}</Text>
     </Pressable>)}
   </View>;

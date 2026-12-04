@@ -6,7 +6,7 @@ import { Avatar } from "../components/Messaging";
 import { api, ServerError, type Leaderboard, type LeaderboardPeriod } from "../lib/server";
 import { useSession } from "../lib/session";
 import { estimateCost, formatCost, formatTokens, sharePercent } from "../lib/token-format";
-import { createThemedStyles, radius, space, typography } from "../lib/theme";
+import { createThemedStyles, radius, space, typography, pressedDim } from "../lib/theme";
 import { ServeLoader } from "../components/ServeLoader";
 
 const periods: { key: LeaderboardPeriod; label: string; caption: string }[] = [
@@ -39,7 +39,7 @@ export default function LeaderboardScreen() {
     refreshControl={<BallRefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); try { await load(period); } finally { setRefreshing(false); } }} />}>
     <View accessibilityRole="tablist" style={styles.periods}>
       {periods.map(p => <Pressable key={p.key} accessibilityRole="tab" accessibilityState={{ selected: p.key === period }} aria-selected={p.key === period}
-        onPress={() => { setBoard(null); setPeriod(p.key); }} style={[styles.period, p.key === period && styles.periodOn]}>
+        onPress={() => { setBoard(null); setPeriod(p.key); }} style={({ pressed }) => [styles.period, p.key === period && styles.periodOn, pressed && pressedDim]}>
         <Text style={[styles.periodText, p.key === period && styles.periodTextOn]}>{p.label}</Text>
       </Pressable>)}
     </View>
