@@ -46,6 +46,7 @@ import { useDetailsPanelOpen } from "../../lib/details-panel";
 import { radius, space, typography, useTheme, createThemedStyles, linkUnderline } from "../../lib/theme";
 import { AppIcon } from "../../components/AppIcon";
 import { channelVisibility } from "../../lib/channel-visibility";
+import { messagePlaceholder } from "../../lib/message-placeholder";
 import { groupActivity } from "../../lib/activity-groups";
 import { ServeLoader } from "../../components/ServeLoader";
 
@@ -551,7 +552,7 @@ function OpenConversation({ account, id, compose }: { account: Account; id: stri
         ) : editing ? (
           <Composer members={conv?.members} mentionAgent me={me} key={`edit-${editing.id}`} placeholder="Edit message" autoFocus initial={editing.text} sendLabel="Save" onSend={saveEdit} onCancel={() => setEditing(null)} onDeleteEmpty={() => setConfirmDelete(editing)} />
         ) : (
-          <Composer autoFocus={compose === "1"} members={conv?.members} mentionAgent me={me} key={`new-${id}`} draftKey={`c:${id}`} quote={quote} onQuoted={quoteTaken} placeholder={conv ? `Message ${title}` : "Message"} freeOnSend onSend={send} onTyping={ping} onEditLast={editLast ? () => setEditing(editLast) : undefined} commands={{ channel: isChannel }} />
+          <Composer autoFocus={compose === "1"} members={conv?.members} mentionAgent me={me} key={`new-${id}`} draftKey={`c:${id}`} quote={quote} onQuoted={quoteTaken} placeholder={conv ? messagePlaceholder(title, isChannel ? 0 : peers.length) : "Message"} freeOnSend onSend={send} onTyping={ping} onEditLast={editLast ? () => setEditing(editLast) : undefined} commands={{ channel: isChannel }} />
         )}
       </ConversationKeyboardView>
       </View>
