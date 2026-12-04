@@ -338,7 +338,7 @@ const useStyles = createThemedStyles(({ colors, controls }) => StyleSheet.create
   toolTextOn: { ...typography.bodyStrong, color: colors.ink },
   iconButton: { minHeight: 44, minWidth: 44, justifyContent: "center", alignItems: "center", paddingHorizontal: 0 },
   searchBox: { flexDirection: "row", alignItems: "center", flex: 1, maxWidth: 320, marginLeft: "auto", minHeight: 36, borderRadius: radius.sm, backgroundColor: colors.surface, paddingLeft: space.xs, gap: space.xxs },
-  searchInput: { ...typography.body, color: colors.ink, flex: 1, minWidth: 0, minHeight: 36, paddingVertical: space.xxs, ...(Platform.OS === "web" ? { outlineStyle: "none" } as object : {}) },
+  searchInput: { ...typography.typed, color: colors.ink, flex: 1, minWidth: 0, minHeight: 36, paddingVertical: space.xxs, ...(Platform.OS === "web" ? { outlineStyle: "none" } as object : {}) },
   // A horizontal list in a column grows to fill it unless told not to: keep the pill row its own height.
   pillRow: { flexGrow: 0, flexShrink: 0, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
   pills: { alignItems: "center", gap: space.xxs, paddingHorizontal: space.side - space.xxs },

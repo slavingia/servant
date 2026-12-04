@@ -79,7 +79,7 @@ const useStyles = createThemedStyles(({ colors, controls }) => StyleSheet.create
   nameBox: { ...controls.input, paddingVertical: 0, flexDirection: "row", alignItems: "center", gap: space.xs },
   nameBoxFocused: { borderColor: colors.blue, boxShadow: `0 0 0 1px ${colors.blue}` },
   // The box draws the focus ring, so the inner field draws none.
-  nameInput: { ...typography.body, flex: 1, minWidth: 0, minHeight: 44, paddingVertical: space.sm, color: colors.ink, ...(Platform.OS === "web" ? { outlineStyle: "none" } as object : {}) },
+  nameInput: { ...typography.typed, flex: 1, minWidth: 0, minHeight: 44, paddingVertical: space.sm, color: colors.ink, ...(Platform.OS === "web" ? { outlineStyle: "none" } as object : {}) },
   help: { ...typography.caption, marginTop: space.xs, color: colors.muted },
   switchRow: { marginTop: space.lg, paddingVertical: space.md, borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.line, flexDirection: "row", alignItems: "center" },
   switchLabel: { ...typography.bodyStrong, color: colors.ink },

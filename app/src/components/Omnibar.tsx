@@ -265,7 +265,7 @@ const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   panel: { width: "100%", maxWidth: 760, maxHeight: "100%", flexShrink: 1, borderRadius: radius.lg, backgroundColor: colors.background, overflow: "hidden" },
   searchRow: { minHeight: 56, paddingLeft: space.md, paddingRight: space.xs, flexDirection: "row", alignItems: "center", gap: space.sm, borderBottomWidth: 1, borderBottomColor: colors.line },
   // Room on each side and a rounded corner, so the browser's focus ring does not touch the words.
-  input: { ...typography.body, color: colors.ink, flex: 1, minWidth: 0, minHeight: 48, paddingVertical: space.xs, paddingHorizontal: space.xs, borderRadius: radius.sm },
+  input: { ...typography.typed, color: colors.ink, flex: 1, minWidth: 0, minHeight: 48, paddingVertical: space.xs, paddingHorizontal: space.xs, borderRadius: radius.sm },
   cancel: { minHeight: 44, paddingHorizontal: space.sm, justifyContent: "center" },
   cancelText: { ...typography.label, color: colors.blue, ...linkUnderline },
   context: { paddingHorizontal: space.md, paddingVertical: space.sm, flexDirection: "row", gap: space.sm, alignItems: "center", backgroundColor: colors.surface },

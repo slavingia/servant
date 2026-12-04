@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useMemo, type ReactNode } from "r
 import { Platform, useColorScheme, type TextStyle } from "react-native";
 import * as SystemUI from "expo-system-ui";
 import { APP_FONT } from "./fonts";
+import { isTouchBrowser, typedSize } from "./typed-text";
 import { createAvatarTones, createColors, normalizeTheme, resolveColorScheme, type ColorScheme, type ThemeColors } from "./theme-colors";
 
 export type { ColorScheme, ThemeColors } from "./theme-colors";
@@ -16,6 +17,10 @@ export const radius = { sm: 6, md: 10, lg: 12, xl: 24, pill: 999 };
 // Spread it into any text style that is a link: `link: { ...typography.label, color: colors.blue, ...linkUnderline }`.
 export const linkUnderline: TextStyle = Platform.OS === "web" ? { textDecorationLine: "underline" } : {};
 
+// `typed` is text someone types: the body, but never under 16 in a phone's browser, which would zoom into the field
+// (typed-text.ts).
+const TOUCH_BROWSER = isTouchBrowser(Platform.OS, typeof window === "undefined" || !window.matchMedia ? undefined : query => window.matchMedia(query));
+
 export const typography = {
   display: { fontFamily: APP_FONT, fontSize: 28, lineHeight: 34, fontWeight: "700", letterSpacing: -0.5 },
   title: { fontFamily: APP_FONT, fontSize: 22, lineHeight: 28, fontWeight: "700", letterSpacing: -0.3 },
@@ -23,6 +28,7 @@ export const typography = {
   workspace: { fontFamily: APP_FONT, fontSize: 20, lineHeight: 26, fontWeight: "700", letterSpacing: -0.2 },
   body: { fontFamily: APP_FONT, fontSize: 15, lineHeight: 22, fontWeight: "400" },
   bodyStrong: { fontFamily: APP_FONT, fontSize: 15, lineHeight: 22, fontWeight: "600" },
+  typed: { fontFamily: APP_FONT, fontSize: typedSize(15, TOUCH_BROWSER), lineHeight: 22, fontWeight: "400" },
   label: { fontFamily: APP_FONT, fontSize: 13, lineHeight: 18, fontWeight: "600" },
   caption: { fontFamily: APP_FONT, fontSize: 13, lineHeight: 18, fontWeight: "400" },
   captionStrong: { fontFamily: APP_FONT, fontSize: 13, lineHeight: 18, fontWeight: "600" },
@@ -57,7 +63,7 @@ export const navigationFonts = {
 function createControls(colors: ThemeColors) {
   return {
     input: {
-      ...typography.body,
+      ...typography.typed,
       minHeight: 48,
       borderWidth: 1,
       borderColor: colors.borderStrong,

@@ -116,7 +116,7 @@ const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   recipientRow: { flexDirection: "row", alignItems: "center", paddingHorizontal: space.side, gap: space.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
   to: { ...typography.bodyStrong, color: colors.muted },
   intro: { ...typography.caption, marginVertical: space.sm, marginHorizontal: space.side, color: colors.muted },
-  search: { ...typography.body, flex: 1, minWidth: 0, minHeight: 48, paddingVertical: space.sm, color: colors.ink },
+  search: { ...typography.typed, flex: 1, minWidth: 0, minHeight: 48, paddingVertical: space.sm, color: colors.ink },
   selection: { paddingHorizontal: space.side, paddingBottom: space.sm },
   selectionCount: { ...typography.caption, color: colors.muted, marginBottom: space.xs },
   chips: { flexDirection: "row", gap: space.xs },
