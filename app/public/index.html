@@ -3,7 +3,15 @@
   <head>
     <meta charset="utf-8" />
     <meta httpEquiv="X-UA-Compatible" content="IE=edge" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
+    <!-- In a phone's browser. `interactive-widget=resizes-content`: Chrome on Android makes the page shorter when the
+         keyboard opens, so the box you type in sits on top of the keyboard and the last messages stay in view, instead
+         of the keyboard covering the bottom of the page. Zooming is never turned off here: someone who needs larger
+         text pinches the page. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no, interactive-widget=resizes-content" />
+    <!-- The browser's own bars take the color of the top of the page (the launch screen's page colors below), in
+         light and in dark, instead of one color for both. -->
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FFFFFF" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#12161C" />
     <title>%WEB_TITLE%</title>
     <!-- The `react-native-web` recommended style reset: https://necolas.github.io/react-native-web/docs/setup/#root-element -->
     <style id="expo-reset">
@@ -24,6 +32,26 @@
         display: flex;
         height: 100%;
         flex: 1;
+      }
+    </style>
+    <style id="touch">
+      /* The app is a screen with its own lists, not a document. A pull down at the top of a list does not reload the
+         page (Chrome on Android) or drag the whole page with it (Safari on a phone). */
+      html,
+      body {
+        overscroll-behavior: none;
+      }
+      /* The words on a control are not text to select: a long press on a button, a tab or a switch on a phone does
+         not select them. What is read (messages, names, addresses, errors) stays selectable. */
+      button,
+      [role="button"],
+      [role="tab"],
+      [role="switch"],
+      [role="radio"],
+      [role="checkbox"],
+      [role="menuitem"] {
+        -webkit-user-select: none;
+        user-select: none;
       }
     </style>
     <!--

@@ -500,6 +500,28 @@ daily limit in cards, and the row keeps a one-tap Message button.
 - Keep captions secondary through weight, placement, and color rather than tiny
   type. Keep interactive controls reachable with keyboard and screen reader.
 
+## In a phone's browser
+
+The web build is also what someone opens in a phone's browser. These rules are
+asked of the browser itself (a media query, a viewport word, a CSS property),
+never guessed from its name or the width of its window, and none of them shows
+in a desktop browser's phone view: check them on a phone
+(`phone-browser.test.ts` checks that they are written).
+
+- Typed text is never under 16px where the pointer is a finger
+  (`typography.typed`, which every field takes through `controls.input`; it is
+  the body size everywhere else). Safari on an iPhone zooms into a smaller
+  field and does not zoom back out. Zooming is never turned off.
+- The keyboard makes the page shorter (`interactive-widget=resizes-content`),
+  so the message box sits on top of it.
+- The browser's bars take the page color in light and in dark (`theme-color`).
+- A pull at the top of a list does not reload or drag the page
+  (`overscroll-behavior: none` on the page).
+- The words on a control (a button, tab, switch, radio, checkbox, menu item)
+  are not selected by a long press. What is read stays selectable.
+- A row that is swiped sideways leaves up and down to the browser
+  (`touch-action: pan-y`); a picture that is pinched owns every direction.
+
 ## Validation
 
 Run `npm run typecheck`, `npm run lint`, and `npm test` from `app/`. Export all

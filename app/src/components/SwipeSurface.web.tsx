@@ -3,6 +3,9 @@ import { Animated, PanResponder } from "react-native";
 import { SETTLE_MS, swipePosition, swipeReveals } from "../lib/swipe-row";
 import type { SwipeSurfaceProps } from "./SwipeSurface";
 
+// What the browser may still do with a touch on a row: scroll the list up and down. Sideways is the row's swipe.
+const SIDEWAYS_IS_OURS = { touchAction: "pan-y" } as object;
+
 // The browser's and the Mac app's copy of SwipeSurface.tsx. A page has one thread, so there is nothing to gain
 // from the phone's gesture and animation libraries here, and leaving them out keeps about 290 KB (compressed)
 // off every first load. Where the row comes to rest is the same arithmetic (lib/swipe-row.ts).
@@ -34,7 +37,9 @@ export function SwipeSurface({ open, width, enabled, onSettle, rowStyle, behind,
   }, [enabled, onSettle, open, width, x]);
   return (
     <>
-      <Animated.View {...pan.panHandlers} style={[rowStyle, { transform: [{ translateX: x }] }]}>{children}</Animated.View>
+      {/* `pan-y`: a finger moving up or down scrolls the list, as the browser does it; one moving sideways is the row's
+          own, so the browser does not take the touch away part way through a swipe. */}
+      <Animated.View {...pan.panHandlers} style={[rowStyle, SIDEWAYS_IS_OURS, { transform: [{ translateX: x }] }]}>{children}</Animated.View>
       <Animated.View {...behindProps} style={[behindStyle, { width, opacity: shown }]}>{behind}</Animated.View>
     </>
   );
