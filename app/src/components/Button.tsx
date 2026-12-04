@@ -37,14 +37,13 @@ export function Button({ label, accessibilityLabel, onPress, kind = "primary", b
       onPress={off ? undefined : onPress}
       style={({ pressed }) => [styles.base, styles[kind], compact && styles.compact, off && (kind === "primary" && !busy ? styles.primaryOff : styles.off), pressed && !off && styles.pressed, style]}
     >
-      {busy ? (
-        <ActivityIndicator color={kind === "primary" ? colors.onPrimary : kind === "danger" ? colors.red : colors.blue} />
-      ) : (
-        <View style={styles.words}>
-          <Text style={[styles.label, styles[`${kind}Label`], off && kind === "primary" && styles.primaryOffLabel]}>{label}</Text>
-          {icon ? <AppIcon name={icon} size={16} color={off && kind === "primary" ? colors.muted : kind === "primary" ? colors.onPrimary : kind === "danger" ? colors.red : kind === "link" ? colors.blue : colors.ink} /> : null}
-        </View>
-      )}
+      {/* A busy button keeps its words where they are, unseen, with the spinner laid over them. Swapping the words
+          for the spinner made a button in a row narrower the moment it was pressed, and the buttons after it moved. */}
+      <View style={[styles.words, busy && styles.unseen]}>
+        <Text style={[styles.label, styles[`${kind}Label`], off && kind === "primary" && styles.primaryOffLabel]}>{label}</Text>
+        {icon ? <AppIcon name={icon} size={16} color={off && kind === "primary" ? colors.muted : kind === "primary" ? colors.onPrimary : kind === "danger" ? colors.red : kind === "link" ? colors.blue : colors.ink} /> : null}
+      </View>
+      {busy ? <View style={styles.over}><ActivityIndicator color={kind === "primary" ? colors.onPrimary : kind === "danger" ? colors.red : colors.blue} /></View> : null}
     </Pressable>
   );
 }
@@ -105,6 +104,8 @@ const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   primaryOffLabel: { color: colors.muted },
   pressed: { opacity: 0.85 },
   words: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: space.xs, maxWidth: "100%" },
+  unseen: { opacity: 0 },
+  over: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, alignItems: "center", justifyContent: "center" },
   label: { ...typography.bodyStrong, textAlign: "center", flexShrink: 1, minWidth: 0 },
   primaryLabel: { color: colors.onPrimary },
   secondaryLabel: { color: colors.ink },
