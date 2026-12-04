@@ -15,6 +15,9 @@
       /* These styles disable body scrolling if you are using <ScrollView> */
       body {
         overflow: hidden;
+        /* The app's own styles take the browser's 8px margin away, but only once its script has run. Taken away
+           here, the page is the size it will be from its first frame. */
+        margin: 0;
       }
       /* These styles make the root element full-height */
       #root {

@@ -484,7 +484,9 @@ daily limit in cards, and the row keeps a one-tap Message button.
   separately is in place from the list's first frame: Home waits for the first
   word on its projects (`first-answers.ts`; three seconds at most) before it
   draws the channels under them, and the sidebar holds one row for them. A clock
-  that ticks each second is drawn in digits of one width (`tabular-nums`).
+  that ticks each second is drawn in digits of one width (`tabular-nums`). The
+  page gives `body` no margin of its own, so it is the size it will be before
+  the script runs.
 - Explain what an empty screen is for and offer the next useful action.
 - Show initial loading separately from an empty result.
 - Keep existing content visible during refresh and reconnection.
