@@ -20,7 +20,13 @@ static Regular, Medium, SemiBold and Bold faces with their obliques; every role
 names the family through `APP_FONT` in `app/src/lib/fonts.ts`, and `fontWeight`
 and `fontStyle` pick the face. Phone builds embed the faces with the `expo-font`
 plugin in `app/app.json`, so changing them needs a new native build; a browser
-and the Mac app load them at start and show the system font until they arrive.
+and the Mac app load them at start. Text drawn before a face has arrived uses
+"Allo fallback", which `app/public/index.html` declares: Arial fitted, weight by
+weight, to the room Allo takes (`size-adjust` and the ascent and descent
+overrides, worked out from the font files and checked by `fonts.test.ts`), so a
+line breaks where it will and nothing moves when Allo takes over. Where there is
+no Arial, the system's sans is next. Named alone, the family left a browser to
+its default serif and every line moved when the real face arrived.
 Code blocks keep the platform's monospace font and emoji keep the system's.
 
 Keep the platform's text scaling. Do not disable font scaling or

@@ -24,6 +24,20 @@
       }
     </style>
     <!--
+      Text drawn before Allo's files arrive. Every type role names "Allo fallback" after Allo (src/lib/fonts.ts):
+      Arial, fitted weight by weight to the room Allo takes, so a line breaks where it will once Allo is there and
+      nothing moves when Allo takes over. Without it a browser drew its default font, a serif, and the page moved.
+      The numbers come from the font files, and src/lib/fonts.test.ts works them out again: size-adjust is Allo's
+      average letter width over Arial's, and the overrides are Allo's ascent and descent at that size. Where
+      there is no Arial (Android), the system's sans is next in the list.
+    -->
+    <style id="font-fallback">
+      @font-face { font-family: "Allo fallback"; font-weight: 400; src: local("Arial"), local("ArialMT"); size-adjust: 105.43%; ascent-override: 91.89%; descent-override: 22.88%; line-gap-override: 0.00%; }
+      @font-face { font-family: "Allo fallback"; font-weight: 500; src: local("Arial"), local("ArialMT"); size-adjust: 106.44%; ascent-override: 91.02%; descent-override: 22.66%; line-gap-override: 0.00%; }
+      @font-face { font-family: "Allo fallback"; font-weight: 600; src: local("Arial Bold"), local("Arial-BoldMT"); size-adjust: 99.28%; ascent-override: 97.58%; descent-override: 24.30%; line-gap-override: 0.00%; }
+      @font-face { font-family: "Allo fallback"; font-weight: 700; src: local("Arial Bold"), local("Arial-BoldMT"); size-adjust: 100.19%; ascent-override: 96.70%; descent-override: 24.08%; line-gap-override: 0.00%; }
+    </style>
+    <!--
       What shows before the app's script has loaded: the signed-in app's shape, the same one the app draws
       while it starts (src/components/LaunchScreen.tsx), so the page never opens blank or on a logo. It sits
       over the page, after #root, until the app has drawn its first frame and takes it away
