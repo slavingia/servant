@@ -36,10 +36,11 @@
     </style>
     <style id="touch">
       /* The app is a screen with its own lists, not a document. A pull down at the top of a list does not reload the
-         page (Chrome on Android) or drag the whole page with it (Safari on a phone). */
+         page (Chrome on Android) or drag the whole page with it (Safari on a phone). Up and down only: sideways is
+         left alone, because in Chrome a swipe from the side goes back a page, and it should keep doing that. */
       html,
       body {
-        overscroll-behavior: none;
+        overscroll-behavior-y: none;
       }
       /* The words on a control are not text to select: a long press on a button, a tab or a switch on a phone does
          not select them. What is read (messages, names, addresses, errors) stays selectable. */

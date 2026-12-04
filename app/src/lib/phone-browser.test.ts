@@ -34,7 +34,9 @@ test("the browser's bars take the page color, in light and in dark", () => {
 });
 
 test("a pull at the top of a list does not reload the page or drag it", () => {
-  assert.match(touch, /html,\s*body \{\s*overscroll-behavior: none;\s*\}/);
+  assert.match(touch, /html,\s*body \{\s*overscroll-behavior-y: none;\s*\}/);
+  // Up and down only. Refused sideways as well, Chrome's swipe from the side would stop going back a page.
+  assert.doesNotMatch(page, /overscroll-behavior(-x)?: none/);
   // Never by refusing the touch: that stops the list scrolling too, and costs frames.
   for (const file of screens) assert.doesNotMatch(read(file), /addEventListener\("touchmove"/, file);
 });

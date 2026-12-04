@@ -522,7 +522,8 @@ in a desktop browser's phone view: check them on a phone
   so the message box sits on top of it.
 - The browser's bars take the page color in light and in dark (`theme-color`).
 - A pull at the top of a list does not reload or drag the page
-  (`overscroll-behavior: none` on the page).
+  (`overscroll-behavior-y: none` on the page). Sideways is left alone, so a
+  swipe from the side still goes back a page in Chrome.
 - The words on a control (a button, tab, switch, radio, checkbox, menu item)
   are not selected by a long press. What is read stays selectable.
 - A row that is swiped sideways leaves up and down to the browser
