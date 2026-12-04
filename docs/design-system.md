@@ -250,7 +250,9 @@ apart.
   the confirm button of a `ConfirmDialog`. `link` is words only, underlined on
   the web: navigation and quiet actions such as Cancel. A busy button keeps its
   size: the words stay in place, unseen, under the spinner, so the button beside
-  it does not move the moment this one is pressed. Do not draw a button
+  it does not move the moment this one is pressed. A button whose words change
+  as it is pressed ("Copy", then "Copied") names the longest in `widest` and
+  keeps room for them. Do not draw a button
   with a `Pressable` and a `Text`; `button-standard.test.ts` refuses a
   destructive label anywhere but on a `danger` Button (a swipe action and a menu row are listed there with their reasons).
 - `IconButton`: an icon alone (close, remove, more) in a 44-point square. Its

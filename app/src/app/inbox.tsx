@@ -80,7 +80,7 @@ function Inbox({ account }: { account: Account }) {
         <View style={styles.actions}>
           <ButtonGroup>
             <Button label="New case" compact onPress={() => setCreating(true)} />
-            {result?.publicUrl ? <Button label={copied ? "Link copied" : "Copy public link"} compact kind="secondary" onPress={() => void copyLink()} /> : null}
+            {result?.publicUrl ? <Button label={copied ? "Link copied" : "Copy public link"} widest="Copy public link" compact kind="secondary" onPress={() => void copyLink()} /> : null}
           </ButtonGroup>
           <Text style={styles.caption}>{linkNote}</Text>
         </View>

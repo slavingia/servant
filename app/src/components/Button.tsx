@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 import { AppIcon, type AppIconName } from "./AppIcon";
 import { linkUnderline, radius, space, typography, useTheme, createThemedStyles } from "../lib/theme";
 
@@ -19,11 +19,14 @@ type Props = {
   compact?: boolean;
   /** A small picture after the words, for a button that leaves the app ("Open github.com"). */
   icon?: AppIconName;
+  /** The longest words this button says, when its words change as it is pressed ("Copy", then "Copied"). The button
+   *  keeps room for them, so the button beside it stays where it is. */
+  widest?: string;
   style?: StyleProp<ViewStyle>;
   testID?: string;
 };
 
-export function Button({ label, accessibilityLabel, onPress, kind = "primary", busy, disabled, compact, icon, style, testID }: Props) {
+export function Button({ label, accessibilityLabel, onPress, kind = "primary", busy, disabled, compact, icon, widest, style, testID }: Props) {
   const styles = useStyles();
   const { colors } = useTheme();
   const off = disabled || busy;
@@ -43,10 +46,14 @@ export function Button({ label, accessibilityLabel, onPress, kind = "primary", b
         <Text style={[styles.label, styles[`${kind}Label`], off && kind === "primary" && styles.primaryOffLabel]}>{label}</Text>
         {icon ? <AppIcon name={icon} size={16} color={off && kind === "primary" ? colors.muted : kind === "primary" ? colors.onPrimary : kind === "danger" ? colors.red : kind === "link" ? colors.blue : colors.ink} /> : null}
       </View>
+      {widest && widest !== label ? <Text {...unread} style={[styles.label, styles.room]}>{widest}</Text> : null}
       {busy ? <View style={styles.over}><ActivityIndicator color={kind === "primary" ? colors.onPrimary : kind === "danger" ? colors.red : colors.blue} /></View> : null}
     </Pressable>
   );
 }
+
+// Words that only hold room are never read out. On the web only aria-hidden reaches the page.
+const unread = Platform.OS === "web" ? { "aria-hidden": true } as const : { accessible: false, accessibilityElementsHidden: true, importantForAccessibility: "no-hide-descendants" } as const;
 
 /** The square an icon alone is pressed in. Hit slop does nothing in a browser or the Mac app, so the size is real. */
 export const ICON_TARGET = 44;
@@ -106,6 +113,7 @@ const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   words: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: space.xs, maxWidth: "100%" },
   unseen: { opacity: 0 },
   over: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, alignItems: "center", justifyContent: "center" },
+  room: { height: 0, opacity: 0, userSelect: "none" },
   label: { ...typography.bodyStrong, textAlign: "center", flexShrink: 1, minWidth: 0 },
   primaryLabel: { color: colors.onPrimary },
   secondaryLabel: { color: colors.ink },

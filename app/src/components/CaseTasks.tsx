@@ -61,7 +61,7 @@ function TaskRow({ task, busy, disabled, onToggle, onEdit }: { task: InboxTask; 
       <Text style={styles.caption}>{task.assigneeName || "Unassigned"} · <Text style={!done && inboxOverdue(task.dueDate) ? styles.overdue : undefined}>{inboxDueLabel(task.dueDate)}</Text></Text>
       <Text style={styles.meta}>{done ? `Completed ${task.completedAt ? new Date(task.completedAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : ""}` : `Added by ${task.createdByName}`}</Text>
     </View>
-    <ButtonGroup style={styles.taskActions}><Button label={done ? "Reopen" : "Complete"} accessibilityLabel={`${done ? "Reopen" : "Complete"} ${task.text}`} compact kind="secondary" busy={busy} disabled={disabled} onPress={onToggle} /><Button label="Edit" accessibilityLabel={`Edit ${task.text}`} compact kind="link" disabled={disabled} onPress={onEdit} /></ButtonGroup>
+    <ButtonGroup style={styles.taskActions}><Button label={done ? "Reopen" : "Complete"} widest="Complete" accessibilityLabel={`${done ? "Reopen" : "Complete"} ${task.text}`} compact kind="secondary" busy={busy} disabled={disabled} onPress={onToggle} /><Button label="Edit" accessibilityLabel={`Edit ${task.text}`} compact kind="link" disabled={disabled} onPress={onEdit} /></ButtonGroup>
   </View>;
 }
 
