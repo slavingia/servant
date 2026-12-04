@@ -11,7 +11,7 @@ import { LiveProvider } from "../lib/live";
 import { PhotoProvider } from "../lib/photos";
 import { AppChrome } from "../components/AppChrome";
 import { Button } from "../components/Button";
-import { headerTitleType, navigationFonts, typography, useTheme } from "../lib/theme";
+import { headerTitleType, navigationFonts, typography, useTheme, webHeaderLayout } from "../lib/theme";
 import { accountId } from "../lib/accounts-store";
 import { validServerKey } from "../lib/tunnel-crypto";
 import { useWideLayout } from "../lib/layout";
@@ -101,6 +101,8 @@ function SessionNavigation() {
         headerTitleStyle: headerTitleType(wide),
         headerBackButtonDisplayMode: "minimal",
         contentStyle: { backgroundColor: colors.background },
+        // A long title gives way to the header's links instead of running under them.
+        ...(Platform.OS === "web" ? webHeaderLayout : {}),
         // Keep the compact conversation toolbar free of extra glass button fills.
         ...(Platform.OS === "ios"
           ? {

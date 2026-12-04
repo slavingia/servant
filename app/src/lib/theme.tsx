@@ -35,6 +35,12 @@ export const headerTitleType = (wide: boolean) => {
   return { fontFamily: role.fontFamily, fontSize: role.fontSize, fontWeight: role.fontWeight };
 };
 
+/** A browser and the Mac app draw the stack's header themselves, and give its title the width of the screen less
+ *  52 points for whatever is on the right. Two links ("Files", "Details") are wider than that, so a long channel
+ *  name ran under them. With this the links keep their width and the title takes what is left, ending in an
+ *  ellipsis; Details has the whole name. A phone's header is the system's, which already does this. */
+export const webHeaderLayout = { headerTitleContainerStyle: { flexShrink: 1 }, headerRightContainerStyle: { flexBasis: "auto", flexShrink: 0 } } as const;
+
 /** React Navigation's own text (a header's back label, the web stack's titles) in the app's typeface. */
 export const navigationFonts = {
   regular: { fontFamily: APP_FONT, fontWeight: "400" },
