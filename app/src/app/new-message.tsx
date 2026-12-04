@@ -9,7 +9,7 @@ import { CheckBox } from "../components/CheckBox";
 import { api, ServerError, type Person } from "../lib/server";
 import { useSession } from "../lib/session";
 import { landingHref, useFeatures } from "../lib/features";
-import { radius, space, typography, useTheme, createThemedStyles } from "../lib/theme";
+import { radius, space, typography, useTheme, createThemedStyles, nameDirection } from "../lib/theme";
 import { ServeLoader } from "../components/ServeLoader";
 
 // Pick one person for a direct message, or a few for a group message.
@@ -125,7 +125,7 @@ const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   row: { minHeight: 60, paddingHorizontal: space.side, paddingVertical: space.sm, flexDirection: "row", alignItems: "center" },
   rowSelected: { backgroundColor: colors.blueSoft },
   rowDisabled: { opacity: 0.5 },
-  name: { ...typography.body, flex: 1, minWidth: 0, marginLeft: space.sm, marginRight: space.sm, color: colors.ink },
+  name: { ...typography.body, ...nameDirection, flex: 1, minWidth: 0, marginLeft: space.sm, marginRight: space.sm, color: colors.ink },
   empty: { marginTop: space.xl, marginHorizontal: space.side, alignItems: "center" },
   emptyText: { ...typography.body, textAlign: "center", color: colors.muted },
   footer: { padding: space.side, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },

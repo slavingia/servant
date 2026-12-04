@@ -7,7 +7,7 @@ import { Radio } from "./Radio";
 import { HISTORY_CHOICES, type ChatHistory } from "../lib/chat-members";
 import { api, ServerError, type Person } from "../lib/server";
 import { useSession } from "../lib/session";
-import { radius, space, typography, createThemedStyles } from "../lib/theme";
+import { radius, space, typography, createThemedStyles, nameDirection } from "../lib/theme";
 import { ServeLoader } from "./ServeLoader";
 
 // Pick people to read an agent chat. Before anything is sent they see all of it; once the chat has
@@ -77,7 +77,7 @@ const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   title: { ...typography.heading, color: colors.ink, flex: 1, minWidth: 0 },
   list: { flexGrow: 0 },
   row: { minHeight: 56, paddingHorizontal: space.side, flexDirection: "row", alignItems: "center", gap: space.sm },
-  name: { ...typography.body, color: colors.ink, flex: 1, minWidth: 0 },
+  name: { ...typography.body, ...nameDirection, color: colors.ink, flex: 1, minWidth: 0 },
   pressed: { backgroundColor: colors.surface },
   history: { paddingTop: space.sm, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
   label: { ...typography.captionStrong, color: colors.muted, paddingHorizontal: space.side, paddingBottom: space.xs },

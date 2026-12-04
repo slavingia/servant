@@ -7,7 +7,7 @@ import { useSession } from "../lib/session";
 import { useFeatures } from "../lib/features";
 import { Button, IconButton } from "./Button";
 import { AppIcon } from "./AppIcon";
-import { radius, space, typography, useTheme, createThemedStyles } from "../lib/theme";
+import { radius, space, typography, useTheme, createThemedStyles, nameDirection } from "../lib/theme";
 import { ServeLoader } from "./ServeLoader";
 
 export type ForwardTarget = { chatId: string; messageId: string; author: string; text: string; files: number };
@@ -114,7 +114,7 @@ const useStyles = createThemedStyles(({ colors, controls }) => StyleSheet.create
   list: { maxHeight: 260, flexGrow: 0 },
   row: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: space.sm, paddingHorizontal: space.sm, borderRadius: radius.sm },
   rowOn: { backgroundColor: colors.blueSoft },
-  rowText: { ...typography.body, flex: 1, minWidth: 0, color: colors.ink },
+  rowText: { ...typography.body, ...nameDirection, flex: 1, minWidth: 0, color: colors.ink },
   empty: { ...typography.caption, color: colors.muted, textAlign: "center", marginVertical: space.md },
   note: { ...controls.input, maxHeight: 100 },
   error: { ...typography.caption, color: colors.red },

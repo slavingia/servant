@@ -19,7 +19,7 @@ import { emailLine } from "../../lib/person-email";
 import { EmailNote } from "../../components/EmailNote";
 import { roleLabel } from "../../lib/agent-roles";
 import type { RoleCosts, RoleLimits } from "../../lib/token-limit";
-import { radius, space, typography, useTheme, createThemedStyles } from "../../lib/theme";
+import { radius, space, typography, useTheme, createThemedStyles, nameDirection } from "../../lib/theme";
 
 export default function Members() {
   const styles = useStyles();
@@ -223,7 +223,7 @@ const useStyles = createThemedStyles(({ colors, controls }) => StyleSheet.create
   rowWrap: { flexDirection: "row", alignItems: "center", borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
   row: { flex: 1, minWidth: 0, minHeight: 72, paddingLeft: space.side, paddingRight: space.xs, paddingVertical: space.sm, flexDirection: "row", alignItems: "center" },
   copy: { flex: 1, minWidth: 0, marginLeft: space.sm },
-  name: { ...typography.body, color: colors.ink },
+  name: { ...typography.body, ...nameDirection, color: colors.ink },
   you: { color: colors.muted },
   detail: { ...typography.caption, marginTop: space.xxs, color: colors.muted },
   online: { color: colors.blueDark },

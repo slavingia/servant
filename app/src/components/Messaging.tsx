@@ -43,7 +43,7 @@ import { tweetIds } from "../lib/tweet-embed";
 import { conversationPreview } from "../lib/conversation-preview";
 import { parseForward } from "../lib/forward";
 import { SelectableText } from "./SelectableText";
-import { radius, space, typography, useTheme, createThemedStyles, linkUnderline } from "../lib/theme";
+import { radius, space, typography, useTheme, createThemedStyles, linkUnderline, nameDirection } from "../lib/theme";
 import { openNewChat } from "../lib/new-chat";
 import { initials } from "../lib/initials";
 
@@ -1123,9 +1123,9 @@ const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   compactChannelGlyph: { width: 26, height: 26, backgroundColor: "transparent" },
   rowWithTrailing: { paddingRight: space.xs },
   rowTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.xs },
-  rowTitle: { ...typography.body, flex: 1, minWidth: 0, color: colors.ink },
+  rowTitle: { ...typography.body, ...nameDirection, flex: 1, minWidth: 0, color: colors.ink },
   bold: { fontWeight: "700" },
-  preview: { ...typography.caption, flex: 1, minWidth: 0, marginTop: space.xxs, color: colors.muted },
+  preview: { ...typography.caption, ...nameDirection, flex: 1, minWidth: 0, marginTop: space.xxs, color: colors.muted },
   badge: { minWidth: 24, height: 24, borderRadius: radius.pill, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center", paddingHorizontal: space.xs },
   badgeText: { ...typography.captionStrong, color: colors.onPrimary },
 }));

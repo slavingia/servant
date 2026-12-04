@@ -11,7 +11,7 @@ import { useLiveActions } from "../lib/live";
 import { keptConversation } from "../lib/conversation-cache";
 import { useSession } from "../lib/session";
 import { landingHref, useFeatures } from "../lib/features";
-import { radius, space, typography, useTheme, createThemedStyles, linkUnderline } from "../lib/theme";
+import { radius, space, typography, useTheme, createThemedStyles, linkUnderline, nameDirection } from "../lib/theme";
 import { ServeLoader } from "../components/ServeLoader";
 
 export default function ChannelInfo() {
@@ -201,7 +201,7 @@ const useStyles = createThemedStyles(({ colors, controls }) => StyleSheet.create
   addHelper: { ...typography.caption, color: colors.muted, marginBottom: space.sm },
   link: { ...typography.captionStrong, color: colors.blue, ...linkUnderline },
   person: { minHeight: 56, paddingVertical: space.xs, flexDirection: "row", alignItems: "center" },
-  personName: { ...typography.body, flex: 1, minWidth: 0, marginLeft: space.sm, marginRight: space.xs, color: colors.ink },
+  personName: { ...typography.body, ...nameDirection, flex: 1, minWidth: 0, marginLeft: space.sm, marginRight: space.xs, color: colors.ink },
   muteRow: { marginTop: space.md, minHeight: 60, paddingVertical: space.xs, flexDirection: "row", alignItems: "center", gap: space.sm, borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
   muteCopy: { flex: 1, minWidth: 0 },
   muteTitle: { ...typography.body, color: colors.ink },

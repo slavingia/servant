@@ -70,6 +70,9 @@ a browser and the Mac app a text box is otherwise never narrower than its longes
 word, and a word with nowhere to break (an email typed as a name, a 40-character
 channel name, a link that became a chat's title) pushes the time, the unread
 count or the row's menu off the screen (`text-columns.test.ts`).
+A name in a list of people or conversations spreads `nameDirection`, so a name
+written right to left stays beside its avatar; a message keeps the direction it
+was written in (`name-direction.test.ts`).
 
 ### Color
 

@@ -7,7 +7,7 @@ import { api, ServerError, type Account, type Chat, type Conversation, type Pers
 import { useSession } from "../lib/session";
 import { useFeatures } from "../lib/features";
 import { matchesQuery, omnibarShortcuts, searchExcerpt, SEARCH_FILTERS_HINT, splitSearch } from "../lib/omnibar";
-import { onBrandTint, radius, space, typography, useTheme, createThemedStyles, linkUnderline } from "../lib/theme";
+import { onBrandTint, radius, space, typography, useTheme, createThemedStyles, linkUnderline, nameDirection } from "../lib/theme";
 import { Button } from "./Button";
 import { AppIcon, type AppIconName } from "./AppIcon";
 
@@ -284,7 +284,7 @@ const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   glyphArchived: { opacity: 0.65 },
   glyphText: { ...typography.heading, color: colors.muted },
   resultCopy: { flex: 1, minWidth: 0 },
-  resultTitle: { ...typography.bodyStrong, color: colors.ink },
+  resultTitle: { ...typography.bodyStrong, ...nameDirection, color: colors.ink },
   resultDetail: { ...typography.caption, color: colors.muted, marginTop: 2 },
   arrow: { ...typography.heading, color: colors.muted },
   empty: { padding: space.xl, alignItems: "center", gap: space.xs },

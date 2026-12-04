@@ -35,6 +35,11 @@ export const headerTitleType = (wide: boolean) => {
   return { fontFamily: role.fontFamily, fontSize: role.fontSize, fontWeight: role.fontWeight };
 };
 
+/** A name in a list reads from the left, beside its avatar, whatever script it is written in. A name in Arabic or
+ *  Hebrew otherwise makes its own line right-to-left: in a browser it sat against the far edge of the row, a
+ *  window's width from its avatar. Its letters still run right to left; a message's own text is left as written. */
+export const nameDirection = { writingDirection: "ltr" } as const;
+
 /** A browser and the Mac app draw the stack's header themselves, and give its title the width of the screen less
  *  52 points for whatever is on the right. Two links ("Files", "Details") are wider than that, so a long channel
  *  name ran under them. With this the links keep their width and the title takes what is left, ending in an
