@@ -99,6 +99,8 @@ test("the conversation draws a picture's box from its size, and holds the spinne
   const pictures = read("components/Attachments.tsx");
   assert.match(pictures, /useState\(\(\) => sizeFor\(file\)\)/, "the box is decided before the first frame, from the server's size or the remembered one");
   assert.match(pictures, /const box = tiled \? null : pictureBox\(size\);/, "one picture: its own shape; several: square tiles as before");
+  // Tiles stay square in a wide window: two to a line, each at most as big as one picture may be tall.
+  assert.match(pictures, /photos: \{ flexDirection: "row", flexWrap: "wrap", gap: 6, alignItems: "flex-start", maxWidth: PICTURE_MAX_HEIGHT \* 2 \+ 6 \},/);
   assert.match(pictures, /rememberSize\(file\.id, loaded\)/, "a loaded picture's size is kept for next time");
   // In a browser the box that is on screen is left alone: reshaping it there would be a jump it never had.
   assert.match(pictures, /if \(Platform\.OS !== "web" && !sameBox\(size, loaded\)\) setSize\(loaded\)/);

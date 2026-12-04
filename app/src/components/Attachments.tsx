@@ -8,7 +8,7 @@ import type { Attachment, LocalDocument, Upload } from "../lib/server";
 import type { SharedFile } from "../lib/share-payload";
 import { radius, space, typography, useTheme, createThemedStyles, linkUnderline } from "../lib/theme";
 import { formatFileSize, isPreviewImage, isPreviewVideo, jpegPhotoUpload, MAX_FILE_BYTES, MAX_UPLOAD_BYTES, MAX_VIDEO_BYTES, uploadImageUri, uploadMediaMime, validateAttachmentSelection } from "../lib/media";
-import { pictureBox, pictureSize, rememberSize, sameBox, sizeFor } from "../lib/picture-box";
+import { PICTURE_MAX_HEIGHT, pictureBox, pictureSize, rememberSize, sameBox, sizeFor } from "../lib/picture-box";
 import { LOADER_DELAY_MS, LOADER_FADE_MS } from "../lib/serve-loop";
 import { MediaGalleryProvider, useAttachmentContent, useMediaGallery } from "./MediaGallery";
 import { DraftVideoPreview, VideoPreview } from "./VideoMedia";
@@ -358,7 +358,9 @@ const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   draftName: { ...typography.caption, marginTop: space.xs, paddingHorizontal: space.xs, color: colors.ink },
   remove: { margin: space.xs },
   attachments: { marginTop: space.xs, gap: space.xs },
-  photos: { flexDirection: "row", flexWrap: "wrap", gap: 6, alignItems: "flex-start" },
+  // Several pictures are square tiles, two to a line, and no tile is bigger than one picture alone may be tall. In a
+  // wide window two tiles used to fill the whole conversation: 640 points each on a full-screen Mac, cut flat at 380.
+  photos: { flexDirection: "row", flexWrap: "wrap", gap: 6, alignItems: "flex-start", maxWidth: PICTURE_MAX_HEIGHT * 2 + 6 },
   singlePhoto: { width: "100%", maxWidth: 480 },
   tile: { width: "48%", flexGrow: 1, flexBasis: "48%", maxWidth: "50%" },
   square: { aspectRatio: 1 },
