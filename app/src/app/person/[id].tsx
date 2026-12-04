@@ -324,7 +324,7 @@ const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   columnWide: { flex: 1, minWidth: 0 },
   card: { borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line, borderRadius: radius.lg, paddingVertical: space.sm, overflow: "hidden" },
   cardHead: { minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.sm, paddingHorizontal: space.side },
-  cardTitle: { ...typography.heading, color: colors.ink, flexShrink: 1 },
+  cardTitle: { ...typography.heading, color: colors.ink, flexShrink: 1, minWidth: 0 },
   cardNote: { ...typography.caption, color: colors.muted, paddingHorizontal: space.side, paddingBottom: space.xs },
   loading: { marginVertical: space.md },
   linkRow: { minHeight: 52, flexDirection: "row", alignItems: "center", gap: space.sm, paddingHorizontal: space.side, paddingVertical: space.xs },

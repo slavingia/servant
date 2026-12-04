@@ -106,7 +106,7 @@ const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.background },
   content: { paddingBottom: space.xxl, flexGrow: 1 },
   header: { minHeight: 60, paddingLeft: space.side, paddingRight: space.xs, paddingVertical: space.xs, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.xs },
-  title: { ...typography.title, color: colors.ink, flexShrink: 1 },
+  title: { ...typography.title, color: colors.ink, flexShrink: 1, minWidth: 0 },
   compose: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
   filters: { flexDirection: "row", gap: space.xs, paddingHorizontal: space.side, paddingVertical: space.xs },
   filter: { minHeight: 44, paddingHorizontal: space.lg, paddingVertical: space.sm, justifyContent: "center", borderRadius: radius.pill },

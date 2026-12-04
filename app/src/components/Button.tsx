@@ -105,7 +105,7 @@ const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   primaryOffLabel: { color: colors.muted },
   pressed: { opacity: 0.85 },
   words: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: space.xs, maxWidth: "100%" },
-  label: { ...typography.bodyStrong, textAlign: "center", flexShrink: 1 },
+  label: { ...typography.bodyStrong, textAlign: "center", flexShrink: 1, minWidth: 0 },
   primaryLabel: { color: colors.onPrimary },
   secondaryLabel: { color: colors.ink },
   linkLabel: { color: colors.blue, ...linkUnderline },

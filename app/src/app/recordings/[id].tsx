@@ -166,7 +166,7 @@ const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   summary: { ...typography.body, color: colors.ink, marginVertical: space.sm },
   section: { ...typography.label, color: colors.muted, marginTop: space.lg, marginBottom: space.xs },
   card: { padding: space.md, gap: space.sm, borderRadius: radius.lg, backgroundColor: colors.surface, alignItems: "flex-start" },
-  body: { ...typography.body, color: colors.ink, flexShrink: 1 },
+  body: { ...typography.body, color: colors.ink, flexShrink: 1, minWidth: 0 },
   hint: { ...typography.caption, color: colors.muted },
   bullet: { flexDirection: "row", gap: space.xs, paddingVertical: 2 },
   bulletDot: { ...typography.body, color: colors.muted },

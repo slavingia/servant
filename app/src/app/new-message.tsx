@@ -125,7 +125,7 @@ const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   row: { minHeight: 60, paddingHorizontal: space.side, paddingVertical: space.sm, flexDirection: "row", alignItems: "center" },
   rowSelected: { backgroundColor: colors.blueSoft },
   rowDisabled: { opacity: 0.5 },
-  name: { ...typography.body, flex: 1, marginLeft: space.sm, marginRight: space.sm, color: colors.ink },
+  name: { ...typography.body, flex: 1, minWidth: 0, marginLeft: space.sm, marginRight: space.sm, color: colors.ink },
   empty: { marginTop: space.xl, marginHorizontal: space.side, alignItems: "center" },
   emptyText: { ...typography.body, textAlign: "center", color: colors.muted },
   footer: { padding: space.side, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },

@@ -255,7 +255,7 @@ function SearchBar({ account, variant }: { account: Account; variant: "bar" | "s
 const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   sidebarTrigger: { minHeight: 34, paddingLeft: space.sm, paddingRight: 6, flexDirection: "row", alignItems: "center", gap: space.xs, borderRadius: radius.pill, backgroundColor: onBrandTint.field },
   sidebarTriggerHovered: { backgroundColor: onBrandTint.pressed },
-  sidebarPlaceholder: { ...typography.caption, color: colors.onBrand, flex: 1 },
+  sidebarPlaceholder: { ...typography.caption, color: colors.onBrand, flex: 1, minWidth: 0 },
   sidebarShortcut: { ...typography.meta, color: colors.onBrand, paddingHorizontal: 7, paddingVertical: 1, borderRadius: radius.pill, backgroundColor: onBrandTint.pressed, overflow: "hidden" },
   modalRoot: { flex: 1 },
   overlay: { flex: 1, paddingHorizontal: space.sm, alignItems: "center", backgroundColor: colors.scrim },
@@ -269,7 +269,7 @@ const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   cancel: { minHeight: 44, paddingHorizontal: space.sm, justifyContent: "center" },
   cancelText: { ...typography.label, color: colors.blue, ...linkUnderline },
   context: { paddingHorizontal: space.md, paddingVertical: space.sm, flexDirection: "row", gap: space.sm, alignItems: "center", backgroundColor: colors.surface },
-  contextText: { ...typography.caption, color: colors.muted, flex: 1 },
+  contextText: { ...typography.caption, color: colors.muted, flex: 1, minWidth: 0 },
   hint: { ...typography.caption, paddingHorizontal: space.md, paddingVertical: space.sm, color: colors.muted },
   notice: { paddingHorizontal: space.md, paddingTop: space.sm },
   error: { ...typography.caption, color: colors.red },

@@ -64,6 +64,13 @@ conversation's last message, a search snippet), a file name under a tile, and
 the media screens. `truncation.test.ts` lists each of those with its
 reason and refuses a limit anywhere else.
 
+Text in a row gives way to what is beside it. A text style that takes the room
+left over or may shrink (`flex: 1`, `flexShrink: 1`) also sets `minWidth: 0`. In
+a browser and the Mac app a text box is otherwise never narrower than its longest
+word, and a word with nowhere to break (an email typed as a name, a 40-character
+channel name, a link that became a chat's title) pushes the time, the unread
+count or the row's menu off the screen (`text-columns.test.ts`).
+
 ### Color
 
 Appearance always follows the device's light or dark setting, including changes

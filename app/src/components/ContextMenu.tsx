@@ -109,7 +109,7 @@ const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   menu: { position: "absolute", width: MENU_WIDTH, paddingVertical: space.xs, outlineStyle: "none", backgroundColor: colors.background, borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.borderStrong, boxShadow: `0 10px 28px -6px ${colors.scrim}` } as object,
   item: { flexDirection: "row", alignItems: "center", gap: space.xs, paddingVertical: space.xxs, paddingHorizontal: space.sm, marginHorizontal: space.xxs, borderRadius: radius.sm, outlineStyle: "none" } as object,
   itemActive: { backgroundColor: colors.subtle },
-  label: { ...typography.body, color: colors.ink, flex: 1 },
+  label: { ...typography.body, color: colors.ink, flex: 1, minWidth: 0 },
   hint: { ...typography.meta, color: colors.muted },
   separator: { height: StyleSheet.hairlineWidth, backgroundColor: colors.line, marginVertical: space.xxs },
   custom: { paddingHorizontal: space.xs, paddingVertical: space.xxs },

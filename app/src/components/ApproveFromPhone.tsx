@@ -80,6 +80,6 @@ const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   step: { flexDirection: "row", gap: space.sm, alignItems: "flex-start" },
   bullet: { width: 24, height: 24, borderRadius: radius.pill, backgroundColor: colors.blueSoft, alignItems: "center", justifyContent: "center", marginTop: -1 },
   bulletText: { ...typography.captionStrong, color: colors.blue },
-  stepText: { ...typography.body, color: colors.ink, flex: 1 },
+  stepText: { ...typography.body, color: colors.ink, flex: 1, minWidth: 0 },
   status: { ...typography.caption, color: colors.muted, textAlign: "center", marginTop: space.md, minHeight: 22 },
 }));

@@ -372,7 +372,7 @@ const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   file: { minHeight: 64, padding: space.sm, borderRadius: radius.md, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.background, flexDirection: "row", alignItems: "center", gap: space.sm },
   fileIcon: { width: 40, height: 44, borderRadius: radius.sm, alignItems: "center", justifyContent: "center", backgroundColor: colors.blueSoft },
   fileCopy: { flex: 1, minWidth: 0 },
-  filename: { ...typography.label, color: colors.ink, flexShrink: 1 },
+  filename: { ...typography.label, color: colors.ink, flexShrink: 1, minWidth: 0 },
   fileMeta: { ...typography.meta, color: colors.muted, marginTop: space.xxs },
   pendingBadge: { position: "absolute", bottom: space.xs, right: space.xs, borderRadius: radius.pill, backgroundColor: "#0009", paddingHorizontal: space.sm, paddingVertical: space.xxs, flexDirection: "row", alignItems: "center", gap: space.xs },
   pendingText: { ...typography.meta, color: colors.white },

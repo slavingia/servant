@@ -191,7 +191,7 @@ const useStyles = createThemedStyles(({ colors, controls }) => StyleSheet.create
   loadError: { ...typography.body, color: colors.red, textAlign: "center" },
   identity: { flexDirection: "row", alignItems: "center", gap: space.sm },
   channelIcon: { width: 40, height: 40, borderRadius: radius.sm, backgroundColor: colors.surface, alignItems: "center", justifyContent: "center" },
-  title: { ...typography.title, color: colors.ink, flex: 1 },
+  title: { ...typography.title, color: colors.ink, flex: 1, minWidth: 0 },
   sub: { ...typography.caption, marginTop: space.xs, color: colors.muted },
   label: { ...typography.label, marginTop: space.lg, marginBottom: space.xs, color: colors.ink },
   helper: { ...typography.caption, color: colors.muted, marginBottom: space.sm },

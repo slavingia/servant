@@ -340,7 +340,7 @@ const styles = StyleSheet.create({
   shareButton: { minWidth: 56, minHeight: 48, alignItems: "center", justifyContent: "center", paddingHorizontal: space.xs },
   actionText: { ...typography.captionStrong, color: "#FFFFFF" },
   notice: { paddingHorizontal: space.side, flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "center", gap: space.xs, minHeight: 36 },
-  note: { ...typography.caption, color: "#BAC3CF", textAlign: "center", flexShrink: 1 },
+  note: { ...typography.caption, color: "#BAC3CF", textAlign: "center", flexShrink: 1, minWidth: 0 },
   retry: { minHeight: 44, minWidth: 44, alignItems: "center", justifyContent: "center", paddingHorizontal: space.xs },
   // Visible overflow and a raised layer let a pulled picture move over the fading file details.
   viewport: { flex: 1, minHeight: 0, overflow: "visible", zIndex: 2 },

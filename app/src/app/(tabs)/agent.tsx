@@ -342,9 +342,9 @@ export default function Chats() {
 
 const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.background },
-  rowCopy: { flex: 1, minWidth: 0 }, rowTop: { flexDirection: "row", alignItems: "center" }, byline: { ...typography.meta, color: colors.muted, marginTop: space.xxs }, privateTag: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: space.xxs, marginTop: space.xxs, marginRight: space.sm }, preview: { ...typography.caption, color: colors.muted, flexShrink: 1 }, turnLive: { flex: 1, minWidth: 0, marginTop: space.xxs, marginRight: space.sm }, turnLiveText: { ...typography.meta, color: colors.blue }, turnLine: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: space.xxs }, turnTime: { ...typography.meta, color: colors.muted }, turnBar: { marginTop: space.xxs }, turnLabel: { ...typography.meta, flex: 1, color: colors.blue, marginTop: space.xxs, marginRight: space.sm },
+  rowCopy: { flex: 1, minWidth: 0 }, rowTop: { flexDirection: "row", alignItems: "center" }, byline: { ...typography.meta, color: colors.muted, marginTop: space.xxs }, privateTag: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: space.xxs, marginTop: space.xxs, marginRight: space.sm }, preview: { ...typography.caption, color: colors.muted, flexShrink: 1, minWidth: 0 }, turnLive: { flex: 1, minWidth: 0, marginTop: space.xxs, marginRight: space.sm }, turnLiveText: { ...typography.meta, color: colors.blue }, turnLine: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: space.xxs }, turnTime: { ...typography.meta, color: colors.muted }, turnBar: { marginTop: space.xxs }, turnLabel: { ...typography.meta, flex: 1, minWidth: 0, color: colors.blue, marginTop: space.xxs, marginRight: space.sm },
   header: { minHeight: 60, paddingLeft: space.side, paddingRight: space.xs, paddingVertical: space.xs, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.xs },
-  title: { ...typography.title, color: colors.ink, flexShrink: 1 },
+  title: { ...typography.title, color: colors.ink, flexShrink: 1, minWidth: 0 },
   compose: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
   error: { ...typography.caption, marginBottom: space.sm, marginHorizontal: space.side, color: colors.red },
   sectionTitle: { ...typography.label, color: colors.muted, paddingHorizontal: space.side, paddingTop: space.sm, paddingBottom: space.xs, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
@@ -363,8 +363,8 @@ const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   // Same as the DM rows: the ••• button beside the row supplies the right inset.
   rowWithTrailing: { paddingRight: space.xs },
   projectTag: { ...typography.meta, color: colors.blueDark, marginTop: 1 },
-  rowTitle: { ...typography.bodyStrong, flex: 1, color: colors.ink, marginRight: space.sm },
-  rowWhen: { ...typography.caption, color: colors.muted },
+  rowTitle: { ...typography.bodyStrong, flex: 1, minWidth: 0, color: colors.ink, marginRight: space.sm },
+  rowWhen: { ...typography.caption, color: colors.muted, flexShrink: 0 },
   // Telegram-style: conversations with unread replies are bold, in your own and in everyone else's.
   readTitle: { fontWeight: "400" },
   unreadTitle: { fontWeight: "700" },

@@ -138,7 +138,7 @@ const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   monthBar: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: space.xs, paddingBottom: space.xs },
   monthTitle: { ...typography.heading, color: colors.ink },
   week: { flexDirection: "row" },
-  weekday: { ...typography.meta, color: colors.muted, flex: 1, textAlign: "center", paddingVertical: space.xxs },
+  weekday: { ...typography.meta, color: colors.muted, flex: 1, minWidth: 0, textAlign: "center", paddingVertical: space.xxs },
   cell: { flex: 1, minWidth: 0, minHeight: 56, padding: space.xxs, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line, alignItems: "center", gap: space.xxs },
   cellWide: { minHeight: 104, alignItems: "stretch" },
   cellOut: { backgroundColor: colors.surface },

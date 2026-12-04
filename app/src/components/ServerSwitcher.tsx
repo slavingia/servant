@@ -58,7 +58,7 @@ const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   trigger: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: "row", alignItems: "center", gap: space.sm },
   mark: { width: 30, height: 30, borderRadius: radius.sm, alignItems: "center", justifyContent: "center", backgroundColor: colors.subtle },
   initial: { ...typography.bodyStrong },
-  name: { ...typography.bodyStrong, flex: 1 },
+  name: { ...typography.bodyStrong, flex: 1, minWidth: 0 },
   scrim: { flex: 1, alignItems: "center", justifyContent: "center", padding: space.lg, backgroundColor: colors.scrim },
   dialog: { width: "100%", maxWidth: 440, maxHeight: "90%", padding: space.lg, borderRadius: radius.lg, backgroundColor: colors.background },
   title: { ...typography.heading, color: colors.ink },

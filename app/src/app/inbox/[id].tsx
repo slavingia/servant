@@ -175,7 +175,7 @@ const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   details: { paddingHorizontal: space.side, gap: space.md },
   block: { gap: space.xxs },
   personRow: { flexDirection: "row", alignItems: "center", gap: space.xs },
-  personName: { ...typography.heading, color: colors.ink, flexShrink: 1 },
+  personName: { ...typography.heading, color: colors.ink, flexShrink: 1, minWidth: 0 },
   subject: { ...typography.body, color: colors.ink },
   reference: { ...typography.caption, color: colors.muted },
   caption: { ...typography.caption, color: colors.muted },

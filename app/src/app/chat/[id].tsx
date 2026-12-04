@@ -1356,7 +1356,7 @@ const useStyles = createThemedStyles(({ colors, controls }) => StyleSheet.create
   // Under a waiting message: what will happen to it, and a small close to take it back.
   waitingRow: { flexDirection: 'row', alignItems: 'center', gap: space.xxs, minHeight: 28 },
   queuedMessage: { opacity: 0.85 },
-  queuedDetail: { ...typography.meta, color: colors.muted, flexShrink: 1 },
+  queuedDetail: { ...typography.meta, color: colors.muted, flexShrink: 1, minWidth: 0 },
   turnCopy: { flex: 1 }, turnLabel: { ...typography.captionStrong, color: colors.ink }, turnDetail: { ...typography.meta, color: colors.muted },
   list: { paddingVertical: space.sm },
   readOnlyList: { paddingTop: space.xl },
@@ -1364,7 +1364,7 @@ const useStyles = createThemedStyles(({ colors, controls }) => StyleSheet.create
   optionsTitle: { ...typography.bodyStrong, color: colors.ink, paddingBottom: space.sm },
   nameInput: { ...controls.input, marginBottom: space.sm },
   nameActions: { flexDirection: "row", justifyContent: "flex-end", gap: space.sm, paddingBottom: space.sm },
-  fullTitleText: { ...typography.bodyStrong, flex: 1, color: colors.ink },
+  fullTitleText: { ...typography.bodyStrong, flex: 1, minWidth: 0, color: colors.ink },
   sharedBanner: { paddingHorizontal: space.side, paddingVertical: space.xs, backgroundColor: colors.blueSoft },
   previewInline: { alignSelf: "flex-start", marginTop: space.xs },
   projectLine: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.sm },
@@ -1415,6 +1415,6 @@ const useStyles = createThemedStyles(({ colors, controls }) => StyleSheet.create
   aboutTarget: { alignSelf: "flex-start", maxWidth: "100%", minHeight: 44, justifyContent: "center" },
   about: { maxWidth: "100%", minHeight: 32, flexDirection: "row", alignItems: "center", gap: space.xs, paddingLeft: space.sm, paddingRight: space.xs, borderRadius: radius.pill, backgroundColor: colors.blueSoft },
   aboutLabel: { ...typography.caption, color: colors.muted },
-  aboutValue: { ...typography.captionStrong, color: colors.blueDark, flexShrink: 1 },
+  aboutValue: { ...typography.captionStrong, color: colors.blueDark, flexShrink: 1, minWidth: 0 },
   aboutError: { ...typography.caption, color: colors.red, paddingBottom: space.xs },
 }));

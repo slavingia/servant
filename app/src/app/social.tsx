@@ -228,7 +228,7 @@ const useStyles = createThemedStyles(({ colors, controls }) => StyleSheet.create
   tabText: { ...typography.captionStrong, color: colors.muted },
   tabTextOn: { color: colors.ink },
   status: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", columnGap: space.sm },
-  caption: { ...typography.caption, color: colors.muted, flexShrink: 1 },
+  caption: { ...typography.caption, color: colors.muted, flexShrink: 1, minWidth: 0 },
   problem: { color: colors.red },
   error: { ...typography.caption, color: colors.red },
   // The same chips as To-dos and Cases.

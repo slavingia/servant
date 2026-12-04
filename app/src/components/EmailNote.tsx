@@ -17,5 +17,5 @@ const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   emailRow: { flexDirection: "row", alignItems: "center", gap: space.xxs, marginTop: space.xxs },
   // The mark keeps its size when a long address has to give way.
   emailMark: { flexShrink: 0 },
-  emailText: { ...typography.caption, color: colors.muted, flexShrink: 1 },
+  emailText: { ...typography.caption, color: colors.muted, flexShrink: 1, minWidth: 0 },
 }));

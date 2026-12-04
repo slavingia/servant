@@ -250,7 +250,7 @@ const useStyles = createThemedStyles(({ colors, controls }) => StyleSheet.create
   dialogContent: { padding: space.lg, gap: space.sm },
   dialogTitle: { ...typography.heading, color: colors.ink },
   choice: { flexDirection: "row", alignItems: "center", gap: space.sm, minHeight: 44 },
-  choiceText: { ...typography.body, color: colors.ink, flex: 1 },
+  choiceText: { ...typography.body, color: colors.ink, flex: 1, minWidth: 0 },
   dot: { width: 20, height: 20, borderRadius: radius.pill, borderWidth: 2, borderColor: colors.borderStrong, alignItems: "center", justifyContent: "center" },
   dotOn: { borderColor: colors.primary },
   dotFill: { width: 10, height: 10, borderRadius: radius.pill, backgroundColor: colors.primary },

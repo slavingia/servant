@@ -103,7 +103,7 @@ const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   // alignContent centers the words even though the row may wrap; without it they sit at the top.
   head: { alignSelf: "flex-start", maxWidth: "100%", minHeight: 44, marginTop: -space.xs, marginBottom: -space.xxs, flexDirection: "row", alignItems: "center", alignContent: "center", gap: space.xs, flexWrap: "wrap" },
   pressed: { opacity: 0.6 },
-  line: { ...typography.body, color: colors.muted, flexShrink: 1 },
+  line: { ...typography.body, color: colors.muted, flexShrink: 1, minWidth: 0 },
   since: { ...typography.body, color: colors.muted },
   // Under the words. The line's 44-point control overhangs it, so the bar sits close; what follows keeps its distance.
   bar: { marginBottom: space.xs },

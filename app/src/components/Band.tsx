@@ -17,7 +17,7 @@ export function PageTitle({ children, description, action }: { children: string;
 const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   pageHeader: { marginTop: space.md, marginHorizontal: space.side, marginBottom: space.md },
   titleRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: space.sm },
-  title: { ...typography.title, color: colors.ink, flexShrink: 1 },
+  title: { ...typography.title, color: colors.ink, flexShrink: 1, minWidth: 0 },
   action: { maxWidth: "100%" },
   description: { ...typography.caption, color: colors.muted, marginTop: space.xxs },
 }));

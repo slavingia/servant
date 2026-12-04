@@ -49,7 +49,7 @@ export function MediaEmbed({ embed }: { embed: Embed }) {
 
 const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   offer: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.sm, marginTop: space.xs },
-  note: { ...typography.caption, color: colors.muted, flexShrink: 1 },
+  note: { ...typography.caption, color: colors.muted, flexShrink: 1, minWidth: 0 },
   box: { width: "100%", maxWidth: 560, borderRadius: radius.lg, overflow: "hidden", borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line, marginTop: space.xs, backgroundColor: colors.surface },
   video: { aspectRatio: 16 / 9 },
   fill: { flex: 1, backgroundColor: "transparent" },

@@ -206,7 +206,7 @@ const useStyles = createThemedStyles(({ colors, controls }) => StyleSheet.create
   content: { paddingBottom: space.xxl, flexGrow: 1 },
   // Header, icon button and strip measure the same as on Messages and Agent.
   header: { minHeight: 60, paddingLeft: space.side, paddingRight: space.xs, paddingVertical: space.xs, flexDirection: "row", alignItems: "center", gap: space.xs },
-  title: { ...typography.title, color: colors.ink, flexShrink: 1 },
+  title: { ...typography.title, color: colors.ink, flexShrink: 1, minWidth: 0 },
   // Same pills as the filters on Home, Chats and Agent; the tab list is labelled "Sort people" for screen readers.
   sorts: { flexDirection: "row", gap: space.xs, paddingHorizontal: space.side, paddingVertical: space.xs },
   sort: { minHeight: 44, paddingHorizontal: space.lg, paddingVertical: space.sm, justifyContent: "center", borderRadius: radius.pill },

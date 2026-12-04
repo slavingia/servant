@@ -108,7 +108,7 @@ const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   rankTop: { color: colors.blue },
   rowCopy: { flex: 1, minWidth: 0 },
   rowHead: { flexDirection: "row", alignItems: "baseline", gap: space.xs },
-  name: { ...typography.bodyStrong, color: colors.ink, flex: 1 },
+  name: { ...typography.bodyStrong, color: colors.ink, flex: 1, minWidth: 0 },
   value: { ...typography.bodyStrong, color: colors.ink },
   track: { height: 6, borderRadius: radius.pill, backgroundColor: colors.line, marginTop: space.xxs, overflow: "hidden" },
   bar: { height: 6, borderRadius: radius.pill, backgroundColor: colors.blue },
