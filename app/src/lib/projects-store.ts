@@ -2,6 +2,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { api, type Account, type Project } from "./server";
 import { useSession } from "./session";
 import { reuseEqual } from "./reuse-equal";
+import { createFirstAnswers } from "./first-answers";
 
 // The projects you're in, shared by the sidebar, Home, the Agent tab's picker and the project
 // page: one list, so a project made or renamed in one place shows up in the others right away.
@@ -19,19 +20,25 @@ const emit = (next: State) => { state = next; listeners.forEach(l => l()); };
 const show = (who: string, loaded: Projects | null) => { if (state.who !== who || state.loaded !== loaded) emit({ who, loaded }); };
 const whoIs = (a: Account) => `${a.serverKey ?? a.serverUrl}:${a.user.id}:${a.token}`;
 const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
+// Home draws its list in one piece and the projects sit above the channels, so it waits for the first word on them
+// (ChannelList.tsx). Three seconds without one and it goes ahead; the projects then arrive as they used to.
+export const PROJECTS_WAIT_MS = 3000;
+const firstAnswers = createFirstAnswers(PROJECTS_WAIT_MS, () => listeners.forEach(l => l()));
 
 export function refreshProjects(account: Account) {
   const who = whoIs(account);
   if (inflight.has(who)) return inflight.get(who)!;
+  firstAnswers.asked(who);
   const request = api.projects(account)
     .then(r => {
       // Projects are read on every visit to Home and every few seconds on the Agent tab. The same projects
       // again are the same value, and nothing that shows them is drawn again.
       const loaded = reuseEqual<Projects | null>(cache.get(who) ?? null, { list: r.projects, vibeCoder: r.vibeCoder, vibe: r.vibe, vibeProject: r.vibeProject, vibeLinks: r.vibeLinks })!;
       cache.set(who, loaded);
+      firstAnswers.settle(who);
       if (activeWho === who) show(who, loaded);
     })
-    .catch(() => {})
+    .catch(() => { firstAnswers.settle(who); })
     .finally(() => { inflight.delete(who); });
   inflight.set(who, request);
   return request;
@@ -64,4 +71,11 @@ export function useProjects(): Projects | null {
     if (account) void refreshProjects(account);
   }, [account]);
   return account ? (current.who === whoIs(account) ? current.loaded : cache.get(whoIs(account)) ?? null) : null;
+}
+/** True once the first word on the signed-in account's projects is in: the list, a failure, or PROJECTS_WAIT_MS without either. */
+export function useProjectsAnswered(): boolean {
+  const { account } = useSession();
+  const who = account ? whoIs(account) : "";
+  const read = () => !who || firstAnswers.has(who);
+  return useSyncExternalStore(subscribe, read, read);
 }

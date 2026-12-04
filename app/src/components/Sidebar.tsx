@@ -6,7 +6,7 @@ import * as Clipboard from "expo-clipboard";
 import { isDesktop } from "../lib/desktop";
 import { useLiveActions, useLiveList, useLivePresence, useLiveUnread } from "../lib/live";
 import { groupPresenceDot } from "../lib/message-status";
-import { refreshProjects, useProjects } from "../lib/projects-store";
+import { refreshProjects, useProjects, useProjectsAnswered } from "../lib/projects-store";
 import { pickable } from "../lib/new-chat-choice";
 import { sortChannels, withPositions } from "../lib/channel-sort";
 import { useChannelSort } from "../lib/channel-sort-store";
@@ -88,6 +88,7 @@ export function Sidebar() {
   };
   // Projects change rarely: re-read the list as you move around rather than on a timer.
   const projects = useProjects();
+  const projectsAnswered = useProjectsAnswered();
   // What this server uses (features.ts): sections and entries for the rest never render.
   const features = useFeatures();
   useEffect(() => { if (account) void refreshProjects(account); }, [pathname, account]);
@@ -125,6 +126,9 @@ export function Sidebar() {
         </View>)}
 
         <Section title="Projects" open={projectsOpen} onToggle={() => setProjectsOpen(v => !v)} addLabel="New project" onAdd={() => setNaming(true)}>
+          {/* One row holds the place of the first project, or of "New project", until the first word on the projects is
+              in, as the launch screen draws it. With no row here the channels and chats moved down when it arrived. */}
+          {!projectsAnswered ? <SidebarRowsSkeleton label="Loading projects" count={1} /> : null}
           {pickable(projects).map(p => <NavItem key={p.id} icon="project" label={p.name} selected={pathname === "/project" && params.id === p.id} onPress={() => go(pathname, { pathname: "/project", params: { id: p.id } })} />)}
           {projects && !pickable(projects).length ? <NavItem quiet icon="plus" label="New project" onPress={() => setNaming(true)} /> : null}
         </Section>

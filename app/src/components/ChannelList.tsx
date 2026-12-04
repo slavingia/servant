@@ -16,7 +16,7 @@ import { ChannelSortSheet } from "./ChannelSortSheet";
 import { CHANNEL_SORTS, sortChannels, withPositions } from "../lib/channel-sort";
 import { setChannelSort, setPendingOrder, useChannelSort } from "../lib/channel-sort-store";
 import { NewProjectDialog } from "./NewProjectDialog";
-import { refreshProjects, useProjects } from "../lib/projects-store";
+import { refreshProjects, useProjects, useProjectsAnswered } from "../lib/projects-store";
 import { pickable } from "../lib/new-chat-choice";
 import { api } from "../lib/server";
 import { type Conversation, type BrowseChannel, type Project } from "../lib/server";
@@ -61,6 +61,10 @@ const ChannelRows = memo(function ChannelRows({ archived, conversations, error, 
   const [dmsOpen, setDmsOpen] = useState(true);
   const [naming, setNaming] = useState(false);
   const projects = useProjects();
+  // Projects sit above the channels and are asked for separately. The list is drawn once the first word on them is
+  // in (lib/first-answers.ts), so they are in place from its first frame: drawn as soon as the conversations
+  // arrived, every channel moved down under a finger when the projects, or "No projects", landed above them.
+  const projectsAnswered = useProjectsAnswered();
   const features = useFeatures();
   const [discovering, setDiscovering] = useState(false);
   const discovery = useChannelDiscovery(!archived && discovering);
@@ -109,11 +113,12 @@ const ChannelRows = memo(function ChannelRows({ archived, conversations, error, 
   const unreadCount = [...(features.channels ? activeChannels : []), ...(features.directMessages ? dms : [])].filter(c => c.unread > 0).length;
   const joinedIds = new Set(channels.map(c => c.id));
   const others = discovery.channels.filter(c => !joinedIds.has(c.id));
+  const ready = conversations !== null && (archived || projectsAnswered);
   const rows: HomeRow[] = [];
   if (archived) {
     rows.push(...archivedChannels.map(c => ({ kind: "channel" as const, id: c.id, conversation: c })));
     rows.push(...archivedDms.map(c => ({ kind: "dm" as const, id: c.id, conversation: c })));
-  } else if (conversations !== null) {
+  } else if (ready) {
     // Projects first: they hold the team's releases, chats, notes and files. Hidden with the Unread filter (nothing to count).
     // The project Prototyping builds in is left out: new agent chats offer it as Prototyping.
     const listed = pickable(projects);
@@ -176,8 +181,8 @@ const ChannelRows = memo(function ChannelRows({ archived, conversations, error, 
           {error && !unreachable && conversations !== null ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
           {archived && reconnecting ? <Text style={styles.note}>Reconnecting…</Text> : null}
         </View>}
-        ListEmptyComponent={conversations === null ?
-          error ? <View style={styles.empty}><Text accessibilityRole="alert" style={styles.errorText}>{error}</Text><Button label="Try again" kind="secondary" busy={refreshing} onPress={() => void reload()} /></View> :
+        ListEmptyComponent={!ready ?
+          conversations === null && error ? <View style={styles.empty}><Text accessibilityRole="alert" style={styles.errorText}>{error}</Text><Button label="Try again" kind="secondary" busy={refreshing} onPress={() => void reload()} /></View> :
             // Home loads in the shape the launch screen drew (HomeSkeleton.tsx), so opening the app never redraws it.
             archived ? <SkeletonRows label="Loading conversations" avatar={false} /> : <HomeListSkeleton label="Loading conversations" /> :
           <View style={styles.empty}>
