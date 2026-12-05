@@ -143,3 +143,42 @@ export async function requestCode(a: Account, label: string, hint?: string, { ti
     throw error;
   }
 }
+
+/**
+ * Send a file from this computer into the file drop folder on the server's computer (server/file-drop.mjs; owner only).
+ * Goes up in the server's chunks (3 MB) over the encrypted transport, read from disk a chunk at a time, so a multi-gigabyte
+ * zip never sits in memory. A chunk that fails to arrive is sent again (the server ignores one it already has). Resolves
+ * with the name the file got there ("repo 2.zip" when "repo.zip" was already in the folder).
+ */
+export async function dropFile(a: Account, file: string, { name, log = (_: string) => {}, retries = 5 }: { name?: string; log?: (s: string) => void; retries?: number } = {}): Promise<{ saved: string; bytes: number }> {
+  const full = path.resolve(file.replace(/^~(?=$|[\\/])/, os.homedir()));
+  let stat: fs.Stats;
+  try { stat = fs.statSync(full); } catch { throw new ServantError(`No file at ${full}`); }
+  if (stat.isDirectory()) throw new ServantError(`${full} is a folder. Zip it first (Windows: tar -a -c -f out.zip <folder>; Mac: zip -r out.zip <folder>), then send the zip`);
+  if (!stat.size) throw new ServantError(`${full} is empty`);
+  const start = await call<{ id: string; chunkBytes: number; received: number }>(a, "POST", "/v1/file-drop", { name: name || path.basename(full), size: stat.size });
+  const handle = fs.openSync(full, "r");
+  let offset = start.received || 0, saved = "", shown = -1;
+  try {
+    while (offset < stat.size) {
+      const buffer = Buffer.alloc(Math.min(start.chunkBytes, stat.size - offset));
+      const read = fs.readSync(handle, buffer, 0, buffer.length, offset);
+      let out: { received: number; saved?: string } | undefined;
+      for (let attempt = 0; ; attempt++) {
+        try { out = await call(a, "POST", `/v1/file-drop/${encodeURIComponent(start.id)}`, { offset, data: buffer.subarray(0, read).toString("base64") }); break; }
+        catch (error: any) {
+          // Refusals (a full disk, file drop off, not the owner) won't change by sending again; a dropped connection might.
+          if (attempt >= retries || (error?.status && error.status < 500)) throw error;
+          await new Promise(r => setTimeout(r, 1000 * 2 ** attempt));
+        }
+      }
+      if (!Number.isSafeInteger(out?.received) || out!.received <= offset) throw new ServantError("The server stopped taking the file. Send it again");
+      offset = out!.received;
+      if (out!.saved) saved = out!.saved;
+      const pct = Math.floor((offset / stat.size) * 100);
+      if (pct >= shown + 10 || offset === stat.size) { shown = pct; log(`Sent ${pct}% of ${path.basename(full)}`); }
+    }
+  } finally { fs.closeSync(handle); }
+  if (!saved) throw new ServantError("The server didn't confirm it saved the file. Send it again");
+  return { saved, bytes: stat.size };
+}

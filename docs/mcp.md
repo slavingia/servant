@@ -53,8 +53,22 @@ Any MCP client (stdio):
 | `ask_agent` | Send a message in an agent chat and wait for the reply |
 | `read_agent_chat` | The messages in an agent chat |
 | `request_code` | Ask your phone for a one-time sign-in code and wait for it ([code-requests.md](code-requests.md)) |
+| `drop_file` | Owner only: send a file from this computer into the server's file drop folder ([features.md](features.md#file-drop)) |
 
 There is also one resource, `servant://conversations`.
+
+## Sending files to the server's computer
+
+With file drop on (`fileDrop.dir` in the server's `config.json`), the owner can send a file from any computer the MCP is linked on, for example a Windows laptop, straight into that folder on the server's Mac. It is the same route the app's **File drop** screen uses: encrypted, 3 MB chunks read from disk one at a time, up to 4 GB, never replacing a file already there.
+
+From a tool, `drop_file` with the file's path. From a shell, which suits big files because no tool timeout applies:
+
+```sh
+tar -a -c -f repo.zip --exclude node_modules --exclude .git repo   # Windows 10 and later; zip -r on a Mac
+node /path/to/servant/mcp/src/index.ts drop repo.zip               # prints only the name it got, e.g. "repo 2.zip"
+```
+
+Progress goes to stderr. A chunk that fails to arrive is sent again, up to five times. Folders are refused: zip them first. Members are refused by the server.
 
 ## Handing work to reviewers from an agent
 

@@ -9,10 +9,11 @@
 //   node src/index.ts jira-export [file.csv] [project]    write your to-dos as a file Jira's CSV importer reads
 //   node src/index.ts jira-keys <jira export.csv>         record which Jira issue each to-do became
 //   node src/index.ts log-sync <repo dir> [project]       write the log as files in a repository (servant-log/), to commit
+//   node src/index.ts drop <file> [name]                  send a file into the file drop folder on the server's computer (owner only)
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { call, link, loadAccount, parseWorkspace, streamAgent, accountFile, requestCode, type Account } from "./client.ts";
+import { call, link, loadAccount, parseWorkspace, streamAgent, accountFile, requestCode, dropFile, type Account } from "./client.ts";
 import { jiraExport, jiraKeys } from "./jira.ts";
 import { logSync } from "./log.ts";
 
@@ -35,6 +36,12 @@ function account(): Account {
   const a = loadAccount();
   if (!a) throw new Error(`Not signed in. Run: servant-mcp link "<invite or workspace link>" (saves ${accountFile()})`);
   return a;
+}
+// File drop from a script, for files too big to wait on in one tool call: prints only the name it was saved under.
+if (cmd === "drop") {
+  if (!arg) { console.error("Usage: servant-mcp drop <file> [name to save it as]"); process.exit(2); }
+  try { process.stdout.write((await dropFile(account(), arg, { name, log: console.error })).saved + "\n"); process.exit(0); }
+  catch (e: any) { console.error(e?.message || String(e)); process.exit(1); }
 }
 // The batch copy into Jira: one command each way, and then the process ends.
 if (cmd === "jira-export" || cmd === "jira-keys") {
@@ -71,6 +78,9 @@ tool("request_code", "Ask the signed-in person's phone for a one-time code (a te
     timeout_seconds: z.number().int().min(60).max(900).optional(),
     length: z.number().int().min(4).max(12).optional().describe("How many characters the code has, when known (Login.gov texts 6). The phone sends it by itself once that many are in") },
   async ({ label, hint, timeout_seconds, length }) => ({ code: await requestCode(account(), label, hint, { timeoutSeconds: timeout_seconds, length }) }));
+tool("drop_file", "Owner only: send a file from this computer into the file drop folder on the Servant server's computer (for example a zip of a codebase for the agent there to analyze). Up to 4 GB; a folder must be zipped first. Never replaces a file there: returns the name it was saved under. For files over a few hundred MB, run `servant-mcp drop <file>` in a shell instead, so a tool timeout can't cut it off.",
+  { path: z.string().min(1).max(1000).describe("Absolute path of the file on this computer"), name: z.string().min(1).max(200).optional().describe("Name to save it under; defaults to the file's own name") },
+  async ({ path: file, name: as }) => { const { saved, bytes } = await dropFile(account(), file, { name: as }); return { saved, bytes, note: "Saved in the file drop folder on the server's computer" }; });
 tool("whoami", "The signed-in person and server.", {}, async () => { const a = account(); return { user: a.user, server: a.serverName, address: a.server }; });
 tool("list_people", "Everyone on the server: id, name, role.", {}, async () => (await api("GET", "/v1/people")).people);
 tool("set_unlimited_tokens", "Owner only: lift (true) or restore (false) someone's daily agent token limit. Pass their user id from list_people.",
