@@ -264,12 +264,14 @@ export function mentionsAgent(text, agentName = "") {
   return AGENT_HANDLE_PATTERN.test(String(text));
 }
 
-// Mentioning the agent once is enough: it keeps listening to the rest of that
-// thread. A reply that @mentions only other people is a side conversation and
-// doesn't wake it.
-/** In channels and group DMs the agent is never a participant: it answers only when @mentioned. */
-export function agentShouldReply(text, agentName = "") {
-  return mentionsAgent(text, agentName);
+// Mentioning the agent once is enough: in a thread it was called into, it hears
+// every later reply without another @agent. A reply that @mentions only other
+// people is a side conversation and doesn't wake it.
+/** `inAgentThread`: the message is a reply in a thread the agent was called into. */
+export function agentShouldReply(text, agentName = "", inAgentThread = false) {
+  if (mentionsAgent(text, agentName)) return true;
+  if (!inAgentThread) return false;
+  return !/(^|[^\w@])@[\p{L}\p{N}_]/u.test(String(text));
 }
 
 // The agent sees the mention plus the message just before it. If that isn't enough, it can ask
@@ -1023,7 +1025,7 @@ export function createMessaging({ file, users, agentName, managerOf = () => null
   }
   function wantsAgent(conv, m) {
     if (isAgentDm(conv)) return m.user_id !== AGENT_ID;
-    return m.user_id !== AGENT_ID && agentShouldReply(m.text, agentName());
+    return m.user_id !== AGENT_ID && agentShouldReply(m.text, agentName(), inAgentThread(conv, m.thread_root));
   }
 
   // The agent answers in a thread under the message that mentioned it, and

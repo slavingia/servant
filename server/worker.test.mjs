@@ -229,22 +229,24 @@ test('production worker entrypoint starts, processes durable work through the co
   const release = acquireWorkerLock(dir); release();
 });
 
-test('the agent is not a participant: in a thread it only wakes on an @mention', async t => {
+test('once called into a thread, the agent hears every reply there without another @agent', async t => {
   const dir = fixture(t);
   const m = messaging(dir);
   try {
     const c = channel(m);
     const queued = () => m.db.prepare('SELECT trigger_seq FROM agent_jobs ORDER BY trigger_seq').all().map(r => r.trigger_seq);
     const root = m.post(c, 'a', '@agent the keyboard covers the chat');
-    m.post(c, 'b', 'Samsung keyboard, Fold 7', root.seq);
+    const detail = m.post(c, 'b', 'Samsung keyboard, Fold 7', root.seq);
     m.post(c, 'a', '@Bob can you send a screenshot?', root.seq);
     const both = m.post(c, 'a', '@Bob @agent try again', root.seq);
     m.post(c, 'b', 'unrelated channel message');
-    assert.deepEqual(queued(), [root.seq, both.seq], 'only the two messages that mention it');
+    const plain = m.post(c, 'b', 'A thread nobody called the agent into');
+    m.post(c, 'a', 'reply there', plain.seq);
+    assert.deepEqual(queued(), [root.seq, detail.seq, both.seq], 'replies in its thread, except a side conversation with someone else');
   } finally { m.close?.(); }
 });
 
-test('agentShouldReply wakes only on a mention, even in its own thread', async () => {
+test('agentShouldReply: a mention anywhere, or any reply in its thread that does not @mention only someone else', async () => {
   const { agentShouldReply } = await import('./messaging.mjs');
   assert.equal(agentShouldReply('@agent hi'), true);
   // @agent calls the agent, in any case and beside punctuation; longer handles and email addresses don't.
@@ -254,8 +256,10 @@ test('agentShouldReply wakes only on a mention, even in its own thread', async (
   for (const text of ['@s hi', 'hey @s', '@servant hi', 'thanks @Servant', '(@SERVANT)']) assert.equal(agentShouldReply(text), false, text);
   assert.equal(agentShouldReply('@Helper hi', 'Helper'), false);
   assert.equal(agentShouldReply('hi'), false);
-  // Not a participant: replies in its own thread still need a mention.
-  assert.equal(agentShouldReply('hi', '', true), false);
+  // In a thread it was called into, no mention needed; a reply to someone else by name is a side conversation.
+  assert.equal(agentShouldReply('hi', '', true), true);
+  assert.equal(agentShouldReply('mail me@example.gov', '', true), true);
+  assert.equal(agentShouldReply('@Bob can you check?', '', true), false);
   assert.equal(agentShouldReply('@agent and also this?', '', true), true);
 });
 
@@ -315,7 +319,7 @@ test('queued rapid follow-ups each send their own context once without consuming
   } finally { m.close(); }
 });
 
-test('a mention inside a human thread: follow-ups that mention it queue before and during its first answer', async t => {
+test('a mention inside a human thread: later replies queue before and during its first answer, with or without @agent', async t => {
   const dir = fixture(t);
   const first = deferred();
   const calls = [];
@@ -329,8 +333,8 @@ test('a mention inside a human thread: follow-ups that mention it queue before a
     const mention = m.post(c, 'b', '@agent please help', root.seq);
     const queuedDetail = m.post(c, 'b', '@agent Samsung keyboard, Fold 7', root.seq);
     const running = m.processAgentJob('worker');
-    m.post(c, 'a', 'Only in landscape (no mention: ignored)', root.seq);
-    const liveDetail = m.post(c, 'a', '@agent Only in landscape', root.seq);
+    m.post(c, 'a', '@Bob only in landscape? (side conversation: ignored)', root.seq);
+    const liveDetail = m.post(c, 'a', 'Only in landscape', root.seq);
     const queued = m.db.prepare("SELECT trigger_seq FROM agent_jobs WHERE status = 'queued' ORDER BY trigger_seq").all().map(row => row.trigger_seq);
     assert.deepEqual(queued, [queuedDetail.seq, liveDetail.seq]);
     first.resolve('First answer');
@@ -341,8 +345,8 @@ test('a mention inside a human thread: follow-ups that mention it queue before a
     assert.deepEqual(calls.map(call => call.text.split('\n\n').at(-1)), [
       'Alice: The keyboard covers the chat\nBob: @agent please help',
       'Bob: @agent Samsung keyboard, Fold 7',
-      // Not woken by the unmentioned line, but it reads the one message before the mention.
-      'Alice: Only in landscape (no mention: ignored)\nAlice: @agent Only in landscape',
+      // Not woken by the side conversation, but it reads the one message before.
+      'Alice: @Bob only in landscape? (side conversation: ignored)\nAlice: Only in landscape',
     ]);
     assert.equal(m.db.prepare('SELECT status FROM agent_jobs WHERE trigger_seq = ?').get(mention.seq).status, 'done');
   } finally { first.resolve('Test cleanup'); await m.whenIdle(); m.close(); }

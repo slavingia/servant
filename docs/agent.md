@@ -41,7 +41,7 @@ The home is the agent: `SOUL.md` (who it is and how it talks), `BODY.md` (its me
 
 People with full access (owners always, and members when the server's `agentAccess` is `full`) talk to this agent. It can run commands, read and change files, and use its connectors, as the user the server runs as. What it may do for one person is that person's entitlements ([entitlements.md](entitlements.md)), and what it can reach on the network is the gate's to decide ([agent-egress.md](agent-egress.md)).
 
-Each agent chat is its own mote session, and so is each thread where someone mentions `@agent`. Servant keeps which session belongs to which chat in `agent/sessions.db` in its data folder. Deleting a chat deletes its session.
+Each agent chat is its own mote session, and so is each thread where someone mentions `@agent`. Once called into a thread, the agent hears every later reply there without another `@agent`, except a reply that @mentions only other people. Servant keeps which session belongs to which chat in `agent/sessions.db` in its data folder. Deleting a chat deletes its session.
 
 ## What a limited agent is
 
