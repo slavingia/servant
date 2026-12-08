@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { LIVE_DISCARD_CONFIRM, liveCommentAsk, liveEditsAsk, liveFrame, liveMergeConfirm, liveMergeLabel, liveMergeNote, livePollMs, liveSrc, liveStatus } from "./live-preview.ts";
+import { LIVE_DISCARD_CONFIRM, liveCommentAsk, liveEditsAsk, liveFrame, liveMergeConfirm, liveMergeLabel, liveMergeNote, livePollMs, liveSize, liveSizeSwitch, liveSrc, liveStatus } from "./live-preview.ts";
 import type { LiveState } from "./server.ts";
 
 const live = (state: LiveState["state"], extra: Partial<LiveState> = {}): LiveState => ({ state, branch: "live/0123456789", workflow: "main", ...extra });
@@ -45,6 +45,18 @@ test("the app is shown at phone size, smaller only when the panel is", () => {
   assert.deepEqual(liveFrame({ width: 640, height: 1000 }), { width: 390, height: 844 });
   assert.deepEqual(liveFrame({ width: 358, height: 610 }), { width: 358, height: 610 });
   assert.deepEqual(liveFrame({ width: 100, height: 100 }), { width: 240, height: 320 });
+  // The project's own size until someone switches, and the switch names where it goes.
+  assert.equal(liveSize(null, null), "phone");
+  assert.equal(liveSize(null, { frame: "desktop" }), "desktop");
+  assert.equal(liveSize("phone", { frame: "desktop" }), "phone");
+  assert.equal(liveSize("desktop", {}), "desktop");
+  assert.deepEqual([liveSizeSwitch("phone"), liveSizeSwitch("desktop")], [{ to: "desktop", label: "Full width" }, { to: "phone", label: "Phone size" }]);
+  assert.deepEqual(liveFrame({ width: 640, height: 1000 }, "phone"), { width: 390, height: 844 });
+  // A website fills the panel, up to a wide laptop's width.
+  assert.deepEqual(liveFrame({ width: 1180, height: 700 }, "desktop"), { width: 1180, height: 700 });
+  assert.deepEqual(liveFrame({ width: 2400, height: 1300 }, "desktop"), { width: 1440, height: 1300 });
+  assert.deepEqual(liveFrame({ width: 358, height: 610 }, "desktop"), { width: 358, height: 610 });
+  assert.deepEqual(liveFrame({ width: 100, height: 100 }, "desktop"), { width: 240, height: 320 });
 });
 
 test("a comment on the live preview says the screen and what was pointed at, and never the preview's address", () => {

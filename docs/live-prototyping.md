@@ -113,6 +113,7 @@ In `projects.json`, a project with a `path` gets a `live` block:
 - `app` is the folder inside the repository that holds the Expo app (`""` for the root, `"app"` for Servant's own).
 - `install` and `command` run in that folder. `{port}` is replaced with the port the server picked. Both have the defaults shown.
 - `env` is added to the development server's environment. Use it to make the app run on sample data: a live preview must never sign in to real accounts. The server also sets `EXPO_NO_TELEMETRY=1`, `EXPO_NO_DOTENV=1` (a `.env` on the server is not read) and `BROWSER=none`, passes none of its own `SERVANT_` variables, and removes `CI`: with `CI` set, Expo does not watch files and nothing would update.
+- `"frame": "desktop"` is for an app made for a wide screen, such as a website: its preview opens filling the panel (up to 1,440 wide) instead of held to a phone's outline. Without it the app opens at phone size. Either way **Full width** / **Phone size** above the preview switches, so a responsive app can be looked at both ways; the choice lasts until the panel is closed.
 - `checks` run, in order, before a merge to main. Each has a `command` and an optional `name` and `cwd` (a folder inside the repository; the app's folder unless set).
 
 The server's own settings, in `config.json`, all optional:

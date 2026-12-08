@@ -839,13 +839,15 @@ function liveStillAllowed({ chatId, userId, deviceId }) {
   if (deviceId && !Object.values(state.devices).some(d => d.id === deviceId && d.userId === userId && !d.revokedAt)) return false;
   return canReadChat(chat, user) && !!projectFor(user, chat.projectId, state.users);
 }
+/** `{ frame: "desktop" }` for a project whose app is made for a wide screen, so the preview is shown wide; nothing for a phone app. */
+const liveFrameOf = project => (project && liveSettings(project)?.frame === "desktop" ? { frame: "desktop" } : {});
 /** What the app shows for a chat's live prototype. `ended` chats (merged, discarded) have no development server. */
 function liveView(chat, viewer, cfg) {
   const project = projectFor(viewer, chat.projectId);
   const ended = chat.live.status !== "open";
   const at = ended ? { state: chat.live.status } : live(cfg).status(chat.id);
   const may = liveMay(chat, viewer, project);
-  return { ...at, branch: chat.live.branch, workflow: project?.workflow || "main", ...(project ? { projectName: project.name } : {}), canMerge: !ended && may.merge, canDiscard: !ended && may.discard,
+  return { ...at, branch: chat.live.branch, workflow: project?.workflow || "main", ...(project ? { projectName: project.name } : {}), ...liveFrameOf(project), canMerge: !ended && may.merge, canDiscard: !ended && may.discard,
     ...(!ended && !may.merge ? { mergeNeeds: may.needs } : {}), ...(chat.live.result ? { result: chat.live.result } : {}), ...(!ended && chat.live.failed ? { failed: chat.live.failed } : {}) };
 }
 /**
@@ -2662,7 +2664,7 @@ async function handle(req, res, cfg) {
         if (method === "POST") { await readAuthorizedBody(req); live(cfg).open(key, project, { checkout: true }); }
         const grant = method === "POST" ? live(cfg).grant(key, { userId: user.id, deviceId: device?.id || "" }) : null;
         const head = await runCommand("git", ["-C", expandPath(project.path), "rev-parse", "--abbrev-ref", "HEAD"], { timeoutMs: 10_000 }).catch(() => null);
-        return send(res, 200, { live: { ...live(cfg).status(key), branch: head?.code === 0 ? head.out.trim() : "", workflow: project.workflow || "main", projectName: project.name, canMerge: false, canDiscard: false,
+        return send(res, 200, { live: { ...live(cfg).status(key), branch: head?.code === 0 ? head.out.trim() : "", workflow: project.workflow || "main", projectName: project.name, ...liveFrameOf(project), canMerge: false, canDiscard: false,
           ...(grant ? { path: grant.path, url: `${publicOrigin(cfg)}${grant.path}`, expiresAt: grant.expiresAt } : {}) } });
       }
       // The repo's README from GitHub (cached; stale copy while GitHub is unreachable). Anyone who can see the project.
