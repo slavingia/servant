@@ -84,6 +84,24 @@ node mcp/src/handoff.ts replies
 
 Messages it posts are labelled **Posted by agent**. Open asks are kept beside the device token in `~/.config/servant-mcp/handoffs.json`. [skills/review-handoff/SKILL.md](../skills/review-handoff/SKILL.md) is the skill that tells an agent when to ask, where to post, what the message must contain and how to act on replies; point your agent at it, or copy the folder into your agent's skills directory.
 
+## Telling the team the agent is back
+
+Where the agent uses a person's Google sign-in for Claude on Vertex ([agent.md](agent.md#set-it-up)) and the organization makes people sign in again every few hours, the agent stops answering when that sign-in runs out and starts again once the person has signed in. `mcp/src/signin-watch.ts` tells the team when it is back, so nobody has to ask.
+
+Run it every minute or two on the server's computer, from launchd, systemd or cron. Each run asks Google for a token with the same credentials file the agent uses (`GOOGLE_APPLICATION_CREDENTIALS`, else gcloud's application default credentials). When Google refuses the sign-in it notes the time; when Google accepts it again it posts once, as the linked device:
+
+> @channel The agent is back. It was away for about 12.4 hours (Monday 9:13 PM to 9:37 AM) because the Google sign-in it runs on expired. If you asked it something in that time and got an error, ask again.
+
+A lost connection, an error from Google or a file it cannot read changes nothing, and a post that fails is tried again on the next run. It never signs in for anyone and never prints or stores a token. A sign-in that is renewed within minutes still posts, because a reply started in that time would have failed.
+
+Settings are in `~/.config/servant-mcp/signin-watch.json`; only `conversation` is required:
+
+```json
+{ "conversation": "<conversation id>", "mention": "@channel", "reason": "my sign-in expired", "timeZone": "America/New_York", "testConversation": "<your own direct message>" }
+```
+
+A message in a channel alerts everyone only with `@channel` or `@here` ([notifications.md](notifications.md)), which is what `mention` is for. `node mcp/src/signin-watch.ts status` shows what a check sees now and posts nothing; `test` posts a sample to `testConversation`.
+
 ## The log as files, and Jira
 
 `node src/index.ts log-sync <repository folder> [project id]` writes your team's [log](log.md) into that repository

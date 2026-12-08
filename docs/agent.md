@@ -29,7 +29,7 @@ This page is for the person who runs a server. It covers setting mote up, what e
 
    `SERVANT_MOTE` and `SERVANT_MOTE_HOME` set the first two from the environment.
 
-3. Give the home a model. mote reads the model's key from the environment the server's worker runs in (`ANTHROPIC_API_KEY`), or uses Google credentials for Claude on Vertex. Which one is set in the home's `config.json` (`provider`, `model`, `vertex_project`); mote's README lists every setting. Run `MOTE_HOME=~/servant-agent mote "say hello"` once to check that it answers.
+3. Give the home a model. mote reads the model's key from the environment the server's worker runs in (`ANTHROPIC_API_KEY`), or uses Google credentials for Claude on Vertex. Which one is set in the home's `config.json` (`provider`, `model`, `vertex_project`); mote's README lists every setting. Run `MOTE_HOME=~/servant-agent mote "say hello"` once to check that it answers. Where those Google credentials are a person's sign-in that the organization ends every few hours, [`mcp/src/signin-watch.ts`](mcp.md#telling-the-team-the-agent-is-back) tells the team when the agent is back.
 
 4. Restart the worker. Where the worker is pinned to a release ([deployment.md](deployment.md#worker-ownership-and-upgrades)), move it to this one: an API deploy alone leaves agent replies on the release the worker had. The server logs `agent: <command> with its home at <home>`. Until mote is found, the server runs as before and the agent says it isn't set up.
 

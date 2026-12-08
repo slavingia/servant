@@ -10,7 +10,7 @@ Servant is agents for public servants, with self-hosted secure team messaging: a
 | `app/` | Expo (SDK 58) React Native app for iOS, Android and the web (`servant`). Routes in `src/app/`, components in `src/components/`, logic and tests in `src/lib/`, native code in `modules/` and config plugins in `plugins/`. |
 | `desktop/` | Electron Mac app (`servant-desktop`) that packages the app's web build. |
 | `relay/` | Optional Cloudflare Worker relay (`servant-relay`) that gives a server a stable address; tested with Miniflare. |
-| `mcp/` | MCP server and client library (`servant-mcp`) so other tools can sign in like the Mac app. |
+| `mcp/` | MCP server and client library (`servant-mcp`) so other tools can sign in like the Mac app. `src/signin-watch.ts` tells the team when the agent is back after its Google sign-in expired. |
 | `skills/` | Skills for coding agents working with a Servant team. `review-handoff` hands work to reviewers in Servant and acts on their replies, using `mcp/src/handoff.ts`. `jira-sync` updates Jira from the log's files (`servant-log/`, written by `mcp/src/log.ts`). |
 | `deploy/` | Mac installer (`deploy/mac`) and Linux installer and systemd units (`deploy/linux`). |
 | `scripts/` | Release helpers (TestFlight, Firebase App Distribution, Play, App Store Connect notes, OTA publish), the agent's sandbox wrapper, and `scrub-check.sh` with its denylist. |
