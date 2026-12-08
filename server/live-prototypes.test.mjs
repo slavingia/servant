@@ -48,6 +48,8 @@ test("a project's live block is read with defaults, and nothing in it can leave 
   assert.deepEqual(set, { app: "app", install: null, command: ["npm", "run", "web"], env: { EXPO_PUBLIC_SAMPLE_DATA: "1" },
     checks: [{ name: "Types", command: ["npx", "tsc", "--noEmit"] }, { name: "Check 2", command: ["npm", "test"], cwd: "" }] });
   assert.equal(liveSettings({ path: "~/x", live: { app: "../../etc" } }).app, "");
+  assert.equal(liveSettings({ path: "~/x", live: { frame: "desktop" } }).frame, "desktop", "a website is shown wide");
+  assert.equal("frame" in liveSettings({ path: "~/x", live: { frame: "billboard" } }), false, "anything else is a phone");
 });
 
 test("a development server never gets Servant's own variables, or CI, which stops Expo watching files", () => {

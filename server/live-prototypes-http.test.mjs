@@ -42,7 +42,7 @@ fs.writeFileSync(gh, `#!${process.execPath}\nconsole.log("https://github.com/exa
 config.livePrototypes.gh = gh;
 const failing = { name: "Types", command: ["node", "-e", "console.error('app.txt(1): heading is not a number'); process.exit(2)"] };
 fs.writeFileSync(path.join(directory, "projects.json"), JSON.stringify({ projects: [project({ id: "example-app", live: fakeLive({ checks: [{ name: "Words", command: ["node", "-e", "process.exit(0)"] }] }) }), project({ id: "no-live", name: "No live" }),
-  project({ id: "checked-app", name: "Checked app", live: fakeLive({ checks: [failing] }) }), project({ id: "pr-app", name: "PR app", workflow: "pr", live: fakeLive({ checks: [failing] }) })] }));
+  project({ id: "checked-app", name: "Checked app", live: fakeLive({ checks: [failing] }) }), project({ id: "pr-app", name: "PR app", workflow: "pr", live: fakeLive({ checks: [failing], frame: "desktop" }) })] }));
 
 let server, base, mod;
 before(async () => {
@@ -258,6 +258,8 @@ test("a pull request project: write access is enough, a pull request is opened, 
   const id = await started("pat", "pr-app"), branch = `live/${liveShort(id)}`;
   await ask("pat", id, "Make the heading say Pay soon");
   assert.equal((await api("pat", "GET", `chats/${id}/live`)).body.live.canMerge, true);
+  assert.equal((await api("pat", "GET", `chats/${id}/live`)).body.live.frame, "desktop", "a project that says its app is a website has it shown wide");
+  assert.equal((await api("pat", "GET", "projects/pr-app/live")).body.live.frame, "desktop", "and so does its preview of local main");
   assert.equal((await api("pat", "POST", `chats/${id}/live/merge`)).status, 202);
   const done = await settled("pat", id);
   assert.deepEqual({ state: done.state, kind: done.result.kind, url: done.result.url }, { state: "merged", kind: "pr", url: "https://github.com/example-org/example-app/pull/12" });
@@ -283,6 +285,7 @@ test("a project's preview of local main runs in its own checkout, for anyone who
     assert.ok(at, "the development server never started");
     assert.equal(at.branch, "main");
     assert.equal(at.canMerge, false);
+    assert.equal(at.frame, undefined, "a phone app unless the project says otherwise");
     assert.match(await (await fetch(`${base}${at.path}`)).text(), /Straight from main/, "what is in the checkout now, not a copy");
     assert.deepEqual(fs.existsSync(root) ? fs.readdirSync(root).sort() : [], worktrees, "no worktree was made");
     assert.equal((await api("sam", "GET", "projects/example-app/live")).body.live.state, "running");

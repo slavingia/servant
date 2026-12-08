@@ -39,8 +39,18 @@ export function liveSrc(serverUrl: string, live: Pick<LiveState, "path" | "url">
   return `${base}${page.startsWith("/") ? page : `/${page}`}`;
 }
 
-/** The size the app is shown at: a phone, made smaller only when the panel is. */
-export function liveFrame(room: { width: number; height: number }) {
+export type LiveSize = "phone" | "desktop";
+/** The size the preview is shown at: what the person picked, else what the project says its app is made for, else a phone. */
+export const liveSize = (picked: LiveSize | null, live: Pick<LiveState, "frame"> | null): LiveSize => picked ?? (live?.frame === "desktop" ? "desktop" : "phone");
+/** The button that switches size says where it goes: a responsive app is worth seeing both ways. */
+export const liveSizeSwitch = (size: LiveSize): { to: LiveSize; label: string } => (size === "desktop" ? { to: "phone", label: "Phone size" } : { to: "desktop", label: "Full width" });
+
+/** The widest a "desktop" app is shown: past this a website is only more margin. */
+export const LIVE_DESKTOP_MAX = 1440;
+
+/** The size the app is shown at: a phone, made smaller only when the panel is. A "desktop" app (a website) fills the panel instead. */
+export function liveFrame(room: { width: number; height: number }, frame?: LiveSize) {
+  if (frame === "desktop") return { width: Math.round(Math.max(240, Math.min(LIVE_DESKTOP_MAX, room.width))), height: Math.round(Math.max(320, room.height)) };
   return { width: Math.round(Math.max(240, Math.min(LIVE_PHONE.width, room.width))), height: Math.round(Math.max(320, Math.min(LIVE_PHONE.height, room.height))) };
 }
 

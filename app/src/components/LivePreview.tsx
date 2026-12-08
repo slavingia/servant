@@ -4,7 +4,7 @@ import { AppFrame, EditsTray, ModeSegments, PREVIEW_MODES, useAppFrame } from ".
 import { Button } from "./Button";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { cleanPreviewPath, type PreviewChanges, type PreviewSpot } from "../lib/app-preview";
-import { LIVE_DISCARD_CONFIRM, liveCommentAsk, liveEditsAsk, liveFrame, liveMergeConfirm, liveMergeLabel, liveMergeNote, livePollMs, liveSrc, liveStatus } from "../lib/live-preview";
+import { LIVE_DISCARD_CONFIRM, liveCommentAsk, liveEditsAsk, liveFrame, liveMergeConfirm, liveMergeLabel, liveMergeNote, livePollMs, liveSize, liveSizeSwitch, liveSrc, liveStatus, type LiveSize } from "../lib/live-preview";
 import { api, ServerError, type Account, type LiveState } from "../lib/server";
 import { createThemedStyles, space, typography, useTheme } from "../lib/theme";
 
@@ -38,6 +38,8 @@ export function LivePreview({ account, chatId, projectId, stacked, readOnly, hid
   const [goTo, setGoTo] = useState("");
   const [sent, setSent] = useState(false);
   const [room, setRoom] = useState({ width: 390, height: 844 });
+  // Phone size or the panel's full width: the project's own until someone switches (a responsive app is both).
+  const [picked, setPicked] = useState<LiveSize | null>(null);
   // Starting is asked for once: when the chat is opened, and on Start again. After that the panel only looks, so a
   // development server that stopped for lack of use, or failed, stays that way while the panel is merely open.
   const start = useRef(true);
@@ -117,10 +119,13 @@ export function LivePreview({ account, chatId, projectId, stacked, readOnly, hid
   const canEnd = !!live && live.state !== "merging" && (live.canMerge || live.canDiscard);
 
   const status = liveStatus(live, error, { main: !!projectId });
-  const dims = liveFrame({ width: room.width - space.lg * 2, height: room.height - space.lg * 2 });
+  const size = liveSize(picked, live), other = liveSizeSwitch(size);
+  const dims = liveFrame({ width: room.width - space.lg * 2, height: room.height - space.lg * 2 }, size);
   const ended = live?.state === "merged" || live?.state === "discarded";
   const hint = sent ? "Sent to the agent" : PREVIEW_MODES.find(m => m.key === bridge.mode)!.hint;
   const reload = <Button testID="live-reload" label="Reload" kind="link" compact onPress={again} />;
+  // On a phone the panel is already phone-sized: there is nothing wider to switch to.
+  const resize = stacked ? null : <Button testID="live-size" label={other.label} kind="link" compact onPress={() => setPicked(other.to)} />;
   return <View testID="live-preview" style={[styles.pane, stacked && styles.paneStacked, hidden && styles.hidden]}>
     <View style={styles.bar}>
       {running && !readOnly ? <ModeSegments bridge={bridge} compact /> : <Text accessibilityRole="header" style={styles.title}>Preview</Text>}
@@ -130,6 +135,7 @@ export function LivePreview({ account, chatId, projectId, stacked, readOnly, hid
         {/* A phone has no room for the button: the keyboard's Go does it. */}
         {stacked ? null : <Button label="Go" kind="secondary" compact onPress={go} />}
       </View> : <View style={styles.grow} />}
+      {running ? resize : null}
       {running && !(stacked && !readOnly) ? reload : null}
     </View>
     {/* On a phone the bar has no room for Reload: it sits at the end of the line under it. */}
