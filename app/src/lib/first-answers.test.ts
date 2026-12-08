@@ -45,9 +45,9 @@ test("the projects store says when the first word on them is in", () => {
   assert.match(store, /const firstAnswers = createFirstAnswers\(PROJECTS_WAIT_MS, \(\) => listeners\.forEach\(l => l\(\)\)\);/);
   const refresh = store.slice(store.indexOf("export function refreshProjects"), store.indexOf("export function rememberProject"));
   assert.match(refresh, /firstAnswers\.asked\(who\);\s*const request = api\.projects\(account\)/, "the wait starts as the question leaves");
-  assert.match(refresh, /cache\.set\(who, loaded\);\s*firstAnswers\.settle\(who\);\s*if \(activeWho === who\) show\(who, loaded\);/, "the answer");
+  assert.match(refresh, /cache\.set\(who, loaded\);\s*firstAnswers\.settle\(who\);\s*keep\(who, loaded\);\s*if \(activeWho === who\) show\(who, loaded\);/, "the answer");
   assert.match(refresh, /\.catch\(\(\) => \{ firstAnswers\.settle\(who\); \}\)/, "a failure is an answer too");
-  assert.match(store, /export function useProjectsAnswered\(\): boolean \{[\s\S]*?const read = \(\) => !who \|\| firstAnswers\.has\(who\);\s*return useSyncExternalStore\(subscribe, read, read\);/);
+  assert.match(store, /export function useProjectsAnswered\(\): boolean \{[\s\S]*?const read = \(\) => !who \|\| firstAnswers\.has\(who\) \|\| savedProjects\.get\(\) !== null;\s*return useSyncExternalStore\(subscribe, read, read\);/);
 });
 
 test("Home draws its list once the conversations and the first word on the projects are in", () => {

@@ -3,6 +3,7 @@ import { api, type Account, type Project } from "./server";
 import { useSession } from "./session";
 import { reuseEqual } from "./reuse-equal";
 import { createFirstAnswers } from "./first-answers";
+import { savedValue } from "./saved-copies";
 
 // The projects you're in, shared by the sidebar, Home, the Agent tab's picker and the project
 // page: one list, so a project made or renamed in one place shows up in the others right away.
@@ -24,6 +25,11 @@ const subscribe = (l: () => void) => { listeners.add(l); return () => { listener
 // (ChannelList.tsx). Three seconds without one and it goes ahead; the projects then arrive as they used to.
 export const PROJECTS_WAIT_MS = 3000;
 const firstAnswers = createFirstAnswers(PROJECTS_WAIT_MS, () => listeners.forEach(l => l()));
+// The signed-in person's projects are kept on the device too (lib/saved-copies.ts), so after opening the app with
+// no signal Home still lists them and a new agent chat can still be started in one.
+const savedProjects = savedValue<Projects>("projects");
+const keep = (who: string, loaded: Projects) => { if (activeWho === who) savedProjects.set(loaded); };
+savedProjects.subscribe(saved => { if (saved && activeWho && !cache.has(activeWho)) show(activeWho, saved); });
 
 export function refreshProjects(account: Account) {
   const who = whoIs(account);
@@ -36,6 +42,7 @@ export function refreshProjects(account: Account) {
       const loaded = reuseEqual<Projects | null>(cache.get(who) ?? null, { list: r.projects, vibeCoder: r.vibeCoder, vibe: r.vibe, vibeProject: r.vibeProject, vibeLinks: r.vibeLinks })!;
       cache.set(who, loaded);
       firstAnswers.settle(who);
+      keep(who, loaded);
       if (activeWho === who) show(who, loaded);
     })
     .catch(() => { firstAnswers.settle(who); })
@@ -51,6 +58,7 @@ export function rememberProject(project: Project, account: Account) {
   const list = loaded.list.some(p => p.id === project.id) ? loaded.list.map(p => p.id === project.id ? project : p) : [...loaded.list, project];
   const next = { ...loaded, list };
   cache.set(who, next);
+  keep(who, next);
   if (activeWho === who) emit({ who, loaded: next });
 }
 export function forgetProject(id: string, account: Account) {
@@ -59,6 +67,7 @@ export function forgetProject(id: string, account: Account) {
   if (!loaded) return;
   const next = { ...loaded, list: loaded.list.filter(p => p.id !== id) };
   cache.set(who, next);
+  keep(who, next);
   if (activeWho === who) emit({ who, loaded: next });
 }
 /** The signed-in account's projects, null until the first load. Fetched on mount; call refreshProjects to re-read. */
@@ -67,15 +76,16 @@ export function useProjects(): Projects | null {
   const current = useSyncExternalStore(subscribe, () => state, () => state);
   useEffect(() => {
     activeWho = account ? whoIs(account) : "";
-    show(activeWho, cache.get(activeWho) ?? null);
+    show(activeWho, cache.get(activeWho) ?? savedProjects.get());
     if (account) void refreshProjects(account);
   }, [account]);
-  return account ? (current.who === whoIs(account) ? current.loaded : cache.get(whoIs(account)) ?? null) : null;
+  return account ? (current.who === whoIs(account) ? current.loaded : cache.get(whoIs(account)) ?? savedProjects.get()) : null;
 }
 /** True once the first word on the signed-in account's projects is in: the list, a failure, or PROJECTS_WAIT_MS without either. */
 export function useProjectsAnswered(): boolean {
   const { account } = useSession();
   const who = account ? whoIs(account) : "";
-  const read = () => !who || firstAnswers.has(who);
+  // A saved copy is an answer: Home draws it at once and the fresh list replaces it.
+  const read = () => !who || firstAnswers.has(who) || savedProjects.get() !== null;
   return useSyncExternalStore(subscribe, read, read);
 }
