@@ -36,6 +36,7 @@ import { conversationHidden, landingHref, useFeatures } from "../lib/features";
 import { askAgentAbout } from "../lib/ask-agent";
 import { space, typography, createThemedStyles, pressedDim } from "../lib/theme";
 import { ServeLoader } from "../components/ServeLoader";
+import { useStaleDim } from "../components/StaleDim";
 
 export default function ThreadScreen() {
   const { conv, root, title, focus, from } = useLocalSearchParams<{ conv: string; root: string; title?: string; focus?: string; from?: string }>();
@@ -76,6 +77,9 @@ function OpenThread({ account, conv, root, title, focus, from }: { account: Acco
   // it is on screen at once and a fresh copy loads behind it.
   const [kept] = useState(() => keptThread(account, conv, root));
   const loaded = useRef(!!kept);
+  // What was kept shows at once, dimmed a little until the fresh copy arrives.
+  const [stale, setStale] = useState(!!kept);
+  const staleDim = useStaleDim(stale);
   const reload = useRef<() => void>(() => {});
   const [conversation, setConversation] = useState<Conversation | null>(kept?.conversation ?? null);
   // "Also send to #channel": for the next reply only.
@@ -158,6 +162,7 @@ function OpenThread({ account, conv, root, title, focus, from }: { account: Acco
         if (snapshot.current !== current) return;
         needsSnapshot.current = false;
         loaded.current = true;
+        setStale(false);
         accessDenied.current = false;
         // That request left before this screen was listening. If anything arrived for the conversation since, look again.
         if (early && liveEventCount(conv) !== early.mark) reload.current();
@@ -175,6 +180,8 @@ function OpenThread({ account, conv, root, title, focus, from }: { account: Acco
       })
       .catch((e) => {
         if (snapshot.current !== current) return;
+        // No fresh copy is coming (offline): what was kept is shown at full strength, to read.
+        setStale(false);
         setError(e instanceof ServerError ? e.message : "Couldn't load this thread");
         if (e instanceof ServerError && [401, 403, 404].includes(e.status)) {
           accessDenied.current = true;
@@ -368,6 +375,7 @@ function OpenThread({ account, conv, root, title, focus, from }: { account: Acco
           <FlatList
             {...readTracking}
             ref={list}
+            style={staleDim}
             data={shown}
             keyboardDismissMode="interactive"
             keyboardShouldPersistTaps="handled"

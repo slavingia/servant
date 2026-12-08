@@ -1,7 +1,9 @@
 // What a screen last showed, kept so that coming back to it paints at once while a fresh copy loads
-// behind it. Everything here lives in memory only and is dropped when the app closes, on sign-out and
-// when the signed-in account changes. The one exception is attachment bytes on iOS and Android
-// (media-disk.ts): kept in the app's cache folder per account, deleted on sign-out, capped at 300MB.
+// behind it. Memory is dropped when the app closes, on sign-out and when the signed-in account changes.
+// The newest conversations, threads and agent chats are also kept on the device (lib/saved-copies.ts) so
+// the app opened with no signal still shows them; deleted on sign-out. Attachment bytes on iOS and Android
+// are kept in the app's cache folder per account (media-disk.ts), deleted on sign-out, capped at 300MB.
+import { savedCopies } from "./saved-copies.ts";
 
 type Clearable = { clear: () => void };
 const all = new Set<Clearable>();
@@ -15,9 +17,34 @@ export function clearWithScreenCaches(store: Clearable) {
   all.add(store);
 }
 
-/** A small most-recently-used store: the screens a person goes back to are the ones kept. */
-export function createScreenCache<T>(limit = 30) {
+/**
+ * A small most-recently-used store: the screens a person goes back to are the ones kept. With `saved`, the
+ * newest few are also kept on the device (lib/saved-copies.ts) under that name, so the app opened with no
+ * signal still has them. Emptying memory (`clear`, after a live reset) leaves the device copy, which is only
+ * replaced by newer ones or dropped by `delete`; another person's copies replace it when they are opened.
+ */
+export function createScreenCache<T>(limit = 30, saved?: { name: string; keep: number }) {
   const entries = new Map<string, T>();
+  const onDevice = new Map<string, T>();
+  const toDevice = (key: string, value: T) => {
+    if (!saved) return;
+    onDevice.delete(key);
+    onDevice.set(key, value);
+    while (onDevice.size > saved.keep) onDevice.delete(onDevice.keys().next().value!);
+    savedCopies.changed();
+  };
+  if (saved) savedCopies.keep(saved.name, {
+    dump: () => [...onDevice],
+    restore: value => {
+      if (!Array.isArray(value)) return;
+      for (const [key, item] of value as [string, T][]) {
+        if (typeof key !== "string" || entries.has(key)) continue;
+        entries.set(key, item);
+        onDevice.set(key, item);
+      }
+    },
+    reset: () => { entries.clear(); onDevice.clear(); },
+  });
   const cache = {
     get(key: string): T | undefined {
       const value = entries.get(key);
@@ -33,10 +60,15 @@ export function createScreenCache<T>(limit = 30) {
       entries.delete(key);
       entries.set(key, value);
       while (entries.size > limit) entries.delete(entries.keys().next().value!);
+      toDevice(key, value);
     },
     /** A newer value for something already kept (a message arrived for it). Not a visit; does nothing when it is not kept. */
-    update(key: string, value: T) { if (entries.has(key)) entries.set(key, value); },
-    delete(key: string) { entries.delete(key); },
+    update(key: string, value: T) {
+      if (!entries.has(key)) return;
+      entries.set(key, value);
+      if (onDevice.has(key)) { onDevice.set(key, value); savedCopies.changed(); }
+    },
+    delete(key: string) { entries.delete(key); if (onDevice.delete(key)) savedCopies.changed(); },
     clear() { entries.clear(); },
     get size() { return entries.size; },
   };

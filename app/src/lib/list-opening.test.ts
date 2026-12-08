@@ -114,8 +114,9 @@ test("the conversation screen holds its recycling list while it opens, and a pho
   const read = (file: string) => fs.readFileSync(path.join(import.meta.dirname, "..", file), "utf8");
   const screen = read("app/c/[id].tsx");
   assert.match(screen, /const opening = useListOpening\(list, RECYCLING_CONVERSATION_LIST && posts !== null, focused\);/);
-  assert.match(screen, /<FlashList\n\s+ref=\{list\}\n\s+style=\{opening\}\n\s+\{\.\.\.readTracking\}/);
-  assert.equal(screen.match(/style=\{opening\}/g)?.length, 1, "only the recycling list");
+  // The hold comes last, so a list still being placed stays hidden even while an old copy is dimmed.
+  assert.match(screen, /<FlashList\n\s+ref=\{list\}\n(\s+\/\/.*\n)?\s+style=\{\[staleDim, opening\]\}\n\s+\{\.\.\.readTracking\}/);
+  assert.equal(screen.match(/style=\{\[staleDim, opening\]\}/g)?.length, 1, "only the recycling list");
   const hook = read("lib/use-list-opening.ts");
   // Only where the page's scroller can be read; anywhere else the list is drawn from its first frame.
   assert.match(hook, /const HOLDS = Platform\.OS === "web";/);

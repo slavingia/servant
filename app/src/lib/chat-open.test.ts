@@ -60,15 +60,16 @@ test("a chat that was open before starts from what it showed, never from a reply
   assert.match(conversation, /if \(hasShown\.current\) \{ setSendError\(e instanceof ServerError \? e\.message : "Check your connection and try again\."\); return; \}\n\s+setMessages\(\[\]\);/);
 });
 
-test("kept chats live in memory only", () => {
+test("kept chats live in memory, and the last few on the device only through saved copies (signed-out: deleted)", () => {
   assert.doesNotMatch(cache, /setItem|SecureStore|localStorage|AsyncStorage/);
-  assert.match(cache, /createScreenCache<ChatSnapshot>\(30\)/);
+  assert.match(cache, /createScreenCache<ChatSnapshot>\(30, \{ name: "agent-chats", keep: 12 \}\)/);
 });
 
 test("a new chat opens at once: the phone names it, shows it empty and the server makes it behind", () => {
   const made = read("lib/new-chat.ts");
   assert.ok(made.indexOf("keepChat(account, id, { info, messages: [], turns: [] });") < made.indexOf("router.push("), "the empty chat is ready before the screen opens");
-  assert.match(made, /api\.newChat\(account, \{ \.\.\.entry\.options, id \}\)/);
+  assert.match(made, /entry\.promise = makeChat\(account, id, entry\.options\);/);
+  assert.match(made, /api\.newChat\(account, \{ \.\.\.options, id \}\)/);
   for (const file of ["app/(tabs)/agent.tsx", "app/project.tsx", "components/Messaging.tsx"]) {
     const src = read(file);
     assert.match(src, /openNewChat\(account/, `${file} opens new chats at once`);

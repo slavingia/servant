@@ -6,6 +6,10 @@
 // sending it again with the same id is answered with the message already made (server/messaging.mjs), so a
 // retry never posts it twice.
 //
+// A message to the agent waits the same way (`agent`): the chat id is `conversationId`. A chat started while
+// offline carries what it was started with (`newChat`: its project and kind), so it is made first, even after a
+// restart, with the id the phone gave it (lib/new-chat.ts).
+//
 // A message the server refuses for good (it is gone, or a warning needs an answer) is not retried: its words go
 // back into that conversation's draft and the screen says why.
 import type { Person, Post } from "./server";
@@ -23,22 +27,25 @@ export type WaitingMessage = {
   createdAt: number;
   user: Person;
   sourceDevice?: SourceDevice;
+  /** A message to the agent; `newChat` when the chat itself still has to be made. */
+  agent?: { newChat?: { projectId?: string | null; mode?: "vibe" | "live" } };
 };
 
 export type OfflineEvent =
   | { kind: "changed" }
-  | { kind: "sent"; scope: string; requestId: string; post: Post }
+  | { kind: "sent"; scope: string; requestId: string; conversationId: string; post: Post | null }
   | { kind: "refused"; scope: string; message: WaitingMessage; reason: string };
 
-export type Sender = (message: WaitingMessage) => Promise<Post>;
+/** Answers with the post made (null for a message to the agent, whose chat reads its own history). */
+export type Sender = (message: WaitingMessage) => Promise<Post | null>;
 export type Store = { get(key: string): Promise<string | null>; set(key: string, value: string): Promise<void>; remove(key: string): Promise<void> };
 
 const KEY = "servant.outgoing";
 const MAX = 50;
 
 /** The draft key a conversation's composer uses (components/Messaging.tsx), so refused words land in its box. */
-export const draftKeyFor = (message: Pick<WaitingMessage, "scope" | "conversationId" | "threadRoot">) =>
-  `account:${message.scope}:${message.threadRoot ? `thread:${message.conversationId}:${message.threadRoot}` : `c:${message.conversationId}`}`;
+export const draftKeyFor = (message: Pick<WaitingMessage, "scope" | "conversationId" | "threadRoot" | "agent">) =>
+  message.agent ? `account:${message.scope}:chat:${message.conversationId}` : `account:${message.scope}:${message.threadRoot ? `thread:${message.conversationId}:${message.threadRoot}` : `c:${message.conversationId}`}`;
 
 export function newRequestId(random: () => number = Math.random): string {
   const c = globalThis.crypto as Crypto | undefined;
@@ -83,7 +90,7 @@ export function createOfflineSends(store: Store, isUnreachable: (e: unknown) => 
       // A send whose answer was lost may already be on screen from the live connection: draw it once.
       const mine = shown.filter(p => p.user.id && !p.sending);
       return items
-        .filter(m => m.scope === scope && m.conversationId === conversationId && m.threadRoot === threadRoot)
+        .filter(m => m.scope === scope && m.conversationId === conversationId && m.threadRoot === threadRoot && !m.agent)
         .filter(m => !mine.some(p => p.user.id === m.user.id && p.text === m.text && Math.abs(p.createdAt - m.createdAt) < 30 * 60_000))
         .map(m => ({
           id: `waiting-${m.requestId}`, conversationId: m.conversationId, user: m.user, threadRoot: m.threadRoot, text: m.text,
@@ -91,6 +98,8 @@ export function createOfflineSends(store: Store, isUnreachable: (e: unknown) => 
           ...(m.sourceDevice ? { sourceDevice: m.sourceDevice } : {}),
         }));
     },
+    /** Messages to the agent still waiting for one chat, oldest first. */
+    agent: (scope: string, chatId: string) => items.filter(m => m.scope === scope && m.conversationId === chatId && !!m.agent),
     /** True while a message for this conversation is still waiting: a new one must go after it, not before. */
     has: (scope: string, conversationId: string, threadRoot?: string | null) =>
       items.some(m => m.scope === scope && m.conversationId === conversationId && (threadRoot === undefined || m.threadRoot === threadRoot)),
@@ -117,7 +126,7 @@ export function createOfflineSends(store: Store, isUnreachable: (e: unknown) => 
             if (mine !== generation) return;
             items = items.filter(m => m.requestId !== next.requestId);
             void save();
-            emit({ kind: "sent", scope, requestId: next.requestId, post });
+            emit({ kind: "sent", scope, requestId: next.requestId, conversationId: next.conversationId, post });
             emit({ kind: "changed" });
           } catch (e) {
             if (mine !== generation || isUnreachable(e)) return;

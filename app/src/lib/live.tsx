@@ -19,9 +19,11 @@ import { isUnreachable } from "./unreachable";
 import { FIRST_WAIT_MS, nextWait, spread } from "./live-backoff";
 import { clearGlance, syncGlance } from "./glance";
 import { draftKeyFor, offlineSends } from "./offline-sends";
+import { sendWaitingToAgent } from "./new-chat";
 import { getDraft, loadDrafts, setDraft } from "./drafts";
 import { backInBox } from "./send-queue";
 import { scopeOf } from "./use-offline-sends";
+import { savedValue } from "./saved-copies";
 
 // What a screen can ask the connection to do. These never change while you stay signed in, so a
 // screen that only listens or refreshes (an open conversation, a thread) is not re-rendered when
@@ -41,7 +43,10 @@ type LiveActions = {
   // change off again (when the server has answered, or refused). See lib/row-changes.ts.
   change: (id: string, change: RowChange | null) => void;
 };
-type LiveList = { conversations: Conversation[] | null; error: string | null; connected: boolean; unreachable: boolean };
+/** `stale`: the list is last time's copy from the device (lib/saved-copies.ts) and a fresh one is on its way (not while the server can't be reached or the refresh failed). */
+type LiveList = { conversations: Conversation[] | null; error: string | null; connected: boolean; unreachable: boolean; stale: boolean };
+// The conversation list as last shown, kept on the device so the app opened with no signal still has it.
+const savedList = savedValue<Conversation[]>("conversation-list");
 type LivePresence = { presence: Record<string, Presence>; connected: boolean };
 type LiveUnread = { channels: number; messages: number; agent: number };
 
@@ -58,13 +63,22 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   const learnPhotosNow = usePhotos()?.learn;
   const learnRef = useRef(learnPhotosNow);
   useEffect(() => { learnRef.current = learnPhotosNow; }, [learnPhotosNow]);
-  const [conversations, setConversations] = useState<Conversation[] | null>(null);
+  const [conversations, setConversations] = useState<Conversation[] | null>(() => savedList.get());
+  const [stale, setStale] = useState(() => savedList.get() !== null);
+  const fresh = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [connected, setConnected] = useState(false);
   // The server could not be reached at all (components/OfflineBanner.tsx).
   // Kept per account, so switching servers never carries it over.
   const [unreachableFor, setUnreachableFor] = useState("");
   const identity = account ? JSON.stringify([account.serverKey, account.token, account.user.id]) : "";
+  // Another person or server: show their list from last time until theirs arrives, and take it if it is read later.
+  useEffect(() => {
+    fresh.current = false;
+    const take = (saved: Conversation[] | null) => { if (saved && !fresh.current) { setConversations(saved); setStale(true); } };
+    take(savedList.get());
+    return savedList.subscribe(take);
+  }, [identity]);
   const unreachable = !!identity && unreachableFor === identity;
   const [presenceState, setPresenceState] = useState<{ identity: string; people: Record<string, Presence> }>({ identity: "", people: {} });
   const subs = useRef(new Set<(e: LiveEvent) => void>());
@@ -120,6 +134,9 @@ export function LiveProvider({ children }: { children: ReactNode }) {
       const list = applyReadNotes(answered, readNotes, Date.now());
       if (open.current && AppState.currentState === "active") noteRead(readNotes, open.current, list.find(c => c.id === open.current)?.lastMessage?.id, Date.now());
       setConversations(current => reuseEqual(current, list.map((c) => (c.id === open.current && AppState.currentState === "active" ? { ...c, unread: 0 } : c))));
+      fresh.current = true;
+      setStale(false);
+      savedList.set(list);
       setUnreachableFor("");
       setError(null);
       // The conversations most likely to be opened next (unread first) are loaded quietly, one at a time, so
@@ -357,7 +374,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   // the connection is back, when the app comes to the front, and every ten seconds while any are waiting.
   const flushWaiting = useCallback(() => {
     if (!account?.serverKey) return;
-    void offlineSends().flush(scopeOf(account), m => api.post(account, m.conversationId, m.text, m.threadRoot ?? undefined, [], false, m.alsoInChannel === true, m.requestId));
+    void offlineSends().flush(scopeOf(account), m => m.agent ? sendWaitingToAgent(account, m) : api.post(account, m.conversationId, m.text, m.threadRoot ?? undefined, [], false, m.alsoInChannel === true, m.requestId));
   }, [account]);
   useEffect(() => {
     if (!account?.serverKey) return;
@@ -378,7 +395,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   useEffect(() => { if (connected && !unreachable) flushWaiting(); }, [connected, unreachable, flushWaiting]);
 
   const actions = useMemo(() => ({ refresh, subscribe, setOpen, refreshAgent, peek, change }), [refresh, subscribe, setOpen, refreshAgent, peek, change]);
-  const list = useMemo(() => ({ conversations: shown, error, connected, unreachable }), [shown, error, connected, unreachable]);
+  const list = useMemo(() => ({ conversations: shown, error, connected, unreachable, stale: stale && shown !== null && !unreachable && !error }), [shown, error, connected, unreachable, stale]);
   const people = useMemo(() => ({ presence, connected }), [presence, connected]);
   return (
     <ActionsCtx.Provider value={actions}><ListCtx.Provider value={list}><PresenceCtx.Provider value={people}><UnreadCtx.Provider value={unread}>

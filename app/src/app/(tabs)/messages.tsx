@@ -1,4 +1,5 @@
 import { memo, useCallback, useRef, useState } from "react";
+import { useStaleDim } from "../../components/StaleDim";
 import { SkeletonRows } from "../../components/Skeleton";
 import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import { BallRefreshControl } from "../../components/BallRefreshControl";
@@ -18,11 +19,13 @@ export default function Messages() {
   // Under another screen the list is handed what it last showed until the changes pause (lib/hidden-screen.ts):
   // it does not draw every row for every message anywhere, and coming back draws nothing when nothing changed.
   const list = useWhileHidden(useLiveList(), useIsFocused());
-  return <MessageRows conversations={list.conversations} error={list.error} connected={list.connected} unreachable={list.unreachable} />;
+  return <MessageRows conversations={list.conversations} error={list.error} connected={list.connected} unreachable={list.unreachable} stale={list.stale} />;
 }
 
-const MessageRows = memo(function MessageRows({ conversations, error, unreachable, connected }: { conversations: Conversation[] | null; error: string | null; unreachable: boolean; connected: boolean }) {
+const MessageRows = memo(function MessageRows({ conversations, error, unreachable, connected, stale }: { conversations: Conversation[] | null; error: string | null; unreachable: boolean; connected: boolean; stale: boolean }) {
   const styles = useStyles();
+  // Last time's list (from the device) is dimmed a little until the fresh one arrives.
+  const staleDim = useStaleDim(stale);
   // Tapping the tab you're already on scrolls back to the top.
   const scrollRef = useRef<FlatList<Conversation>>(null);
   useScrollToTop(scrollRef);
@@ -55,7 +58,7 @@ const MessageRows = memo(function MessageRows({ conversations, error, unreachabl
   const list = dms.filter(c => !unreadOnly || c.unread > 0);
   return (
     <View style={styles.root}>
-      <FlatList ref={scrollRef} contentInsetAdjustmentBehavior="automatic"
+      <FlatList ref={scrollRef} contentInsetAdjustmentBehavior="automatic" style={staleDim}
         data={list}
         keyExtractor={(c) => c.id}
         extraData={{ openId, busyId }}

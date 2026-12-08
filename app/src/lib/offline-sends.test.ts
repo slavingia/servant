@@ -83,3 +83,22 @@ test("refused words land in the right composer's draft, and request ids are well
   assert.equal(draftKeyFor({ scope: "a:u", conversationId: "c1", threadRoot: "r" }), "account:a:u:thread:c1:r");
   assert.match(newRequestId(), /^[A-Za-z0-9-]{8,64}$/);
 });
+
+test("a message to the agent waits in its chat, keeps what its new chat was started with, and is told apart from posts", async () => {
+  const store = memory();
+  const q = createOfflineSends(store, isUnreachable);
+  await q.load();
+  q.add(msg("bbbbbbbb-1", "build it", { conversationId: "cht_abcdefgh", agent: { newChat: { projectId: "prj_1", mode: "live" } } }));
+  q.add(msg("bbbbbbbb-2", "hello", { conversationId: "cht_abcdefgh" }));
+  assert.deepEqual(q.agent("acct:u1", "cht_abcdefgh").map(m => m.text), ["build it"]);
+  assert.deepEqual(q.posts("acct:u1", "cht_abcdefgh", null).map(p => p.text), ["hello"]);
+  assert.equal(draftKeyFor(q.agent("acct:u1", "cht_abcdefgh")[0]), "account:acct:u1:chat:cht_abcdefgh");
+  // Read back after a restart with what the chat was started with.
+  const again = createOfflineSends(store, isUnreachable);
+  await again.load();
+  assert.deepEqual(again.agent("acct:u1", "cht_abcdefgh")[0].agent, { newChat: { projectId: "prj_1", mode: "live" } });
+  const events: { conversationId: string; post: Post | null }[] = [];
+  again.subscribe(e => { if (e.kind === "sent") events.push({ conversationId: e.conversationId, post: e.post }); });
+  await again.flush("acct:u1", async m => m.agent ? null : posted(m));
+  assert.deepEqual(events.map(e => [e.conversationId, e.post === null]), [["cht_abcdefgh", true], ["cht_abcdefgh", false]]);
+});

@@ -3,7 +3,8 @@
 // Anything the screen asks of the server (messages, turns, sending, files) waits for that first.
 import { randomUUID } from "expo-crypto";
 import { router } from "expo-router";
-import { accountId, api, type Account, type Chat } from "./server";
+import { accountId, api, sendMessage, ServerError, type Account, type Chat } from "./server";
+import type { WaitingMessage } from "./offline-sends";
 import { keepChat } from "./chat-cache";
 import { setDraft } from "./drafts";
 
@@ -16,11 +17,40 @@ export const newChatId = (uuid: () => string = randomUUID) => `cht_${uuid().repl
 
 function run(account: Account, id: string, entry: Making): Promise<Chat> {
   if (!entry.promise) {
-    entry.promise = api.newChat(account, { ...entry.options, id });
+    entry.promise = makeChat(account, id, entry.options);
     // Made: nothing waits any more. Failed: the next wait asks again with the same id.
     entry.promise.then(() => making.delete(key(account, id)), () => { entry.promise = null; });
   }
   return entry.promise;
+}
+
+// "Already exists" for the id this phone made means an earlier try got there and only its answer was lost.
+const makeChat = (account: Account, id: string, options: Making["options"]) => api.newChat(account, { ...options, id })
+  .catch(e => { if (e instanceof ServerError && e.status === 409) return api.chat(account, id); throw e; });
+
+/** What a chat was started with, for a message that has to wait for the server (lib/offline-sends.ts). */
+export const chatStartedWith = (account: Account, id: string) => making.get(key(account, id))?.options;
+
+/**
+ * Sends a message to the agent that waited while the server couldn't be reached: makes its chat first if it
+ * was started then too, and lets go once the server has taken the message (the reply is the chat's to show).
+ */
+export async function sendWaitingToAgent(account: Account, message: WaitingMessage): Promise<null> {
+  const id = message.conversationId;
+  const entry = making.get(key(account, id));
+  if (entry) await run(account, id, entry);
+  else if (message.agent?.newChat) await makeChat(account, id, message.agent.newChat);
+  const controller = new AbortController();
+  let taken = false;
+  try {
+    await sendMessage(account, id, message.text, e => {
+      if (e.type === "sent" || (e.type === "turn" && (e.turn.accepted || e.turn.status === "queued"))) { taken = true; controller.abort(); }
+    }, controller.signal, undefined, [], message.requestId);
+  } catch (e) {
+    if (!taken) throw e;
+  }
+  if (!taken) throw new Error("The server didn't take it");
+  return null;
 }
 
 /** Starts a new chat and opens it straight away. */

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AppState, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import { BallRefreshControl } from "../../components/BallRefreshControl";
 import { router, useFocusEffect, useScrollToTop } from "expo-router";
@@ -18,6 +18,8 @@ import { useSession } from "../../lib/session";
 import { useLiveActions } from "../../lib/live";
 import { openingChat, warmChats } from "../../lib/chat-cache";
 import { reuseEqual } from "../../lib/reuse-equal";
+import { savedValue } from "../../lib/saved-copies";
+import { useStaleDim } from "../../components/StaleDim";
 import { setRowChange, withRowChanges, type RowChanges } from "../../lib/row-changes";
 import { radius, space, typography, useTheme, createThemedStyles, linkUnderline, pressedDim } from "../../lib/theme";
 import { activeAgentTurn, agentTurnLabel, liveAgentLine, replyTime, type AgentTurn, type ReplyTime } from '../../lib/agent-turns';
@@ -46,6 +48,9 @@ function ReplyClock({ turn, children }: { turn: AgentTurn | null | undefined; ch
   return children(estimated ? replyTime(turn, now) : null);
 }
 
+// The list from last time, kept on the device (lib/saved-copies.ts), so the tab opens with it, even offline.
+const savedChats = savedValue<{ mine: Chat[]; others: Chat[] }>("agent-list");
+
 export default function Chats() {
   const styles = useStyles();
   // Tapping the tab you're already on scrolls back to the top.
@@ -54,7 +59,7 @@ export default function Chats() {
   const { colors } = useTheme();
   const { account, setAccount, signOut } = useSession();
   const { refreshAgent } = useLiveActions();
-  const [shared, setShared] = useState<Chat[]>([]);
+  const [shared, setShared] = useState<Chat[]>(() => savedChats.get()?.others ?? []);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   // The projects you're in (docs/projects.md); vibeCoder means every chat builds a prototype.
@@ -72,7 +77,21 @@ export default function Chats() {
   const closeRow = useCallback(() => setOpenId(null), []);
   // Archive, restore and delete show at once: the change waits here, over every copy of the list, until the server answers.
   const [changes, setChanges] = useState<RowChanges>(() => new Map());
-  const [loadedChats, setChats] = useState<Chat[] | null>(null);
+  const [loadedChats, setChats] = useState<Chat[] | null>(() => savedChats.get()?.mine ?? null);
+  // Last time's list is on screen and the fresh one hasn't arrived: it is dimmed a little, no loading ball.
+  const [stale, setStale] = useState(() => savedChats.get() !== null);
+  const staleDim = useStaleDim(stale);
+  const fresh = useRef(false);
+  const identity = account ? JSON.stringify([account.serverKey, account.user.id]) : "";
+  useEffect(() => {
+    fresh.current = false;
+    const take = (saved: { mine: Chat[]; others: Chat[] } | null) => {
+      if (!saved || fresh.current) return;
+      setChats(saved.mine); setShared(saved.others); setStale(true);
+    };
+    take(savedChats.get());
+    return savedChats.subscribe(take);
+  }, [identity]);
   const chats = useMemo(() => loadedChats && withRowChanges(loadedChats, changes), [loadedChats, changes]);
 
   const load = useCallback(async () => {
@@ -84,6 +103,9 @@ export default function Chats() {
       refreshAgent(mine);
       warmChats(account, mine);
       setShared(current => reuseEqual(current, others));
+      fresh.current = true;
+      setStale(false);
+      savedChats.set({ mine, others });
       void refreshProjects(account);
       setError(null);
     } catch (e) {
@@ -92,7 +114,8 @@ export default function Chats() {
         await signOut();
         return;
       }
-      // Keep the list we already have; just say the refresh failed.
+      // Keep the list we already have, at full strength; just say the refresh failed.
+      setStale(false);
       setError(e instanceof ServerError ? e.message : "Couldn't load chats");
     }
   }, [account, setAccount, signOut, refreshAgent]);
@@ -190,7 +213,7 @@ export default function Chats() {
 
   return (
     <View style={styles.root}>
-      <FlatList ref={scrollRef} contentInsetAdjustmentBehavior="automatic"
+      <FlatList ref={scrollRef} contentInsetAdjustmentBehavior="automatic" style={staleDim}
         data={chats === null ? [] : view === "everyone" ? shared : rows}
         keyExtractor={(c) => c.id}
         extraData={{ openId, busyId, view, shared }}

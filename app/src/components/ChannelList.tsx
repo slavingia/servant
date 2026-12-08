@@ -1,4 +1,5 @@
 import { Radio } from "./Radio";
+import { useStaleDim } from "./StaleDim";
 import { memo, useCallback, useRef, useState } from "react";
 import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import { BallRefreshControl } from "./BallRefreshControl";
@@ -42,11 +43,13 @@ export function ChannelList({ archived = false }: { archived?: boolean }) {
   // Under another screen the list is handed what it last showed until the changes pause (lib/hidden-screen.ts):
   // it does not draw every row for every message anywhere, and coming back draws nothing when nothing changed.
   const list = useWhileHidden(useLiveList(), useIsFocused());
-  return <ChannelRows archived={archived} conversations={list.conversations} error={list.error} connected={list.connected} unreachable={list.unreachable} />;
+  return <ChannelRows archived={archived} conversations={list.conversations} error={list.error} connected={list.connected} unreachable={list.unreachable} stale={list.stale} />;
 }
 
-const ChannelRows = memo(function ChannelRows({ archived, conversations, error, unreachable, connected }: { archived: boolean; conversations: Conversation[] | null; error: string | null; unreachable: boolean; connected: boolean }) {
+const ChannelRows = memo(function ChannelRows({ archived, conversations, error, unreachable, connected, stale }: { archived: boolean; conversations: Conversation[] | null; error: string | null; unreachable: boolean; connected: boolean; stale: boolean }) {
   const styles = useStyles();
+  // Last time's list (from the device) is dimmed a little until the fresh one arrives.
+  const staleDim = useStaleDim(stale);
   // Tapping the tab you're already on scrolls back to the top.
   const scrollRef = useRef<FlatList<HomeRow>>(null);
   useScrollToTop(scrollRef);
@@ -155,7 +158,7 @@ const ChannelRows = memo(function ChannelRows({ archived, conversations, error, 
 
   return (
     <View style={styles.root}>
-      <FlatList ref={scrollRef} contentInsetAdjustmentBehavior="automatic"
+      <FlatList ref={scrollRef} contentInsetAdjustmentBehavior="automatic" style={staleDim}
         data={rows}
         keyExtractor={item => item.id}
         extraData={{ openId, busyId, projectsOpen, channelsOpen, dmsOpen, discovering, reordering, sort }}

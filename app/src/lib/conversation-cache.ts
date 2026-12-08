@@ -14,9 +14,9 @@ type Fetched = [{ conversation: Conversation; joined: boolean }, { messages: Pos
 
 // The server's page of messages (server/messaging.mjs PAGE): what is kept matches a fresh first page.
 const PAGE = 50;
-const kept = createScreenCache<ConversationSnapshot>(30);
+const kept = createScreenCache<ConversationSnapshot>(30, { name: "conversations", keep: 12 });
 const early = createEarlyRequests<Promise<Fetched>>();
-const key = (account: Account, id: string) => `${accountId(account)}:${account.token}:${id}`;
+const key = (account: Account, id: string) => `${accountId(account)}:${account.user.id}:${id}`;
 
 export const fetchConversation = (account: Account, id: string): Promise<Fetched> => Promise.all([api.conversation(account, id), api.posts(account, id)]);
 

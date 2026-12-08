@@ -42,7 +42,10 @@ import { sendSlashFeedback } from "../../lib/slash-feedback";
 import { PiiDeclined, withPiiConfirm } from "../../lib/pii-warning";
 import { usePiiConfirm } from "../../components/PiiConfirm";
 import { chatLoad, chatTurns, forgetChat, keepChat, keptChat, peekChatLoad, takeChatLoad } from "../../lib/chat-cache";
-import { chatBeingMade, chatMade } from "../../lib/new-chat";
+import { chatBeingMade, chatMade, chatStartedWith } from "../../lib/new-chat";
+import { newRequestId, offlineSends } from "../../lib/offline-sends";
+import { scopeOf, useWaitingForAgent } from "../../lib/use-offline-sends";
+import { isUnreachable } from "../../lib/unreachable";
 import { api, sendMessage, ServerError, uploadPost, type Account, type Chat, type LiveState, type Project, type Message, type PrototypeChanges, type Upload } from "../../lib/server";
 import { useSession } from "../../lib/session";
 import { anyTalk, useFeatures } from "../../lib/features";
@@ -53,6 +56,7 @@ import { setItem } from "../../lib/storage";
 import { forwardTitle, parseForward, type ForwardCard } from "../../lib/forward";
 import { AppIcon, type AppIconName } from "../../components/AppIcon";
 import { SkeletonRows } from "../../components/Skeleton";
+import { useStaleDim } from "../../components/StaleDim";
 import { ForwardSheet, type ForwardTarget } from "../../components/ForwardSheet";
 import * as Clipboard from "expo-clipboard";
 import { headerTitleType, radius, space, typography, useTheme, createThemedStyles, linkUnderline, pressedDim } from "../../lib/theme";
@@ -62,7 +66,7 @@ import { SelectableText } from "../../components/SelectableText";
 
 const rowKey = (row: { id: string }) => row.id;
 
-type Row = Message & { waitingForAgent?: boolean; queuedTurn?: AgentTurn; agentWorking?: boolean; pending?: boolean; failed?: boolean; localId?: string; uploads?: Upload[]; forwardPreview?: ForwardCard | null };
+type Row = Message & { waitingForAgent?: boolean; offlineWaiting?: boolean; queuedTurn?: AgentTurn; agentWorking?: boolean; pending?: boolean; failed?: boolean; localId?: string; uploads?: Upload[]; forwardPreview?: ForwardCard | null };
 
 export default function ChatScreen() {
   const { id, readOnly, mine } = useLocalSearchParams<{ id: string; readOnly?: string; mine?: string }>();
@@ -460,6 +464,9 @@ function ChatConversation({ account }: { account: Account }) {
   const lastTurns = useRef<AgentTurn[]>(kept?.turns ?? []);
   // Whether this chat has shown its messages: a refresh that fails then leaves them up instead of an error page.
   const hasShown = useRef(!!kept);
+  // The kept copy shows at once, dimmed a little until the fresh one arrives (not a new, empty chat).
+  const [stale, setStale] = useState(!!kept?.messages?.length);
+  const staleDim = useStaleDim(stale);
   // A message brought here with "Ask the agent", until it's sent or removed.
   const [pendingForward, setPendingForward] = useState<string | null>(forward || null);
   const forwardFileCount = Number(forwardFiles) || 0;
@@ -571,6 +578,15 @@ function ChatConversation({ account }: { account: Account }) {
     api.readChat(account, id).then(() => refreshAgent(), () => { lastReadReply.current = null; });
   }, [account, id, newestReply, refreshAgent]);
   const delivery = useRef<{ text: string; uploads: Upload[]; id: string; forward?: string | null } | null>(null);
+  // Messages written while the server couldn't be reached (lib/offline-sends.ts). They go out by themselves; once one
+  // is in, the conversation and its turns are read again so the reply shows here.
+  const waitingOffline = useWaitingForAgent(account, String(id), useStableCallback(() => { void refreshNow.current(false, true); }));
+  const waitOffline = (text: string, requestId: string) => {
+    const chatId = String(id);
+    // A chat started while offline is made first, with what it was started with (its project and kind).
+    const started = chatBeingMade(account, chatId) ? chatStartedWith(account, chatId) ?? {} : undefined;
+    offlineSends().add({ requestId, scope: scopeOf(account), conversationId: chatId, threadRoot: null, text, user: { id: account.user.id, name: account.user.name }, agent: started ? { newChat: started } : {} });
+  };
 
   const load = useCallback(() => {
     if (!account || !id) return;
@@ -581,6 +597,7 @@ function ChatConversation({ account }: { account: Account }) {
     return chatMade(account, id).then(() => Promise.all([first?.messages ?? api.messages(account, id), first?.turns ?? chatTurns(account, id)])).then(([history, turns]) => {
       if (request === currentLoad.current) {
         hasShown.current = true;
+        setStale(false);
         lastTurns.current = turns;
         // Messages that were already on screen (from the last visit) and did not change are not drawn again.
         setMessages(shown => reuseEqual<Row[] | null>(shown, history));
@@ -593,6 +610,8 @@ function ChatConversation({ account }: { account: Account }) {
       }
     }).catch(e => {
       if (request !== currentLoad.current) return;
+      // No fresh copy is coming (offline): what was kept is shown at full strength, to read.
+      setStale(false);
       // Messages from the last visit stay up, with the reason above the message box; the regular look at the
       // turns catches up, and clears it, when the server answers.
       if (hasShown.current) { setSendError(e instanceof ServerError ? e.message : "Check your connection and try again."); return; }
@@ -650,7 +669,7 @@ function ChatConversation({ account }: { account: Account }) {
           if (!history) { if (!read.length) showWaiting(); return; }
           if (reload && !abort.current) {
             const fetched = history;
-            setMessages(shown => reuseEqual<Row[] | null>(shown, fetched)); setLoadError(null); if (!refused.current) setSendError(null);
+            setMessages(shown => reuseEqual<Row[] | null>(shown, fetched)); setStale(false); setLoadError(null); if (!refused.current) setSendError(null);
             lastTurnUpdate.current = newest;
             foregroundRefresh = false;
           } else {
@@ -694,7 +713,7 @@ function ChatConversation({ account }: { account: Account }) {
   // Backing out of a chat that never got a message deletes it (set below), so no empty "New chat" is left behind.
   const discardable = useRef(false);
   // An untouched new chat (nothing sent, nothing queued) is deleted when you back out of it.
-  const untouched = messages !== null && messages.length === 0 && !loadError && !turn && waiting.length === 0 && compose === "1";
+  const untouched = messages !== null && messages.length === 0 && !loadError && !turn && waiting.length === 0 && waitingOffline.length === 0 && compose === "1";
   useEffect(() => { discardable.current = untouched; }, [untouched]);
   // Delete on leaving only. The account is read from a ref: depending on `account` itself re-ran this cleanup whenever
   // the account object was replaced (a rename, a deep-work change from another device), deleting a chat you were still in.
@@ -850,6 +869,8 @@ function ChatConversation({ account }: { account: Account }) {
   const deliver = async (text: string, attachments: Upload[], onAccepted: () => void, later = false) => {
     const body = text.trim();
     if ((!body && !attachments.length && !pendingForward) || messages === null || loadError) return false;
+    // Something written earlier is still waiting to go out: this one goes after it.
+    if (!attachments.length && !pendingForward && waitingOffline.length) { waitOffline(body, newRequestId()); onAccepted(); return true; }
     if (busy || activeAgentTurn(turn)) return await queue(body, attachments, later);
     setBusy(true);
     setStatus(null);
@@ -950,7 +971,10 @@ function ChatConversation({ account }: { account: Account }) {
       failed = true;
       setUploadProgress(null);
       refused.current = refusedByServer(e);
-      if (isCurrent() && !(e instanceof PiiDeclined)) setSendError(e instanceof ServerError || e instanceof UploadError ? e.message : accepted ? "Your message was sent. Reconnecting to the reply saved on your Mac…" : "Couldn't confirm delivery. Your draft is saved; check the conversation before trying again.");
+      // The server can't be reached and it didn't take the message: it waits on this device and goes out by itself.
+      const waits = !accepted && isUnreachable(e) && !attachments.length && !forwarding;
+      if (waits) { waitOffline(body, requestId); delivery.current = null; onAccepted(); }
+      else if (isCurrent() && !(e instanceof PiiDeclined)) setSendError(e instanceof ServerError || e instanceof UploadError ? e.message : accepted ? "Your message was sent. Reconnecting to the reply saved on your Mac…" : "Couldn't confirm delivery. Your draft is saved; check the conversation before trying again.");
       update((r) => ({ ...r, pending: false, failed: !(e instanceof PiiDeclined) }));
     } finally {
       if (isCurrent()) {
@@ -1038,9 +1062,10 @@ function ChatConversation({ account }: { account: Account }) {
   // the list draws the row that changed, not every message, when the agent takes a step or the turns are looked at.
   const data = useMemo(() => {
     const waitingRow = (t: AgentTurn): Row => ({ id: `queued_${t.id}`, role: "user", text: t.text || "Attachment", at: t.createdAt, queuedTurn: t });
-    return inOrder<Row>([...withoutContextSummaries(messages ?? []), ...(firstRow ? [firstRow] : [])], sentMeanwhile.filter(t => t.steerRequested).map(waitingRow), workingRow,
+    const offlineRow = (m: { requestId: string; text: string; createdAt: number }): Row => ({ id: `offline_${m.requestId}`, role: "user", text: m.text, at: m.createdAt, offlineWaiting: true });
+    return inOrder<Row>([...withoutContextSummaries(messages ?? []), ...(firstRow ? [firstRow] : []), ...waitingOffline.map(offlineRow)], sentMeanwhile.filter(t => t.steerRequested).map(waitingRow), workingRow,
       sentMeanwhile.filter(t => !t.steerRequested).map(waitingRow), row => row.role === "assistant" && !!row.pending).reverse();
-  }, [messages, firstRow, sentMeanwhile, workingRow]);
+  }, [messages, firstRow, sentMeanwhile, workingRow, waitingOffline]);
   const onUnqueue = useStableCallback((target: AgentTurn) => { void unqueue(target); });
   const canForward = anyTalk(features);
   const activeTurn = turn && activeAgentTurn(turn) ? turn : null;
@@ -1143,6 +1168,7 @@ function ChatConversation({ account }: { account: Account }) {
             // In a browser and the Mac app the rows are in reading order on the page, so a drag selects the text
             // between where it starts and where it ends, the way it does on any web page.
             <FlashList
+              style={staleDim ?? undefined}
               data={listOrder(data, true) as Row[]}
               keyExtractor={rowKey}
               initialScrollIndex={data.length ? data.length - 1 : undefined}
@@ -1156,6 +1182,7 @@ function ChatConversation({ account }: { account: Account }) {
           ) : (
           <FlatList
             ref={list}
+            style={staleDim}
             inverted
             data={data}
             keyExtractor={rowKey}
@@ -1259,8 +1286,8 @@ const ChatRow = memo(function ChatRow({ item, chatId, me, role, canForward, work
   const byOther = mine && person.id !== me.id;
   // Only a stored message takes a reaction, not one still being written or sent.
   const react = onReact && /^msg_/.test(item.id) && !item.pending && !item.failed && !queued ? (emoji: string, active: boolean) => onReact(item.id, emoji, active) : undefined;
-  return <MessageActions item={item} me={me.id} onReact={react} author={person.name} canForward={!queued && !item.pending && !item.failed && canForward} onForward={onForward} chatId={chatId}
-    label={mine ? `${byOther ? `${person.name}'s` : "Your"} message${queued ? (queued.steerRequested ? ", being added to the current reply" : ", waiting for the current reply") : item.pending ? ", not yet received" : deviceLabel ? `, sent from ${deviceLabel}` : ""}` : "Agent response"} style={[styles.message, item.failed && styles.failed, item.pending && mine && styles.unconfirmed, queued && styles.queuedMessage]}>
+  return <MessageActions item={item} me={me.id} onReact={react} author={person.name} canForward={!queued && !item.pending && !item.failed && !item.offlineWaiting && canForward} onForward={onForward} chatId={chatId}
+    label={mine ? `${byOther ? `${person.name}'s` : "Your"} message${queued ? (queued.steerRequested ? ", being added to the current reply" : ", waiting for the current reply") : item.offlineWaiting ? ", waiting to send" : item.pending ? ", not yet received" : deviceLabel ? `, sent from ${deviceLabel}` : ""}` : "Agent response"} style={[styles.message, item.failed && styles.failed, item.pending && mine && styles.unconfirmed, queued && styles.queuedMessage]}>
     <Avatar name={person.name} agent={!mine} userId={person.id} size={34} />
     <View style={styles.messageCopy}>
       <View style={styles.messageMeta}>
@@ -1291,6 +1318,7 @@ const ChatRow = memo(function ChatRow({ item, chatId, me, role, canForward, work
       </View> : null}
       {item.interrupted ? <Text style={styles.typing}>Cut off before it finished</Text> : null}
       {item.waitingForAgent ? <Text accessibilityLiveRegion="polite" style={styles.typing}>Sends when the agent is free</Text> : null}
+      {item.offlineWaiting ? <Text accessibilityLiveRegion="polite" style={styles.typing}>Waiting to send</Text> : null}
     </View>
   </MessageActions>;
 });

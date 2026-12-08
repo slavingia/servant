@@ -13,6 +13,8 @@ import { reconcileAccountProfile, type ServerProfile } from "./session-profile.t
 import { ThemeProvider } from "./theme";
 import { noteSessionInfo, resetSessionExpiry, selectSessionAccount } from "./session-expiry";
 import { pruneMediaDisk } from "./media-disk";
+import { savedCopies } from "./saved-copies";
+import { deviceCopyDisk, pruneCopies } from "./saved-copies-disk";
 
 type Session = {
   ready: boolean;
@@ -32,6 +34,9 @@ type Session = {
 const Ctx = createContext<Session | null>(null);
 const landingFor = (a: Account) => landingHref(withDeepWork(normalizeFeatures(a.features), !!a.deepWork));
 const draftScope = (a: Account) => `${accountId(a)}:${a.user.id}`;
+savedCopies.useDisk(deviceCopyDisk());
+// Anything changed in the last few seconds is written before the app goes to the background.
+AppState.addEventListener("change", state => { if (state !== "active") void savedCopies.flush(); });
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
@@ -55,9 +60,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         void resetEmailNudge();
         // What screens kept in memory belongs to the account that was signed in.
         clearScreenCaches();
+        // The new one's copies from last time, so the app shows them even with no signal (lib/saved-copies.ts).
+        void savedCopies.open(selected ? draftScope(selected) : null);
       }
       // Pictures kept on the phone for accounts no longer signed in are deleted; the rest are trimmed.
-      setTimeout(() => pruneMediaDisk(value.accounts), 0);
+      setTimeout(() => { pruneMediaDisk(value.accounts); pruneCopies(value.accounts.map(draftScope)); }, 0);
       selectSessionAccount(selected ? `${accountId(selected)}:${selected.token}` : null);
       savedRef.current = value;
       setSaved(value);
@@ -70,6 +77,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (!active) return;
       // Another tab may have changed the accounts while drafts were loading.
       if (observed === version) apply(value);
+      // The first screen draws with last time's copies already in place (at most a moment's wait).
+      await savedCopies.open(savedCopies.scope);
+      if (!active) return;
       setReady(true);
     }).catch(error => {
       if (!active) return;
@@ -133,6 +143,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     await removeAccount(accountId(leaving), leaving.token);
     await clearDrafts(draftScope(leaving));
     await offlineSends().clear(draftScope(leaving));
+    await savedCopies.forget(draftScope(leaving));
     resetSessionExpiry(`${accountId(leaving)}:${leaving.token}`);
     const current = savedRef.current;
     if (account && accountId(leaving) === accountId(account)) {

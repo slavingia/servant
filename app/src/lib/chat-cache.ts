@@ -11,9 +11,9 @@ import { createWarmQueue, likelyNext } from "./likely-next";
 export type ChatSnapshot = { info: Chat | null; messages: Message[]; turns: AgentTurn[] };
 export type ChatLoad = { info: Promise<Chat>; messages: Promise<Message[]>; turns: Promise<AgentTurn[]> };
 
-const kept = createScreenCache<ChatSnapshot>(30);
+const kept = createScreenCache<ChatSnapshot>(30, { name: "agent-chats", keep: 12 });
 const early = createEarlyRequests<ChatLoad>();
-const key = (account: Account, id: string) => `${accountId(account)}:${account.token}:${id}`;
+const key = (account: Account, id: string) => `${accountId(account)}:${account.user.id}:${id}`;
 
 /** A chat's turns. A chat that has never had one (or an older server) answers 404: that is no turns, not an error. */
 export const chatTurns = (account: Account, id: string): Promise<AgentTurn[]> => api.agentTurns(account, id).catch(e => {

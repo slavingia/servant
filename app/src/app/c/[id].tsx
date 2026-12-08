@@ -52,6 +52,7 @@ import { channelVisibility } from "../../lib/channel-visibility";
 import { messagePlaceholder } from "../../lib/message-placeholder";
 import { groupActivity } from "../../lib/activity-groups";
 import { ServeLoader } from "../../components/ServeLoader";
+import { useStaleDim } from "../../components/StaleDim";
 
 const errorText = (e: unknown, fallback: string) => (e instanceof ServerError ? e.message : fallback);
 
@@ -112,6 +113,9 @@ function OpenConversation({ account, id, compose }: { account: Account; id: stri
   const loadSequence = useRef(0);
   // The first fresh copy replaces what was kept, so the list is what a fresh open would show.
   const showingKept = useRef(!!kept);
+  // Shown dimmed until then (components/StaleDim.tsx).
+  const [stale, setStale] = useState(!!kept);
+  const staleDim = useStaleDim(stale);
   // Only a conversation that has loaded is worth keeping: never an empty list left by a failed load.
   const loaded = useRef(!!kept);
   const reload = useRef<() => void>(() => {});
@@ -157,6 +161,7 @@ function OpenConversation({ account, id, compose }: { account: Account; id: stri
       if (snapshot.current !== current) return;
       needsSnapshot.current = false;
       showingKept.current = false;
+      setStale(false);
       loaded.current = true;
       accessDenied.current = false;
       // That request left before this screen was listening. If anything arrived for the conversation since, look again.
@@ -173,6 +178,8 @@ function OpenConversation({ account, id, compose }: { account: Account; id: stri
       setError(null);
     }).catch((e: unknown) => {
       if (snapshot.current !== current) return;
+      // No fresh copy is coming (offline): what was kept is shown at full strength, to read.
+      setStale(false);
       setError(errorText(e, "Couldn't load this conversation"));
       if (e instanceof ServerError && [401, 403, 404].includes(e.status)) {
         accessDenied.current = true;
@@ -521,7 +528,8 @@ function OpenConversation({ account, id, compose }: { account: Account; id: stri
           <Activity mode={focused ? "visible" : "hidden"}>
           <FlashList
             ref={list}
-            style={opening}
+            // The opening hold (hidden until placed) wins over the dimming of an old copy.
+            style={[staleDim, opening]}
             {...readTracking}
             data={data as Post[]}
             keyExtractor={postKey}
@@ -545,6 +553,7 @@ function OpenConversation({ account, id, compose }: { account: Account; id: stri
             keyboardDismissMode="interactive"
             keyboardShouldPersistTaps="handled"
             data={data as Post[]}
+            style={staleDim}
             keyExtractor={postKey}
             onEndReached={onEndReached}
             onEndReachedThreshold={0.3}

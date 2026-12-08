@@ -9,9 +9,9 @@ import { threadStart, type ThreadSnapshot } from "./thread-start";
 export type { ThreadSnapshot } from "./thread-start";
 type Fetched = [{ root: Post; replies: Post[] }, { conversation: Conversation; joined: boolean }];
 
-const kept = createScreenCache<ThreadSnapshot>(30);
+const kept = createScreenCache<ThreadSnapshot>(30, { name: "threads", keep: 8 });
 const early = createEarlyRequests<Promise<Fetched>>();
-const key = (account: Account, conversationId: string, root: string) => `${accountId(account)}:${account.token}:${conversationId}:${root}`;
+const key = (account: Account, conversationId: string, root: string) => `${accountId(account)}:${account.user.id}:${conversationId}:${root}`;
 
 export const fetchThread = (account: Account, conversationId: string, root: string): Promise<Fetched> => Promise.all([api.thread(account, conversationId, root), api.conversation(account, conversationId)]);
 
