@@ -51,6 +51,8 @@ Result, on the real app: the first screen renders with its images and fonts, bot
 | Words in a screen component (`.tsx`) | 0.44 s | No |
 | Words in a strings file (`i18n/locales/en.ts`) | 0.47 s | No |
 
+A browser extension that adds its own script to every frame (a wallet, a password manager) can fail inside the preview, which has no origin, and a development server shows every uncaught error over the app. Errors thrown from an extension's own address are stopped before the app hears of them, so one person's extension does not cover the app with a red screen. The app's own errors show as always.
+
 What it costs to know:
 
 - The token is in the route's query, so a screen that reads every query parameter sees one called `__l`.
