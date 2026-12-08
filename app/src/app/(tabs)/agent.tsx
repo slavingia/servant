@@ -8,6 +8,7 @@ import { Button } from "../../components/Button";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { deleteDescription } from "../../lib/records-notice";
 import { SwipeRow } from "../../components/SwipeChannelRow";
+import { isUnreachable } from "../../lib/unreachable";
 import { allFailed, forEachRow, rowsToMove } from "../../lib/archive-all";
 import { choiceKey, newChatOptions, resolveChoice } from "../../lib/new-chat-choice";
 import { getItem } from "../../lib/storage";
@@ -28,6 +29,7 @@ import { LiveStatus } from "../../components/LiveStatus";
 import { ReplyBar } from "../../components/ReplyBar";
 import { ServeLoader } from "../../components/ServeLoader";
 import { openNewChat } from "../../lib/new-chat";
+import { useWaitingNewChats } from "../../lib/use-offline-sends";
 
 // The line under the title, like the last message in a DM list.
 function lastLine(chat: Chat, author: string, agent = "") {
@@ -93,6 +95,7 @@ export default function Chats() {
     return savedChats.subscribe(take);
   }, [identity]);
   const chats = useMemo(() => loadedChats && withRowChanges(loadedChats, changes), [loadedChats, changes]);
+  const waitingNew = useWaitingNewChats(account);
 
   const load = useCallback(async () => {
     if (!account) return;
@@ -116,9 +119,17 @@ export default function Chats() {
       }
       // Keep the list we already have, at full strength; just say the refresh failed.
       setStale(false);
-      setError(e instanceof ServerError ? e.message : "Couldn't load chats");
+      // The red bar at the top already says the server can't be reached.
+      setError(isUnreachable(e) ? null : e instanceof ServerError ? e.message : "Couldn't load chats");
     }
   }, [account, setAccount, signOut, refreshAgent]);
+
+  // One of them was just made: read the list now, so its row doesn't vanish until the next look.
+  const waitingCount = useRef(waitingNew.length);
+  useEffect(() => {
+    if (waitingNew.length < waitingCount.current) void load();
+    waitingCount.current = waitingNew.length;
+  }, [waitingNew.length, load]);
 
   useFocusEffect(
     useCallback(() => {
@@ -183,7 +194,15 @@ export default function Chats() {
       setBusyId(null);
     }
   };
-  const active = (chats ?? []).filter(chat => !chat.archived);
+  // Chats started while the server couldn't be reached: listed at the top until they're made and the list has them.
+  const waitingRows: Chat[] = waitingNew.filter(m => !(chats ?? []).some(chat => chat.id === m.conversationId)).reverse().map(m => {
+    const projectId = m.agent?.newChat?.projectId ?? undefined;
+    const project = projectId ? projects?.list.find(p => p.id === projectId) : undefined;
+    return { id: m.conversationId, title: m.text.split("\n")[0].slice(0, 60) || "New chat", createdAt: m.createdAt, updatedAt: m.createdAt,
+      ...(projectId ? { projectId } : {}), ...(projectId && (project || m.agent?.projectName) ? { project: { id: projectId, name: project?.name ?? m.agent?.projectName ?? "" } } : {}), ...(m.agent?.newChat?.mode ? { mode: m.agent.newChat.mode } : {}) };
+  });
+  const waitingIds = new Set(waitingRows.map(chat => chat.id));
+  const active = [...waitingRows, ...(chats ?? []).filter(chat => !chat.archived)];
   const archived = (chats ?? []).filter(chat => chat.archived);
   const everyoneLabel = account.user.role === "owner" ? "Everyone's" : "Shared by others";
   const unreadTotal = active.reduce((n, c) => n + (c.unread ?? 0), 0) + shared.reduce((n, c) => n + (c.unread ?? 0), 0);
@@ -192,6 +211,8 @@ export default function Chats() {
   type View = "active" | "everyone" | "archived";
   const VIEWS: { key: View; label: string }[] = [{ key: "active", label: "Active" }, ...(shared.length ? [{ key: "everyone" as const, label: everyoneLabel }] : []), { key: "archived", label: "Archived" }];
   const rows = view === "archived" ? archived : view === "everyone" ? shared : active;
+  // Archive all leaves out chats that aren't on the server yet.
+  const movable = rows.filter(chat => !waitingIds.has(chat.id));
   const markAllRead = async () => {
     if (busy.current || !unreadTotal) return;
     busy.current = true; setActionError(null);
@@ -296,10 +317,26 @@ export default function Chats() {
               </Pressable>
             );
           }
+          if (waitingIds.has(item.id)) {
+            // Not on the server yet, so nothing to archive or delete: it opens, and says it's waiting.
+            return (
+              <Pressable accessibilityRole="button" accessibilityLabel={`${title}, waiting to send`} onPress={() => openChat(item)}
+                style={({ pressed }) => [styles.row, styles.rowWrap, pressed && { backgroundColor: colors.surface }]}>
+                <View style={styles.rowCopy}>
+                  <View style={styles.rowTop}>
+                    <Text style={[styles.rowTitle, styles.readTitle]}>{title}</Text>
+                    <Text style={styles.rowWhen}>{when(item.updatedAt)}</Text>
+                  </View>
+                  {item.mode === "vibe" || item.project ? <Text style={styles.projectTag}>{[item.project?.name, item.mode === "vibe" ? "Prototyping" : null].filter(Boolean).join(" · ")}</Text> : null}
+                  <Text style={styles.preview}>Waiting to send</Text>
+                </View>
+              </Pressable>
+            );
+          }
           return (
             <SwipeRow name={title} kind="conversation" archived={!!item.archived} open={openId === item.id} busy={busyId !== null} canDelete
               onOpen={() => setOpenId(item.id)} onClose={closeRow} onArchive={() => { void act(item); }}
-              onArchiveAll={rowsToMove(rows, !item.archived, chat => activeAgentTurn(chat.latestTurn)).length > 1 ? () => { void actAll(rows, !item.archived); } : undefined} onDelete={() => { setActionError(null); setDeleting(item); }}>
+              onArchiveAll={rowsToMove(movable, !item.archived, chat => activeAgentTurn(chat.latestTurn)).length > 1 ? () => { void actAll(movable, !item.archived); } : undefined} onDelete={() => { setActionError(null); setDeleting(item); }}>
               {(bind) => (
                 <View style={styles.rowWrap}>
                 <ReplyClock turn={item.latestTurn}>{(time) => (

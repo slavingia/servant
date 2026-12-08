@@ -56,8 +56,9 @@ test("a chat that was open before starts from what it showed, never from a reply
   assert.match(conversation, /if \(messages === null \|\| loadError \|\| !hasShown\.current \|\| messages\.some\(row => row\.localId \|\| row\.pending\)\) return;/);
   // A chat deleted because it was never used is not kept either.
   assert.match(conversation, /forgetChat\(a, String\(id\)\); void chatMade\(a, String\(id\)\)\.then\(\(\) => api\.deleteChat\(a, String\(id\)\)\)/);
-  // A refresh that fails leaves the kept messages up instead of the error page, and says why above the message box.
-  assert.match(conversation, /if \(hasShown\.current\) \{ setSendError\(e instanceof ServerError \? e\.message : "Check your connection and try again\."\); return; \}\n\s+setMessages\(\[\]\);/);
+  // A refresh that fails leaves the kept messages up instead of the error page, and says why above the message box,
+  // unless the server can't be reached at all: the red bar at the top says that once.
+  assert.match(conversation, /if \(hasShown\.current\) \{ if \(!isUnreachable\(e\)\) setSendError\(e instanceof ServerError \? e\.message : "Check your connection and try again\."\); return; \}\n\s+setMessages\(\[\]\);/);
 });
 
 test("kept chats live in memory, and the last few on the device only through saved copies (signed-out: deleted)", () => {

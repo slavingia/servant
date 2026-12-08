@@ -585,7 +585,8 @@ function ChatConversation({ account }: { account: Account }) {
     const chatId = String(id);
     // A chat started while offline is made first, with what it was started with (its project and kind).
     const started = chatBeingMade(account, chatId) ? chatStartedWith(account, chatId) ?? {} : undefined;
-    offlineSends().add({ requestId, scope: scopeOf(account), conversationId: chatId, threadRoot: null, text, user: { id: account.user.id, name: account.user.name }, agent: started ? { newChat: started } : {} });
+    const projectName = started?.projectId ? projects?.list.find(p => p.id === started.projectId)?.name : undefined;
+    offlineSends().add({ requestId, scope: scopeOf(account), conversationId: chatId, threadRoot: null, text, user: { id: account.user.id, name: account.user.name }, agent: started ? { newChat: started, ...(projectName ? { projectName } : {}) } : {} });
   };
 
   const load = useCallback(() => {
@@ -614,7 +615,10 @@ function ChatConversation({ account }: { account: Account }) {
       setStale(false);
       // Messages from the last visit stay up, with the reason above the message box; the regular look at the
       // turns catches up, and clears it, when the server answers.
-      if (hasShown.current) { setSendError(e instanceof ServerError ? e.message : "Check your connection and try again."); return; }
+      // A server that can't be reached is said once, in the red bar at the top, not again above the message box.
+      // A chat started offline (listed on the Agent tab meanwhile) opens to its waiting messages, not an error page.
+      if (isUnreachable(e) && offlineSends().agent(scopeOf(account), String(id)).length) { setMessages(shown => shown ?? []); return; }
+      if (hasShown.current) { if (!isUnreachable(e)) setSendError(e instanceof ServerError ? e.message : "Check your connection and try again."); return; }
       setMessages([]);
       setLoadError(e instanceof ServerError ? e.message : "Check your connection and try again.");
     }).finally(() => {

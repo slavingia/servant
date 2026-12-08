@@ -27,8 +27,9 @@ export type WaitingMessage = {
   createdAt: number;
   user: Person;
   sourceDevice?: SourceDevice;
-  /** A message to the agent; `newChat` when the chat itself still has to be made. */
-  agent?: { newChat?: { projectId?: string | null; mode?: "vibe" | "live" } };
+  /** A message to the agent; `newChat` when the chat itself still has to be made, and `projectName` so a list can name
+   *  its project before the projects have loaded. */
+  agent?: { newChat?: { projectId?: string | null; mode?: "vibe" | "live" }; projectName?: string };
 };
 
 export type OfflineEvent =
@@ -100,6 +101,8 @@ export function createOfflineSends(store: Store, isUnreachable: (e: unknown) => 
     },
     /** Messages to the agent still waiting for one chat, oldest first. */
     agent: (scope: string, chatId: string) => items.filter(m => m.scope === scope && m.conversationId === chatId && !!m.agent),
+    /** Agent chats that were started offline and haven't been made yet: the first message of each, oldest first. */
+    newChats: (scope: string) => items.filter(m => m.scope === scope && !!m.agent?.newChat),
     /** True while a message for this conversation is still waiting: a new one must go after it, not before. */
     has: (scope: string, conversationId: string, threadRoot?: string | null) =>
       items.some(m => m.scope === scope && m.conversationId === conversationId && (threadRoot === undefined || m.threadRoot === threadRoot)),

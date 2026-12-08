@@ -38,4 +38,7 @@ test("lib/server.ts still says it in the same words", () => {
 
 test("screens do not repeat the unreachable line under the bar", () => {
   for (const file of ["components/ChannelList.tsx", "app/(tabs)/messages.tsx"]) assert.match(read(file), /error && !unreachable && conversations/, file);
+  // A conversation or thread that can't be refreshed keeps what it showed, with only the bar to say why.
+  assert.match(read("app/c/[id].tsx"), /setError\(isUnreachable\(e\) \? null : errorText\(e, "Couldn't load this conversation"\)\)/);
+  assert.match(read("app/thread.tsx"), /setError\(isUnreachable\(e\) \? null : e instanceof ServerError/);
 });

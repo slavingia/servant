@@ -36,3 +36,16 @@ export function useWaitingForAgent(account: Account, chatId: string, onSent: () 
   // eslint-disable-next-line react-hooks/exhaustive-deps -- version is the queue's change count
   return useMemo(() => queue.agent(scope, chatId), [queue, scope, chatId, version]);
 }
+
+/** Agent chats started offline that are still waiting to be made, so the Agent tab can list them meanwhile. */
+export function useWaitingNewChats(account: Account | null): WaitingMessage[] {
+  const queue = offlineSends();
+  const scope = account ? scopeOf(account) : "";
+  const [version, setVersion] = useState(0);
+  useEffect(() => {
+    void queue.load();
+    return queue.subscribe(event => { if (event.kind === "changed") setVersion(v => v + 1); });
+  }, [queue]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- version is the queue's change count
+  return useMemo(() => (scope ? queue.newChats(scope) : []), [queue, scope, version]);
+}

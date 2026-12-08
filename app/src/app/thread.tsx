@@ -182,7 +182,8 @@ function OpenThread({ account, conv, root, title, focus, from }: { account: Acco
         if (snapshot.current !== current) return;
         // No fresh copy is coming (offline): what was kept is shown at full strength, to read.
         setStale(false);
-        setError(e instanceof ServerError ? e.message : "Couldn't load this thread");
+        // A server that can't be reached is said once, in the red bar at the top, not again on this screen.
+        setError(isUnreachable(e) ? null : e instanceof ServerError ? e.message : "Couldn't load this thread");
         if (e instanceof ServerError && [401, 403, 404].includes(e.status)) {
           accessDenied.current = true;
           setHead(null);

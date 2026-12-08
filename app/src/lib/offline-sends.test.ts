@@ -97,8 +97,12 @@ test("a message to the agent waits in its chat, keeps what its new chat was star
   const again = createOfflineSends(store, isUnreachable);
   await again.load();
   assert.deepEqual(again.agent("acct:u1", "cht_abcdefgh")[0].agent, { newChat: { projectId: "prj_1", mode: "live" } });
+  // The Agent tab lists the chat started offline, once, until it is made; not someone else's.
+  assert.deepEqual(again.newChats("acct:u1").map(m => m.conversationId), ["cht_abcdefgh"]);
+  assert.deepEqual(again.newChats("acct:u2"), []);
   const events: { conversationId: string; post: Post | null }[] = [];
   again.subscribe(e => { if (e.kind === "sent") events.push({ conversationId: e.conversationId, post: e.post }); });
   await again.flush("acct:u1", async m => m.agent ? null : posted(m));
   assert.deepEqual(events.map(e => [e.conversationId, e.post === null]), [["cht_abcdefgh", true], ["cht_abcdefgh", false]]);
+  assert.deepEqual(again.newChats("acct:u1"), []);
 });
