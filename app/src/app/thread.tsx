@@ -20,6 +20,9 @@ import { latestMessageReceipts } from "../lib/message-status";
 import { canCompactPost, sourceDeviceOf } from "../lib/message-device";
 import { createOutbox } from "../lib/outbox";
 import { createSendQueue } from "../lib/send-queue";
+import { newRequestId, offlineSends } from "../lib/offline-sends";
+import { scopeOf, useWaitingPosts } from "../lib/use-offline-sends";
+import { isUnreachable } from "../lib/unreachable";
 import { asDeleted, showChange, undoChange, withReaction } from "../lib/post-changes";
 import { isDesktop } from "../lib/desktop";
 import { lastEditableMessage } from "../lib/edit-last-message";
@@ -96,7 +99,6 @@ function OpenThread({ account, conv, root, title, focus, from }: { account: Acco
   const [turns] = useState(createSendQueue);
   const [sending, setSending] = useState<Post[]>([]);
   const postKey = outbox.key;
-  const shown = useMemo(() => sending.length ? [...rows, ...sending] : rows, [rows, sending]);
   const receipts = useMemo(() => conversation && conversation.id === conv && conversation.kind === "dm"
     ? latestMessageReceipts(rows, account.user.id, conversation.members)
     : undefined, [rows, account.user.id, conversation, conv]);
@@ -142,6 +144,8 @@ function OpenThread({ account, conv, root, title, focus, from }: { account: Acco
       return copy;
     });
   }, [root]);
+  const waiting = useWaitingPosts(account, conv, root, rows, useCallback((post: Post) => { if (post.threadRoot === root) upsert(post); }, [root, upsert]));
+  const shown = useMemo(() => sending.length || waiting.length ? [...rows, ...sending, ...waiting] : rows, [rows, sending, waiting]);
 
   const load = useCallback(() => {
     if (!account) return Promise.resolve();
@@ -237,9 +241,13 @@ function OpenThread({ account, conv, root, title, focus, from }: { account: Acco
     // one, written while this is still on its way, does not go to the conversation too.
     const alsoThis = also;
     if (alsoThis) setAlso(false);
+    const sourceDevice = account.user.role === "owner" ? sourceDeviceOf(isDesktop() ? "computer" : Platform.OS === "web" ? "web" : "mobile") : undefined;
+    const requestId = newRequestId();
+    const wait = () => offlineSends().add({ requestId, scope: scopeOf(account), conversationId: conv, threadRoot: root, text, user: { id: me, name: account.user.name }, ...(alsoThis ? { alsoInChannel: true } : {}), ...(sourceDevice ? { sourceDevice } : {}) });
+    // Something written earlier is still waiting to go out (lib/offline-sends.ts): this one goes after it.
+    if (!attachments.length && offlineSends().has(scopeOf(account), conv, root)) { wait(); setError(null); return true; }
     // A text reply is in the thread the moment it is sent; one with files shows when they have gone up.
-    const local = attachments.length ? null : outbox.add({ conversationId: conv, threadRoot: root, text, user: { id: me, name: account.user.name }, after: rows.at(-1),
-      sourceDevice: account.user.role === "owner" ? sourceDeviceOf(isDesktop() ? "computer" : Platform.OS === "web" ? "web" : "mobile") : undefined });
+    const local = attachments.length ? null : outbox.add({ conversationId: conv, threadRoot: root, text, user: { id: me, name: account.user.name }, after: rows.at(-1), sourceDevice });
     if (local) { releaseSearchFocus(); setSending(outbox.sending()); }
     // The server's copy takes the row's place; on a failure the row goes and the composer puts the text back.
     const settle = (sent: Post | null) => {
@@ -248,13 +256,15 @@ function OpenThread({ account, conv, root, title, focus, from }: { account: Acco
       arrived.forEach(upsert);
     };
     try {
-      const post = await turns.inTurn(() => withPiiConfirm(askPii, confirmPii => api.post(account, conv, text, root, attachments, confirmPii, alsoThis)));
+      const post = await turns.inTurn(() => withPiiConfirm(askPii, confirmPii => api.post(account, conv, text, root, attachments, confirmPii, alsoThis, requestId)));
       releaseSearchFocus();
       settle(post);
       setError(null);
       return true;
     } catch (e) {
       settle(null);
+      // The server can't be reached: the reply waits in the thread and goes out once it can.
+      if (!attachments.length && isUnreachable(e)) { wait(); setError(null); return true; }
       // The reply did not go: its choice comes back with its words.
       if (alsoThis) setAlso(true);
       if (e instanceof PiiDeclined) return false;

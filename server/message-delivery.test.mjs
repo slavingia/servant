@@ -102,3 +102,34 @@ test('pending content is absent from snapshots, previews, media, and attachment 
   assert.equal((await f.route(`/v1/attachments/${file.id}`)).status, 404);
   assert.deepEqual((await f.route('/v1/search?q=Unfinished')).data.messages, []);
 });
+
+test('a message sent again with the same request id is answered with the first one, not posted twice', async t => {
+  const f = fixture(t, async () => ({ text: '' }));
+  const postAs = async (user, body) => {
+    let response;
+    await f.messaging.handle({}, { setHeader() {} }, {
+      user, method: 'POST', parts: ['v1', 'conversations', f.channel.id, 'messages'], url: new URL('http://local/'),
+      readBody: async () => body,
+      send: (_res, status, data) => { response = { status, data }; },
+      fail: (_res, status, code) => { response = { status, code }; },
+    });
+    return response;
+  };
+  const count = () => f.messaging.db.prepare("SELECT COUNT(*) AS n FROM messages WHERE text = 'written offline'").get().n;
+  const requestId = '6f1c2a3b-0000-4000-8000-000000000001';
+  const first = await postAs(f.people.member, { text: 'written offline', requestId });
+  assert.equal(first.status, 201);
+  const again = await postAs(f.people.member, { text: 'written offline', requestId: requestId.toUpperCase() });
+  assert.equal(again.status, 200);
+  assert.equal(again.data.replayed, true);
+  assert.equal(again.data.message.id, first.data.message.id);
+  assert.equal(count(), 1);
+  // Someone else's id is their own: the same id from another person is a new message.
+  const other = await postAs(f.people.owner, { text: 'written offline', requestId });
+  assert.equal(other.status, 201);
+  assert.equal(count(), 2);
+  // Without an id, sending twice still means two messages.
+  await postAs(f.people.member, { text: 'written offline' });
+  assert.equal(count(), 3);
+  assert.equal((await postAs(f.people.member, { text: 'x', requestId: 'bad id!' })).status, 400);
+});

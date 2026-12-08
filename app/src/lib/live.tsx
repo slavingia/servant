@@ -18,6 +18,10 @@ import { applyReadNotes, noteRead, readNotes } from "./read-cache";
 import { isUnreachable } from "./unreachable";
 import { FIRST_WAIT_MS, nextWait, spread } from "./live-backoff";
 import { clearGlance, syncGlance } from "./glance";
+import { draftKeyFor, offlineSends } from "./offline-sends";
+import { getDraft, loadDrafts, setDraft } from "./drafts";
+import { backInBox } from "./send-queue";
+import { scopeOf } from "./use-offline-sends";
 
 // What a screen can ask the connection to do. These never change while you stay signed in, so a
 // screen that only listens or refreshes (an open conversation, a thread) is not re-rendered when
@@ -348,6 +352,30 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   const agent = agentUnread.identity === identity ? agentUnread.count : 0;
   // The badges are numbers: the same numbers from a new list are the same badges.
   const unread = useMemo(() => ({ channels: counted.channels, messages: counted.messages, agent }), [counted.channels, counted.messages, agent]);
+
+  // Messages written while the server couldn't be reached go out once it can (lib/offline-sends.ts): as soon as
+  // the connection is back, when the app comes to the front, and every ten seconds while any are waiting.
+  const flushWaiting = useCallback(() => {
+    if (!account?.serverKey) return;
+    void offlineSends().flush(scopeOf(account), m => api.post(account, m.conversationId, m.text, m.threadRoot ?? undefined, [], false, m.alsoInChannel === true, m.requestId));
+  }, [account]);
+  useEffect(() => {
+    if (!account?.serverKey) return;
+    const queue = offlineSends();
+    const scope = scopeOf(account);
+    void queue.load().then(flushWaiting);
+    const unsubscribe = queue.subscribe(event => {
+      if (event.kind !== "refused") return;
+      // Refused for good (it is gone, or a warning needs an answer): its words go back in that conversation's box.
+      const key = draftKeyFor(event.message);
+      void loadDrafts().then(() => setDraft(key, backInBox(getDraft(key), event.message.text)));
+      setError(`A message written while the server was unreachable wasn't sent: ${event.reason}. It's back in that conversation's message box`);
+    });
+    const timer = setInterval(() => { if (queue.all(scope).length && AppState.currentState === "active") flushWaiting(); }, 10000);
+    const state = AppState.addEventListener("change", s => { if (s === "active") flushWaiting(); });
+    return () => { unsubscribe(); clearInterval(timer); state.remove(); };
+  }, [account, flushWaiting]);
+  useEffect(() => { if (connected && !unreachable) flushWaiting(); }, [connected, unreachable, flushWaiting]);
 
   const actions = useMemo(() => ({ refresh, subscribe, setOpen, refreshAgent, peek, change }), [refresh, subscribe, setOpen, refreshAgent, peek, change]);
   const list = useMemo(() => ({ conversations: shown, error, connected, unreachable }), [shown, error, connected, unreachable]);

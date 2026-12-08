@@ -1,3 +1,4 @@
+import { offlineSends } from "./offline-sends";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { router } from "expo-router";
 import { AppState, Platform } from "react-native";
@@ -131,6 +132,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     await api.signOut(leaving);
     await removeAccount(accountId(leaving), leaving.token);
     await clearDrafts(draftScope(leaving));
+    await offlineSends().clear(draftScope(leaving));
     resetSessionExpiry(`${accountId(leaving)}:${leaving.token}`);
     const current = savedRef.current;
     if (account && accountId(leaving) === accountId(account)) {

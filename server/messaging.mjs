@@ -145,6 +145,15 @@ CREATE TRIGGER IF NOT EXISTS saved_completion_requests_no_delete BEFORE DELETE O
 BEGIN SELECT RAISE(ABORT, 'Saved completion receipts cannot be deleted'); END;
 CREATE TRIGGER IF NOT EXISTS saved_completion_requests_no_rewrite BEFORE UPDATE ON saved_completion_requests
 BEGIN SELECT RAISE(ABORT, 'Saved completion receipts cannot be rewritten'); END;
+-- A message sent again after its answer was lost (the app retries what it wrote offline) is the same message:
+-- the sender's own request id points at the one it made, for a week.
+CREATE TABLE IF NOT EXISTS message_requests (
+  user_id TEXT NOT NULL,
+  request_id TEXT NOT NULL,
+  message_seq INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, request_id)
+);
 CREATE TABLE IF NOT EXISTS message_reads (
   message_seq INTEGER NOT NULL REFERENCES messages(seq) ON DELETE CASCADE,
   conversation_id TEXT NOT NULL,
@@ -549,6 +558,9 @@ export function createMessaging({ file, users, agentName, managerOf = () => null
     addMember: q("INSERT OR IGNORE INTO members (conversation_id, user_id, joined_at, last_read_seq) VALUES (?, ?, ?, ?)"),
     removeMember: q("DELETE FROM members WHERE conversation_id = ? AND user_id = ?"),
     lastSeq: q("SELECT COALESCE(MAX(seq), 0) AS seq FROM messages WHERE conversation_id = ?"),
+    messageRequest: q("SELECT message_seq FROM message_requests WHERE user_id = ? AND request_id = ?"),
+    addMessageRequest: q("INSERT OR REPLACE INTO message_requests (user_id, request_id, message_seq, created_at) VALUES (?, ?, ?, ?)"),
+    pruneMessageRequests: q("DELETE FROM message_requests WHERE created_at < ?"),
     insertMsg: q("INSERT INTO messages (conversation_id, user_id, thread_root, text, created_at, pending, source_device_kind, source_device_id, in_channel) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"),
     insertActivity: q("INSERT INTO messages (conversation_id, user_id, text, created_at, activity) VALUES (?, ?, ?, ?, ?)"),
     msg: q("SELECT * FROM messages WHERE seq = ?"),
@@ -1972,6 +1984,12 @@ export function createMessaging({ file, users, agentName, managerOf = () => null
       if (sub === "messages" && method === "POST") {
         if (!isMember) return fail(res, 403, "not_member", "Join the channel to post"), true;
         const body = await readBody(req, MAX_UPLOAD_BODY);
+        // The same message sent again (its answer never reached the app): answer with the one already made.
+        if (body.requestId !== undefined && (typeof body.requestId !== "string" || !/^[A-Za-z0-9-]{8,64}$/.test(body.requestId))) return fail(res, 400, "bad_request", "requestId is 8 to 64 letters, digits or dashes"), true;
+        const requestId = body.requestId?.toLowerCase();
+        const already = requestId && st.messageRequest.get(user.id, requestId);
+        const before = already && st.msg.get(already.message_seq);
+        if (before && before.conversation_id === conv.id && before.user_id === user.id) return send(res, 200, { message: msgView(before, true, user.id), replayed: true }), true;
         let text = String(body.text || "").trim();
         // Only the server writes forward headers; typed lookalikes don't render as one.
         if (/^Forwarded message from /.test(text)) text = `\u200B${text}`;
@@ -1994,7 +2012,14 @@ export function createMessaging({ file, users, agentName, managerOf = () => null
           if (parent.activity) return fail(res, 400, "channel_activity", "Channel activity cannot have replies"), true;
           root = parent.thread_root || parent.seq;
         }
-        const m = post(conv, user.id, text, root, { attachments, device, inChannel: !!root && body.alsoInChannel === true });
+        const m = transaction(() => {
+          const made = postInTransaction(conv, user.id, text, root, { attachments, device, inChannel: !!root && body.alsoInChannel === true });
+          if (requestId) {
+            st.addMessageRequest.run(user.id, requestId, made.seq, now());
+            if (made.seq % 200 === 0) st.pruneMessageRequests.run(now() - 7 * 24 * 3600_000);
+          }
+          return made;
+        });
         send(res, 201, { message: msgView(m, true, user.id) });
         if (!externalWorker && wantsAgent(conv, m)) agentReply(conv, m).catch((e) => console.error("[servant] agent reply", e));
         return true;

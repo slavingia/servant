@@ -21,6 +21,9 @@ import { latestMessageReceipts } from "../../lib/message-status";
 import { canCompactPost, sourceDeviceOf } from "../../lib/message-device";
 import { createOutbox } from "../../lib/outbox";
 import { createSendQueue } from "../../lib/send-queue";
+import { newRequestId, offlineSends } from "../../lib/offline-sends";
+import { scopeOf, useWaitingPosts } from "../../lib/use-offline-sends";
+import { isUnreachable } from "../../lib/unreachable";
 import { earlyConversation, fetchConversation, forgetConversation, keepConversation, keptConversation } from "../../lib/conversation-cache";
 import { openingThread } from "../../lib/thread-cache";
 import { asDeleted, showChange, undoChange, withReaction } from "../../lib/post-changes";
@@ -320,9 +323,13 @@ function OpenConversation({ account, id, compose }: { account: Account; id: stri
       const handled = await runCommand(text);
       if (handled !== null) return handled;
     }
+    const sourceDevice = account.user.role === "owner" ? sourceDeviceOf(isDesktop() ? "computer" : Platform.OS === "web" ? "web" : "mobile") : undefined;
+    const requestId = newRequestId();
+    const wait = () => offlineSends().add({ requestId, scope: scopeOf(account), conversationId: id, threadRoot: null, text, user: { id: me, name: account.user.name }, ...(sourceDevice ? { sourceDevice } : {}) });
+    // Something written earlier is still waiting to go out (lib/offline-sends.ts): this one goes after it.
+    if (!attachments.length && offlineSends().has(scopeOf(account), id, null)) { wait(); setError(null); return true; }
     // A text message is in the conversation the moment it is sent; one with files shows when they have gone up.
-    const local = attachments.length ? null : outbox.add({ conversationId: id, threadRoot: null, text, user: { id: me, name: account.user.name }, after: posts?.at(-1),
-      sourceDevice: account.user.role === "owner" ? sourceDeviceOf(isDesktop() ? "computer" : Platform.OS === "web" ? "web" : "mobile") : undefined });
+    const local = attachments.length ? null : outbox.add({ conversationId: id, threadRoot: null, text, user: { id: me, name: account.user.name }, after: posts?.at(-1), sourceDevice });
     if (local) setSending(outbox.sending());
     // The server's copy takes the row's place; on a failure the row goes and the composer puts the text back.
     const settle = (sent: Post | null) => {
@@ -331,13 +338,15 @@ function OpenConversation({ account, id, compose }: { account: Account; id: stri
       if (arrived.length) applyPosts(arrived);
     };
     try {
-      const p = await turns.inTurn(() => withPiiConfirm(askPii, confirmPii => api.post(account, id, text, undefined, attachments, confirmPii)));
+      const p = await turns.inTurn(() => withPiiConfirm(askPii, confirmPii => api.post(account, id, text, undefined, attachments, confirmPii, false, requestId)));
       settle(p);
       setError(null);
       return true;
     } catch (e) {
       settle(null);
       if (e instanceof PiiDeclined) return false;
+      // The server can't be reached: the message waits in the conversation and goes out once it can.
+      if (!attachments.length && isUnreachable(e)) { wait(); setError(null); return true; }
       setError(errorText(e, "Couldn't send. Check your connection"));
       return false;
     }
@@ -400,7 +409,8 @@ function OpenConversation({ account, id, compose }: { account: Account; id: stri
   const openThread = (p: Post) => { if (!p.threadRoot) openingThread(account, id, p, { conversation: conv, joined }); router.push({ pathname: "/thread", params: { conv: id, root: threadOf(p), title } }); };
   const askAgent = (p: Post) => { askAgentAbout(account, p, conv).catch(e => setError(errorText(e, "Couldn't start a chat with the agent"))); };
   // Joins and leaves close together read as one line ("Ann and Bo joined the channel").
-  const data = useMemo(() => listOrder(groupActivity([...(posts ?? []), ...sending].reverse()), RECYCLING_CONVERSATION_LIST), [posts, sending]);
+  const waiting = useWaitingPosts(account, id, null, posts, useCallback((post: Post) => applyPosts([post]), [applyPosts]));
+  const data = useMemo(() => listOrder(groupActivity([...(posts ?? []), ...sending, ...waiting].reverse()), RECYCLING_CONVERSATION_LIST), [posts, sending, waiting]);
   // Every row gets the same handlers for as long as the screen is open, and the list gets the same
   // rows until the messages change: typing, a presence change or an error line draw no message again.
   const onReact = useStableCallback(react);

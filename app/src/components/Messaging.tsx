@@ -340,6 +340,7 @@ export const PostRow = memo(function PostRow({ post, me, receipt, compact, onOpe
         {!post.deleted ? mediaEmbeds(post.text).map(embed => <MediaEmbed key={embed.key} embed={embed} />) : null}
         {post.preview && !post.deleted ? <LinkPreview preview={post.preview} /> : null}
         {post.editedAt && !post.deleted ? <Text style={styles.edited}>Edited</Text> : null}
+        {post.waiting ? <Text accessibilityLiveRegion="polite" style={styles.edited}>Waiting to send</Text> : null}
         </View>
         {onSuggest && post.user.agent && !post.deleted && post.suggestions?.length ? (
           <View style={styles.suggestionRow} accessibilityLabel="Quick replies">

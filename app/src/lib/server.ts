@@ -138,6 +138,8 @@ export type Post = {
   pending: boolean;
   /** Only on this device: shown the moment Send was pressed, before the server has answered (outbox.ts). */
   sending?: boolean;
+  /** Only on this device: written while the server couldn't be reached, sent by itself once it can (offline-sends.ts). */
+  waiting?: boolean;
   replyCount: number;
   lastReplyAt: number | null;
   createdAt: number;
@@ -683,8 +685,8 @@ export const api = {
   posts: (a: Account, id: string, before?: string) =>
     request(a, `/v1/conversations/${id}/messages${before ? `?before=${before}` : ""}`).then(json<{ messages: Post[]; more: boolean }>),
   thread: (a: Account, id: string, root: string) => request(a, `/v1/conversations/${id}/threads/${root}`).then(json<{ root: Post; replies: Post[] }>),
-  post: (a: Account, id: string, text: string, threadRoot?: string, attachments: Upload[] = [], confirmPii: PiiChoice = false, alsoInChannel = false) =>
-    request(a, `/v1/conversations/${id}/messages`, { method: "POST", body: JSON.stringify({ text, threadRoot, attachments, ...(threadRoot && alsoInChannel ? { alsoInChannel: true } : {}), ...piiFlags(confirmPii) }) })
+  post: (a: Account, id: string, text: string, threadRoot?: string, attachments: Upload[] = [], confirmPii: PiiChoice = false, alsoInChannel = false, requestId?: string) =>
+    request(a, `/v1/conversations/${id}/messages`, { method: "POST", body: JSON.stringify({ text, threadRoot, attachments, ...(threadRoot && alsoInChannel ? { alsoInChannel: true } : {}), ...piiFlags(confirmPii), ...(requestId ? { requestId } : {}) }) })
       .then(json<{ message: Post }>)
       .then((d) => d.message),
   editPost: (a: Account, postId: string, text: string) =>
