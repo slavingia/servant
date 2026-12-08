@@ -9,6 +9,7 @@ import { createThemedStyles } from "../lib/theme";
 import { Sidebar } from "./Sidebar";
 import { ServerBanner } from "./ServerBanner";
 import { OfflineBanner } from "./OfflineBanner";
+import { NotificationsPrompt } from "./NotificationsPrompt";
 import { useLiveList } from "../lib/live";
 import { bannerShown } from "../lib/banner";
 import { useHiddenBanner } from "../lib/banner-hidden";
@@ -44,7 +45,7 @@ export function AppChrome({ enabled, children }: { enabled: boolean; children: R
       <View style={styles.wideRoot}>
         {Platform.OS === "web" ? <style>{dragCss}</style> : null}
         <Sidebar key={`${account?.token ?? ""}:${account?.serverKey ?? ""}`} />
-        <View style={[styles.content, styles.widePane]}><OfflineBanner /><ServerBanner />{children}</View>
+        <View style={[styles.content, styles.widePane]}><OfflineBanner /><ServerBanner />{Platform.OS === "web" && !isDesktop() ? <NotificationsPrompt /> : null}{children}</View>
       </View>
     );
   }
