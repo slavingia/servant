@@ -129,14 +129,14 @@ test("documents are grouped by place: the workspace first, then each project tha
   const at = (id: string, projectId: string | null, extra: Partial<WikiPageSummary> = {}): WikiPageSummary =>
     ({ id, parentId: null, title: id, position: 1, createdAt: 1, updatedAt: 1, updatedByName: null, version: 1, canDelete: true, projectId, ...extra });
   const pages = [at("Handbook", null), at("Architecture", "servant", { private: true }), at("Threat model", "servant", { parentId: "Architecture" }), at("Old", "gone")];
-  const places = [{ id: "servant", name: "Servant", canWrite: true }, { id: "expo", name: "Expo IRS", canWrite: true }, { id: "read-only", name: "Read only", canWrite: false }];
+  const places = [{ id: "servant", name: "Servant", canWrite: true }, { id: "example-app", name: "Example app", canWrite: true }, { id: "read-only", name: "Read only", canWrite: false }];
   const sections = documentSections(pages, places);
-  assert.deepEqual(sections.map(section => [section.title, section.canAdd]), [["Workspace", true], ["Servant", true], ["Expo IRS", true], ["gone", false]],
+  assert.deepEqual(sections.map(section => [section.title, section.canAdd]), [["Workspace", true], ["Servant", true], ["Example app", true], ["gone", false]],
     "a project you can only read shows when it has documents; one gone from your list keeps its pages under its id");
   assert.deepEqual(sections[0]!.rows.map(row => row.title), ["Abbreviations", "Handbook"]);
   assert.deepEqual(sections[1]!.rows.map(row => [row.title, row.depth, !!row.private]), [["Architecture", 0, true], ["Threat model", 1, false]]);
   assert.deepEqual(documentSections(pages, places, new Set(), "servant").map(section => section.title), ["Servant"]);
-  assert.deepEqual(documentSections([], places, new Set(), "expo").map(section => [section.title, section.rows.length]), [["Expo IRS", 0]], "an empty project's tab still offers New document");
+  assert.deepEqual(documentSections([], places, new Set(), "example-app").map(section => [section.title, section.rows.length]), [["Example app", 0]], "an empty project's tab still offers New document");
   assert.equal(documentPlaceName({ projectId: "servant" }, places), "Servant");
   assert.equal(documentPlaceName({ projectId: null }, places), "Workspace");
 });
