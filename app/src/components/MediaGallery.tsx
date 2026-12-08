@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from "react";
+import { parseWaitingFileId } from "../lib/offline-files";
+import { offlineFiles } from "../lib/offline-files-disk";
 import { AccessibilityInfo, ActivityIndicator, Animated, Easing, FlatList, Image, Keyboard, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { File, Paths } from "expo-file-system";
@@ -35,6 +37,13 @@ export function MediaGalleryProvider({ scope, items, children }: { scope?: Media
 function ScopedGallery({ account, scope, items, children }: { account: Account; scope?: MediaScope; items: MediaItem[]; children: ReactNode }) {
   const [opened, setOpened] = useState<Attachment | null>(null);
   const [cache] = useState(() => createMediaCache(async (file, signal) => {
+    // A message still waiting for the server draws its pictures from the phone (lib/offline-files.ts).
+    const waiting = parseWaitingFileId(file.id);
+    if (waiting) {
+      const data = await offlineFiles().content(waiting.requestId, waiting.index);
+      if (data === null) throw new Error("Attachment content is unavailable");
+      return data;
+    }
     const response = await request(account, `/v1/attachments/${encodeURIComponent(file.id)}`, { signal });
     const value = await response.json();
     // Documents arrive in ranges; anything else is one response.

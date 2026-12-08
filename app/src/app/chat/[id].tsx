@@ -43,8 +43,9 @@ import { PiiDeclined, withPiiConfirm } from "../../lib/pii-warning";
 import { usePiiConfirm } from "../../components/PiiConfirm";
 import { chatLoad, chatTurns, forgetChat, keepChat, keptChat, peekChatLoad, takeChatLoad } from "../../lib/chat-cache";
 import { chatBeingMade, chatMade, chatStartedWith } from "../../lib/new-chat";
-import { newRequestId, offlineSends } from "../../lib/offline-sends";
-import { scopeOf, useWaitingForAgent } from "../../lib/use-offline-sends";
+import { newRequestId, offlineSends, type WaitingMessage } from "../../lib/offline-sends";
+import { waitingFileId } from "../../lib/offline-files";
+import { scopeOf, useWaitingForAgent, waitWithFiles } from "../../lib/use-offline-sends";
 import { isUnreachable } from "../../lib/unreachable";
 import { api, sendMessage, ServerError, uploadPost, type Account, type Chat, type LiveState, type Project, type Message, type PrototypeChanges, type Upload } from "../../lib/server";
 import { useSession } from "../../lib/session";
@@ -581,12 +582,15 @@ function ChatConversation({ account }: { account: Account }) {
   // Messages written while the server couldn't be reached (lib/offline-sends.ts). They go out by themselves; once one
   // is in, the conversation and its turns are read again so the reply shows here.
   const waitingOffline = useWaitingForAgent(account, String(id), useStableCallback(() => { void refreshNow.current(false, true); }));
-  const waitOffline = (text: string, requestId: string) => {
+  const waitOffline = async (text: string, requestId: string, attachments: readonly Upload[] = []): Promise<boolean> => {
     const chatId = String(id);
+    const forwarding = pendingForward ? { id: pendingForward, author: forwardAuthor || "Someone", where: forwardWhere || "", text: forwardText || "", ...(forwardFileCount ? { files: forwardFileCount } : {}) } : undefined;
     // A chat started while offline is made first, with what it was started with (its project and kind).
     const started = chatBeingMade(account, chatId) ? chatStartedWith(account, chatId) ?? {} : undefined;
     const projectName = started?.projectId ? projects?.list.find(p => p.id === started.projectId)?.name : undefined;
-    offlineSends().add({ requestId, scope: scopeOf(account), conversationId: chatId, threadRoot: null, text, user: { id: account.user.id, name: account.user.name }, agent: started ? { newChat: started, ...(projectName ? { projectName } : {}) } : {} });
+    const waits = await waitWithFiles({ requestId, scope: scopeOf(account), conversationId: chatId, threadRoot: null, text, user: { id: account.user.id, name: account.user.name }, agent: { ...(started ? { newChat: started, ...(projectName ? { projectName } : {}) } : {}), ...(forwarding ? { forward: forwarding } : {}) } }, attachments);
+    if (waits && forwarding) setPendingForward(null);
+    return waits;
   };
 
   const load = useCallback(() => {
@@ -874,7 +878,7 @@ function ChatConversation({ account }: { account: Account }) {
     const body = text.trim();
     if ((!body && !attachments.length && !pendingForward) || messages === null || loadError) return false;
     // Something written earlier is still waiting to go out: this one goes after it.
-    if (!attachments.length && !pendingForward && waitingOffline.length) { waitOffline(body, newRequestId()); onAccepted(); return true; }
+    if (waitingOffline.length && await waitOffline(body, newRequestId(), attachments)) { onAccepted(); return true; }
     if (busy || activeAgentTurn(turn)) return await queue(body, attachments, later);
     setBusy(true);
     setStatus(null);
@@ -976,8 +980,8 @@ function ChatConversation({ account }: { account: Account }) {
       setUploadProgress(null);
       refused.current = refusedByServer(e);
       // The server can't be reached and it didn't take the message: it waits on this device and goes out by itself.
-      const waits = !accepted && isUnreachable(e) && !attachments.length && !forwarding;
-      if (waits) { waitOffline(body, requestId); delivery.current = null; onAccepted(); }
+      const waits = !accepted && isUnreachable(e) && await waitOffline(body, requestId, attachments);
+      if (waits) { delivery.current = null; onAccepted(); }
       else if (isCurrent() && !(e instanceof PiiDeclined)) setSendError(e instanceof ServerError || e instanceof UploadError ? e.message : accepted ? "Your message was sent. Reconnecting to the reply saved on your Mac…" : "Couldn't confirm delivery. Your draft is saved; check the conversation before trying again.");
       update((r) => ({ ...r, pending: false, failed: !(e instanceof PiiDeclined) }));
     } finally {
@@ -1066,7 +1070,12 @@ function ChatConversation({ account }: { account: Account }) {
   // the list draws the row that changed, not every message, when the agent takes a step or the turns are looked at.
   const data = useMemo(() => {
     const waitingRow = (t: AgentTurn): Row => ({ id: `queued_${t.id}`, role: "user", text: t.text || "Attachment", at: t.createdAt, queuedTurn: t });
-    const offlineRow = (m: { requestId: string; text: string; createdAt: number }): Row => ({ id: `offline_${m.requestId}`, role: "user", text: m.text, at: m.createdAt, offlineWaiting: true });
+    const offlineRow = (m: WaitingMessage): Row => {
+      const forward = m.agent?.forward;
+      return { id: `offline_${m.requestId}`, role: "user", text: m.text, at: m.createdAt, offlineWaiting: true,
+        ...(m.files?.length ? { attachments: m.files.map((f, i) => ({ id: waitingFileId(m.requestId, i), ...f })) } : {}),
+        ...(forward ? { forwardPreview: { author: forward.author, where: forward.where, when: "", quote: forward.text } } : {}) };
+    };
     return inOrder<Row>([...withoutContextSummaries(messages ?? []), ...(firstRow ? [firstRow] : []), ...waitingOffline.map(offlineRow)], sentMeanwhile.filter(t => t.steerRequested).map(waitingRow), workingRow,
       sentMeanwhile.filter(t => !t.steerRequested).map(waitingRow), row => row.role === "assistant" && !!row.pending).reverse();
   }, [messages, firstRow, sentMeanwhile, workingRow, waitingOffline]);

@@ -21,7 +21,7 @@ import { canCompactPost, sourceDeviceOf } from "../lib/message-device";
 import { createOutbox } from "../lib/outbox";
 import { createSendQueue } from "../lib/send-queue";
 import { newRequestId, offlineSends } from "../lib/offline-sends";
-import { scopeOf, useWaitingPosts } from "../lib/use-offline-sends";
+import { scopeOf, useWaitingEdits, useWaitingPosts, waitWithFiles, withWaitingEdits } from "../lib/use-offline-sends";
 import { isUnreachable } from "../lib/unreachable";
 import { asDeleted, showChange, undoChange, withReaction } from "../lib/post-changes";
 import { isDesktop } from "../lib/desktop";
@@ -149,7 +149,11 @@ function OpenThread({ account, conv, root, title, focus, from }: { account: Acco
     });
   }, [root]);
   const waiting = useWaitingPosts(account, conv, root, rows, useCallback((post: Post) => { if (post.threadRoot === root) upsert(post); }, [root, upsert]));
-  const shown = useMemo(() => sending.length || waiting.length ? [...rows, ...sending, ...waiting] : rows, [rows, sending, waiting]);
+  const edits = useWaitingEdits(account, conv);
+  const shown = useMemo(() => {
+    const edited = withWaitingEdits(rows, edits);
+    return sending.length || waiting.length ? [...edited, ...sending, ...waiting] : edited;
+  }, [rows, sending, waiting, edits]);
 
   const load = useCallback(() => {
     if (!account) return Promise.resolve();
@@ -251,9 +255,9 @@ function OpenThread({ account, conv, root, title, focus, from }: { account: Acco
     if (alsoThis) setAlso(false);
     const sourceDevice = account.user.role === "owner" ? sourceDeviceOf(isDesktop() ? "computer" : Platform.OS === "web" ? "web" : "mobile") : undefined;
     const requestId = newRequestId();
-    const wait = () => offlineSends().add({ requestId, scope: scopeOf(account), conversationId: conv, threadRoot: root, text, user: { id: me, name: account.user.name }, ...(alsoThis ? { alsoInChannel: true } : {}), ...(sourceDevice ? { sourceDevice } : {}) });
+    const wait = () => waitWithFiles({ requestId, scope: scopeOf(account), conversationId: conv, threadRoot: root, text, user: { id: me, name: account.user.name }, ...(alsoThis ? { alsoInChannel: true } : {}), ...(sourceDevice ? { sourceDevice } : {}) }, attachments);
     // Something written earlier is still waiting to go out (lib/offline-sends.ts): this one goes after it.
-    if (!attachments.length && offlineSends().has(scopeOf(account), conv, root)) { wait(); setError(null); return true; }
+    if (offlineSends().has(scopeOf(account), conv, root) && await wait()) { setError(null); return true; }
     // A text reply is in the thread the moment it is sent; one with files shows when they have gone up.
     const local = attachments.length ? null : outbox.add({ conversationId: conv, threadRoot: root, text, user: { id: me, name: account.user.name }, after: rows.at(-1), sourceDevice });
     if (local) { releaseSearchFocus(); setSending(outbox.sending()); }
@@ -272,7 +276,7 @@ function OpenThread({ account, conv, root, title, focus, from }: { account: Acco
     } catch (e) {
       settle(null);
       // The server can't be reached: the reply waits in the thread and goes out once it can.
-      if (!attachments.length && isUnreachable(e)) { wait(); setError(null); return true; }
+      if (isUnreachable(e) && await wait()) { setError(null); return true; }
       // The reply did not go: its choice comes back with its words.
       if (alsoThis) setAlso(true);
       if (e instanceof PiiDeclined) return false;
@@ -282,12 +286,22 @@ function OpenThread({ account, conv, root, title, focus, from }: { account: Acco
   };
   const saveEdit = async (text: string) => {
     if (!editing) return true;
+    // With no signal the change waits on this device, shown at once with "Waiting to send" (lib/offline-sends.ts).
+    // A change made while something else still waits goes after it, so two changes land in the order made.
+    const later = () => {
+      offlineSends().add({ requestId: newRequestId(), scope: scopeOf(account), conversationId: conv, threadRoot: editing.threadRoot ?? null, text, user: { id: me, name: account.user.name }, edit: editing.id });
+      setEditing(null);
+      setError(null);
+      return true;
+    };
+    if (offlineSends().has(scopeOf(account), conv)) return later();
     try {
       const p = await api.editPost(account, editing.id, text);
       upsert(p);
       setEditing(null);
       return true;
     } catch (e) {
+      if (isUnreachable(e)) return later();
       setError(e instanceof ServerError ? e.message : "Couldn't save the change");
       return false;
     }

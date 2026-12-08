@@ -7,6 +7,7 @@ import { accountId, api, sendMessage, ServerError, type Account, type Chat } fro
 import type { WaitingMessage } from "./offline-sends";
 import { keepChat } from "./chat-cache";
 import { setDraft } from "./drafts";
+import { offlineFiles } from "./offline-files-disk";
 
 type Making = { options: { projectId?: string | null; mode?: "vibe" | "live" }; promise: Promise<Chat> | null };
 const making = new Map<string, Making>();
@@ -40,12 +41,14 @@ export async function sendWaitingToAgent(account: Account, message: WaitingMessa
   const entry = making.get(key(account, id));
   if (entry) await run(account, id, entry);
   else if (message.agent?.newChat) await makeChat(account, id, message.agent.newChat);
+  const files = message.files?.length ? await offlineFiles().get(message.requestId) : [];
+  if (!files) throw new Error("Its photos and files were no longer on this phone");
   const controller = new AbortController();
   let taken = false;
   try {
     await sendMessage(account, id, message.text, e => {
       if (e.type === "sent" || (e.type === "turn" && (e.turn.accepted || e.turn.status === "queued"))) { taken = true; controller.abort(); }
-    }, controller.signal, undefined, [], message.requestId);
+    }, controller.signal, undefined, files, message.requestId, message.agent?.forward?.id);
   } catch (e) {
     if (!taken) throw e;
   }

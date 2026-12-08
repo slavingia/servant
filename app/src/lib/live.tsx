@@ -2,7 +2,7 @@
 // events they care about; the conversation list and unread badges live here.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type Context, type ReactNode } from "react";
 import { AppState, Platform } from "react-native";
-import { api, listen, relocate, ServerError, type Chat, type Conversation, type LiveEvent, type Presence } from "./server";
+import { api, listen, relocate, ServerError, type Account, type Chat, type Conversation, type LiveEvent, type Post, type Presence } from "./server";
 import { useSession } from "./session";
 import { useSessionExpiry } from "./session-expiry";
 import { isSessionExpired, isSignedOut } from "./session-expiry-rules";
@@ -24,6 +24,17 @@ import { getDraft, loadDrafts, setDraft } from "./drafts";
 import { backInBox } from "./send-queue";
 import { scopeOf } from "./use-offline-sends";
 import { savedValue } from "./saved-copies";
+import { offlineFiles } from "./offline-files-disk";
+import type { WaitingMessage } from "./offline-sends";
+
+/** One message that waited for the server: a change to a sent one, one to the agent, or one with its kept files. */
+async function sendWaiting(account: Account, m: WaitingMessage): Promise<Post | null> {
+  if (m.agent) return sendWaitingToAgent(account, m);
+  if (m.edit) return api.editPost(account, m.edit, m.text);
+  const files = m.files?.length ? await offlineFiles().get(m.requestId) : [];
+  if (!files) throw new Error("Its photos and files were no longer on this phone");
+  return api.post(account, m.conversationId, m.text, m.threadRoot ?? undefined, files, false, m.alsoInChannel === true, m.requestId);
+}
 
 // What a screen can ask the connection to do. These never change while you stay signed in, so a
 // screen that only listens or refreshes (an open conversation, a thread) is not re-rendered when
@@ -374,7 +385,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   // the connection is back, when the app comes to the front, and every ten seconds while any are waiting.
   const flushWaiting = useCallback(() => {
     if (!account?.serverKey) return;
-    void offlineSends().flush(scopeOf(account), m => m.agent ? sendWaitingToAgent(account, m) : api.post(account, m.conversationId, m.text, m.threadRoot ?? undefined, [], false, m.alsoInChannel === true, m.requestId));
+    void offlineSends().flush(scopeOf(account), m => sendWaiting(account, m));
   }, [account]);
   useEffect(() => {
     if (!account?.serverKey) return;

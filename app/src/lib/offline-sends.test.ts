@@ -106,3 +106,36 @@ test("a message to the agent waits in its chat, keeps what its new chat was star
   assert.deepEqual(events.map(e => [e.conversationId, e.post === null]), [["cht_abcdefgh", true], ["cht_abcdefgh", false]]);
   assert.deepEqual(again.newChats("acct:u1"), []);
 });
+
+test("a waiting message with files shows them, drawn from the phone by their waiting ids", async () => {
+  const q = createOfflineSends(memory(), isUnreachable);
+  await q.load();
+  q.add(msg("aaaaaaaa-f1", "the receipt", { files: [{ name: "receipt.jpg", mime: "image/jpeg", size: 1200, width: 30, height: 40 }] }));
+  const [row] = q.posts("acct:u1", "c1", null);
+  assert.deepEqual(row.attachments, [{ id: "waiting-aaaaaaaa-f1-0", name: "receipt.jpg", mime: "image/jpeg", size: 1200, width: 30, height: 40 }]);
+});
+
+test("a waiting change to a sent message is not a new row: it gives the new wording by message id", async () => {
+  const q = createOfflineSends(memory(), isUnreachable);
+  await q.load();
+  q.add(msg("aaaaaaaa-e1", "fixed typo", { edit: "p9" }));
+  q.add(msg("aaaaaaaa-e2", "fixed typo again", { edit: "p9" }));
+  assert.equal(q.posts("acct:u1", "c1", null).length, 0);
+  assert.deepEqual([...q.edits("acct:u1", "c1")], [["p9", "fixed typo again"]]);
+  assert.equal(q.has("acct:u1", "c1"), true, "a new message goes after the change");
+});
+
+test("every message that leaves the queue is reported, so its kept files are deleted", async () => {
+  const gone: string[] = [];
+  const q = createOfflineSends(memory(), isUnreachable, Date.now, id => gone.push(id));
+  await q.load();
+  q.add(msg("aaaaaaaa-d1", "sent")); q.add(msg("aaaaaaaa-d2", "refused")); q.add(msg("aaaaaaaa-d3", "signed out"));
+  await q.flush("acct:u1", async m => {
+    if (m.text === "refused") throw new Error("gone");
+    if (m.text === "signed out") throw offline();
+    return posted(m);
+  });
+  assert.deepEqual(gone, ["aaaaaaaa-d1", "aaaaaaaa-d2"]);
+  await q.clear("acct:u1");
+  assert.deepEqual(gone, ["aaaaaaaa-d1", "aaaaaaaa-d2", "aaaaaaaa-d3"]);
+});
