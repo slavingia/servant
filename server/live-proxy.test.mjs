@@ -7,7 +7,7 @@ import path from "node:path";
 import net from "node:net";
 import { spawn } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
-import { LIVE_SHIM, liveHtml, liveTarget, proxyLive, proxyLiveUpgrade } from "./live-proxy.mjs";
+import { LIVE_QUIET_EXTENSIONS, LIVE_SHIM, liveHtml, liveTarget, proxyLive, proxyLiveUpgrade } from "./live-proxy.mjs";
 import { FAKE_DEV_SERVER } from "./live-fixture.mjs";
 
 const TOKEN = "0123456789abcdef0123456789abcdef";
@@ -59,6 +59,24 @@ test("a page gets root addresses put under the prefix, our scripts first, and th
   assert.ok(bridge > 0 && bridge < end);
   assert.doesNotThrow(() => new Function(LIVE_SHIM), "the script parses");
   assert.match(liveHtml("just words", TOKEN), /^<script data-servant-shim>/, "a page with no head still gets them");
+});
+
+test("an error thrown by a browser extension's script never reaches the app's error screen, and the app's own do", () => {
+  const heard = {};
+  new Function("window", LIVE_QUIET_EXTENSIONS)({ addEventListener: (name, fn, capture) => { assert.equal(capture, true, "before the app's own listeners"); heard[name] = fn; } });
+  const event = more => { const e = { stopped: false, prevented: false, stopImmediatePropagation() { e.stopped = true; }, preventDefault() { e.prevented = true; }, ...more }; return e; };
+  const stack = at => `Error: Failed to connect\n    at connect (${at}:1:2)`;
+  const wallet = event({ reason: { message: "Failed to connect to MetaMask", stack: stack("chrome-extension://abcdefghijklmnop/scripts/inpage.js") } });
+  heard.unhandledrejection(wallet);
+  assert.deepEqual([wallet.stopped, wallet.prevented], [true, true]);
+  for (const scheme of ["moz-extension", "safari-web-extension"]) { const e = event({ filename: `${scheme}://abc/content.js`, error: null }); heard.error(e); assert.equal(e.stopped, true, scheme); }
+  const ours = event({ reason: { message: "Couldn't load your notices", stack: stack("https://example.gov/l/0123/app/notices.bundle") } });
+  heard.unhandledrejection(ours);
+  const thrown = event({ filename: "https://example.gov/l/0123/index.bundle", error: { stack: stack("https://example.gov/l/0123/index.bundle") } });
+  heard.error(thrown);
+  assert.deepEqual([ours.stopped, ours.prevented, thrown.stopped], [false, false, false], "the app's own errors still show");
+  for (const odd of [event({ reason: undefined }), event({ reason: "a string" }), event({ error: null })]) { heard.unhandledrejection(odd); heard.error(odd); assert.equal(odd.stopped, false); }
+  assert.match(liveHtml("<html><head></head><body></body></html>", "a".repeat(32)), /<script data-servant-live[^>]*>[\s\S]*<\/script><script data-servant-quiet>/, "it is in the page before anything of the app's");
 });
 
 test("the page is served sandboxed, under the prefix and by its token at a root path", async t => {

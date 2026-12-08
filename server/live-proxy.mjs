@@ -51,6 +51,16 @@ var s=n.getAttribute("style");if(s&&css(s)!==s)sa.call(n,"style",css(s))}
 new MutationObserver(function(l){l.forEach(function(m){if(m.type==="attributes")mend(m.target);else if(m.type==="characterData")mend(m.target.parentNode);else [].forEach.call(m.addedNodes,function(n){if(n.nodeType===3)return mend(n.parentNode);mend(n);if(n.querySelectorAll)[].forEach.call(n.querySelectorAll("[src],[style],link[href],style"),mend)})})}).observe(document.documentElement,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:["src","href","style","poster"]});
 })()`;
 
+// Also first in the page. A development server shows every uncaught error over the app (Expo's red screen), and a
+// browser extension that puts its own script into every frame (a wallet, a password manager) can fail in ours, which
+// has no origin: "Failed to connect to MetaMask" covered the app for anyone with that extension. An error is the
+// extension's when the file it was thrown from, or a line of its stack, is at an extension address; those stop here,
+// before the app's own listeners hear of them. The app's errors are untouched.
+export const LIVE_QUIET_EXTENSIONS = String.raw`(function(){var EXT=/(?:chrome|moz|safari-web|ms-browser)-extension:\/\//;
+function theirs(e){try{var r=e&&("reason" in e?e.reason:e.error);return EXT.test(String(e&&e.filename||""))||EXT.test(String(r&&r.stack||""))}catch(x){return false}}
+function quiet(e){if(theirs(e)){e.stopImmediatePropagation();e.preventDefault()}}
+window.addEventListener("error",quiet,true);window.addEventListener("unhandledrejection",quiet,true)})()`;
+
 /** Which preview a request is for, and the path to ask its development server for. Null when it carries no token. */
 export function liveTarget(rawUrl) {
   const raw = String(rawUrl || "");
@@ -71,7 +81,7 @@ export function liveHtml(text, token) {
   const fixed = String(text)
     .replace(/(\s(?:src|href|poster)=["'])\/(?!\/)/gi, (whole, start) => `${start}${prefix}/`)
     .replace(/url\((["']?|&quot;|&#x27;)\/(?!\/)/g, (whole, quote) => `url(${quote}${prefix}/`);
-  const first = `${STORAGE}<script data-servant-live data-prefix="${prefix}">${LIVE_SHIM}</script>`;
+  const first = `${STORAGE}<script data-servant-live data-prefix="${prefix}">${LIVE_SHIM}</script><script data-servant-quiet>${LIVE_QUIET_EXTENSIONS}</script>`;
   const bridge = BRIDGE.replace("<script data-servant-bridge>", `<script data-servant-bridge data-base="">`);
   const headed = /<head[^>]*>/i.test(fixed) ? fixed.replace(/<head[^>]*>/i, m => m + first) : first + fixed;
   return /<\/body>/i.test(headed) ? headed.replace(/<\/body>(?![\s\S]*<\/body>)/i, () => `${bridge}</body>`) : headed + bridge;
