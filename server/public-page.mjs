@@ -22,7 +22,7 @@ details{margin:0 0 16px}
 summary{cursor:pointer;font-weight:600;padding:11px 0}
 </style>
 </head><body><header><a href="/">Servant</a></header><main>${content}</main>
-<footer><nav class="links" aria-label="Site"><a href="/">Home</a><a href="/join">Join</a><a href="/support">Support</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="https://github.com/slavingia/servant">Source code</a></nav>${note ? `<p class="small muted">${escapeHtml(note)}</p>` : ""}</footer></body></html>`;
+<footer><nav class="links" aria-label="Site"><a href="/">Home</a><a href="/why">Why</a><a href="/join">Join</a><a href="/support">Support</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="https://github.com/slavingia/servant">Source code</a></nav>${note ? `<p class="small muted">${escapeHtml(note)}</p>` : ""}</footer></body></html>`;
 }
 
 export const landingPage = ({ footer, theme } = {}) => publicPage("Servant — agents for public servants", `
@@ -34,7 +34,7 @@ export const landingPage = ({ footer, theme } = {}) => publicPage("Servant — a
 <p>Ask your team for a Servant invite link. Install the app using the download link your team provides, then open your invite. You can also paste it into the app after choosing <strong>I'm new here</strong>.</p>
 <h2>Run it yourself</h2>
 <p>Servant is free, open-source software under CC0. A team needs to run a Servant server on a Mac or Linux computer and send invitations. See the <a href="https://github.com/slavingia/servant#quickstart">setup guide</a>.</p>
-<p>Servant is an independent open-source project and is not affiliated with any government agency.</p>
+<p>Servant is an independent open-source project and is not affiliated with any government agency. <a href="/why">Why we built it</a>.</p>
 <p>Need help joining, using the app or deleting your data? <a href="/support">Get support</a>.</p>`, footer, theme);
 
 export function supportPage({ contactEmail, footer, theme } = {}) {

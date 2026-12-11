@@ -22,6 +22,7 @@ import { liveTarget, proxyLive, proxyLiveUpgrade } from "./live-proxy.mjs";
 import { cleanFolder, publishFolder, sourceOf } from "./publish-folder.mjs";
 import { privacyPage } from "./privacy-page.mjs";
 import { landingPage, supportPage } from "./public-page.mjs";
+import { whyPage } from "./why-page.mjs";
 import { termsPage } from "./terms-page.mjs";
 import { createEmailVerifier, commandSender, emailAllowed, emailSettings, emailSetupWarning, normalizeEmail } from "./email-verify.mjs";
 import { createSessions } from "./session-expiry.mjs";
@@ -1922,7 +1923,7 @@ async function handle(req, res, cfg) {
   // A project's app, running in the browser for App preview (app-preview.mjs): public by project id, sandboxed, sample data only.
   if (url.pathname.startsWith("/a/") && serveAppPreview(req, res, url, { dir: APP_PREVIEWS_DIR, ip: clientIp(req) })) return undefined;
   // Public app-store pages remain readable without an account or JavaScript.
-  const publicPages = { "/": landingPage, "/support": supportPage, "/privacy": privacyPage, "/terms": termsPage };
+  const publicPages = { "/": landingPage, "/why": whyPage, "/support": supportPage, "/privacy": privacyPage, "/terms": termsPage };
   const pagePath = url.pathname === "/" ? "/" : url.pathname.replace(/\/$/, "");
   if ((method === "GET" || method === "HEAD") && Object.hasOwn(publicPages, pagePath)) {
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300, no-transform", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'", "Referrer-Policy": "no-referrer" });
