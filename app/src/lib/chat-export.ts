@@ -3,30 +3,31 @@ import { File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
 import type { Account } from "./accounts-store";
 import { api } from "./server";
-import { chatDocx, exportFileName, type ExportMessage } from "./chat-docx";
+import { chatDocx, exportFileName, messageStamps, type ExportMessage } from "./chat-docx";
 import { withoutContextSummaries } from "./context-summary";
 import { messagePerson } from "./message-poster";
 
 const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-const stamp = (at: number | string | null | undefined) => {
-  if (at === null || at === undefined || at === "") return undefined;
-  const d = new Date(typeof at === "number" ? at : Date.parse(at));
-  return isNaN(d.getTime()) ? undefined : d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-};
+const stamp = (d: Date) => d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+
 
 /** The whole chat from the server, as a Word document: downloaded in a browser, the share sheet on a phone. */
 export async function exportChat(account: Account, id: string, fallbackTitle: string) {
   const [info, history] = await Promise.all([api.chat(account, id), api.messages(account, id)]);
   const author = { id: info.author?.id ?? account.user.id, name: info.author?.name ?? account.user.name };
   const title = info.title || fallbackTitle || "Chat";
-  const messages: ExportMessage[] = withoutContextSummaries(history).filter(m => !m.pending).map(m => ({
+  const kept = withoutContextSummaries(history).filter(m => !m.pending);
+  const stamps = messageStamps(kept.map(m => m.at));
+  const messages: ExportMessage[] = kept.map((m, i) => ({
     who: m.role === "assistant" ? "Agent" : messagePerson(m, author).name,
     agent: m.role === "assistant",
-    when: stamp(m.at),
+    when: stamps[i],
     text: m.interrupted ? `${m.text}\n\n_Cut off before it finished_` : m.text,
     files: m.attachments?.map(a => a.name),
   }));
-  const bytes = chatDocx({ title, subtitle: `A chat with Agent on ${account.serverName || "Servant"}. Exported ${stamp(Date.now())}.`, messages });
+  const server = account.serverName || "Servant";
+  const zone = new Intl.DateTimeFormat(undefined, { timeZoneName: "short" }).formatToParts(new Date()).find(p => p.type === "timeZoneName")?.value;
+  const bytes = chatDocx({ title, creator: server, subtitle: `A chat with Agent on ${server}. Exported ${stamp(new Date())}${zone ? ` ${zone}` : ""}.`, messages });
   const name = exportFileName(title);
   if (Platform.OS === "web") {
     const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: DOCX }));
