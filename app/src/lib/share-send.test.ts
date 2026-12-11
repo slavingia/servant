@@ -125,3 +125,12 @@ test("the project a share starts in: the one the Agent tab remembers, when it's 
   assert.equal(defaultShareProject(null, "prj_1"), null);
   assert.equal(defaultShareProject({ ...projects!, vibeCoder: true }, "prj_1"), null);
 });
+
+test("queued behind a reply already running counts as sent, so the share opens the chat", async () => {
+  const queued: StreamEvent = { type: "turn", turn: { id: "t2", chatId: "cht_1", status: "queued", accepted: false, text: "", assistantText: "", canStop: true, createdAt: 1, updatedAt: 1 } };
+  // The stream would stay open until the running reply finishes; the share mustn't wait on it.
+  const { deps, calls } = fakeDeps((onEvent, signal) => { onEvent(queued); if (!signal.aborted) onEvent({ type: "error", message: "timed out" }); });
+  const chat = await sendShare({ text: "And this?", uploads: [], target: { kind: "chat", id: "cht_1", title: "Earlier" }, requestId: "r", deps });
+  assert.equal(chat.id, "cht_1");
+  assert.ok(calls.sent[0]!.abortedAfter);
+});

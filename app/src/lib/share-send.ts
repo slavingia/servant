@@ -92,7 +92,8 @@ export async function sendShare({ text, uploads, target, requestId, reuse = null
   const accept = () => { if (!state.accepted) { state.accepted = true; controller.abort(); } };
   try {
     await deps.send(chat.id, text, ready, requestId, event => {
-      if (event.type === "turn" && event.turn.accepted) accept();
+      // Queued behind a reply already running counts: the server has the message and the chat shows it waiting.
+      if (event.type === "turn" && (event.turn.accepted || event.turn.status === "queued")) accept();
       else if (event.type === "sent" || event.type === "message") accept();
       else if (event.type === "error" && !state.accepted) state.failure = event.message;
     }, controller.signal);
