@@ -97,6 +97,7 @@ import { autoTitle, cleanChatTitle } from "./chat-title.mjs";
 import { cleanGuessRequest, guessAbbreviations, learnAbbreviations, LEARN_SOURCE } from "./lexicon-guess.mjs";
 import { composeForward } from "./forward.mjs";
 import { stepDetail, THINKING_LINE, toolStatusLine, WRITING_LINE } from "./agent-status.mjs";
+import { agentDocuments } from "./agent-files.mjs";
 import { validateUploads, normalizeMediaContent, agentInput, mediaPage, MAX_UPLOAD_BODY } from "./media.mjs";
 import { createDocumentStore, DOCUMENT_CHUNK, DOCUMENT_CHUNK_BODY } from "./documents.mjs";
 
@@ -3754,7 +3755,10 @@ async function executePrivateTurn(turn, hooks, cfg) {
     const latest = readState();
     const active = latest.chats[turn.chat_id];
     if (!mayTakePart(active, latest.users[turn.user_id])) throw requestError(404, "not_found", "That chat is gone");
-    const normalized = normalizeMediaContent(content);
+    // Documents the full agent names (`MEDIA: /path/plan.docx`) go with the reply as files the person can open.
+    const sent = full && !active.deletedAt ? agentDocuments(content, { adopt: source => documents().adopt({ chatId: turn.chat_id, source }) }) : { text: content, attachments: [] };
+    const normalized = normalizeMediaContent(sent.text);
+    normalized.attachments = [...normalized.attachments, ...sent.attachments];
     const marked = readDoneTag(normalized.text);
     todoFinished = marked.done;
     const logged = readLogBlock(marked.text);

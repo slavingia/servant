@@ -32,21 +32,26 @@ const NOT_COPIED = new Set(['tools', 'learn_after', 'body_in_prompt', 'to']);
 const MEDIA_PATH = String.raw`(?:~/|/)(?:[\w.\-]+/)*[\w.\-]+\.(?:png|jpe?g|gif|webp|mp4|mov|webm)\b`;
 const MEDIA_RE = new RegExp(String.raw`(?:MEDIA:\s*)?!?\[[^\]\n]*\]\(<?(${MEDIA_PATH})>?\)|MEDIA:\s*(${MEDIA_PATH})|(?<![/:\w.])(${MEDIA_PATH})`, 'gi');
 const MEDIA_MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm' };
-const PRIVATE_DIRS = /(^|\/)(\.ssh|\.gnupg|\.aws|\.config|\.kube|\.docker|Keychains|\.mote|\.env)(\/|$)/;
+export const PRIVATE_DIRS = /(^|\/)(\.ssh|\.gnupg|\.aws|\.config|\.kube|\.docker|Keychains|\.mote|\.env)(\/|$)/;
 export function inlineMedia(text, { home = os.homedir() } = {}) {
   if (typeof text !== 'string' || !/\.(?:png|jpe?g|gif|webp|mp4|mov|webm)\b/i.test(text)) return text;
-  const code = [...text.matchAll(/```[^\n]*\n[\s\S]*?```|`[^`\n]+`/g)].map(m => [m.index, m.index + m[0].length]);
-  return text.replace(MEDIA_RE, (whole, a, b, c, at) => {
-    if (code.some(([start, end]) => at >= start && at < end)) return whole;
-    const named = a || b || c;
+  const embed = named => {
     const file = path.resolve(named.startsWith('~/') ? path.join(home, named.slice(2)) : named);
     const mime = MEDIA_MIME[path.extname(file).slice(1).toLowerCase()];
     try {
       const real = fs.realpathSync(file);
-      if (!mime || PRIVATE_DIRS.test(real) || !fs.statSync(real).isFile()) return whole;
-      if (fs.statSync(real).size > (mime.startsWith('video/') ? 25 : 5) * 1024 * 1024) return whole;
+      if (!mime || PRIVATE_DIRS.test(real) || !fs.statSync(real).isFile()) return null;
+      if (fs.statSync(real).size > (mime.startsWith('video/') ? 25 : 5) * 1024 * 1024) return null;
       return `![${path.basename(file).replace(/[[\]]/g, '')}](data:${mime};base64,${fs.readFileSync(real).toString('base64')})`;
-    } catch { return whole; }
+    } catch { return null; }
+  };
+  // A `MEDIA:` line names one file, so its path may have spaces or brackets in it, as Finder names a copy.
+  text = text.replace(/(^|\n)([ \t]*)MEDIA:[ \t]*[`"'<]?((?:~\/|\/)[^\n]*?\.(?:png|jpe?g|gif|webp|mp4|mov|webm))[`"'>]?[ \t]*(?=\n|$)/gi,
+    (whole, lead, indent, named) => { const inline = /[\s()]/.test(named) && embed(named); return inline ? `${lead}${indent}${inline}` : whole; });
+  const code = [...text.matchAll(/```[^\n]*\n[\s\S]*?```|`[^`\n]+`/g)].map(m => [m.index, m.index + m[0].length]);
+  return text.replace(MEDIA_RE, (whole, a, b, c, at) => {
+    if (code.some(([start, end]) => at >= start && at < end)) return whole;
+    return embed(a || b || c) || whole;
   });
 }
 

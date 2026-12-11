@@ -92,6 +92,23 @@ export function createDocumentStore(directory, { keep = () => false, maxBytes = 
         return { name: meta.name, mime: documentMime(meta.name), data: Buffer.alloc(0), size: meta.size, file: filePath(chatId, meta) };
       });
     },
+    /**
+     * A file the full agent made on this computer, sent with its reply: copied into the chat's store, so the person
+     * downloads the copy the way they download what they attached, and a later change to the original changes nothing.
+     */
+    adopt({ chatId, source, now = Date.now() }) {
+      const clean = safeName(path.basename(source));
+      const size = fs.statSync(source).size;
+      if (!clean || clean === "image" || size <= 0 || size > maxBytes) return null;
+      sweep(chatId, now);
+      const id = `upl_${crypto.randomBytes(12).toString("base64url")}`;
+      fs.mkdirSync(uploadDir(chatId, id), { recursive: true, mode: 0o700 });
+      const meta = { id, userId: "agent", name: clean, filename: storedName(clean), size, received: size, createdAt: now, committed: true };
+      fs.copyFileSync(source, filePath(chatId, meta));
+      fs.chmodSync(filePath(chatId, meta), 0o600);
+      writeMeta(chatId, meta);
+      return { name: meta.name, mime: documentMime(meta.name), data: Buffer.alloc(0), size, file: filePath(chatId, meta) };
+    },
     read(file, offset, length) {
       const handle = fs.openSync(file, "r");
       try {

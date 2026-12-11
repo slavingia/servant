@@ -33,6 +33,7 @@ export default async () => {
     await new Promise(resolve => process.stdout.write(JSON.stringify({ type: "text", text: "Partial text ![Broken](data:image/png;base64," + png.slice(0, 12) }) + "\\n", resolve));
     process.exit(1);
   }
+  if (mode === "document") return "Here's the plan.\\n\\nMEDIA: " + ${JSON.stringify(path.join(dataDir, "Pilot plan (draft).docx"))} + "\\n\\nAlso on your Desktop.";
   if (mode === "video") return { pieces: ["A clip for you.\\n\\n[Clip](data:vi", "deo/mp4;base64,", mp4, ")"] };
   return { pieces: ["Here you go.\\n\\n!", "[Picture](data:", "image/png;base64," + png, ")"] };
 };
@@ -258,4 +259,25 @@ test("mixed photo/video channel and thread media keeps authenticated downloads a
   await api("DELETE", `/v1/messages/${reply.id}`, token);
   assert.equal((await api("GET", route + "/media", token)).json.items.length, 2);
   assert.equal((await api("GET", `/v1/attachments/${reply.attachments[0].id}`, token)).status, 404);
+});
+
+test("the full agent sends a document it names on a MEDIA line: a file in the reply, downloadable by the chat only", async () => {
+  const doc = path.join(dataDir, "Pilot plan (draft).docx");
+  fs.writeFileSync(doc, "PK word bytes");
+  const response = await api("POST", "/v1/pair", undefined, { terms: ACCEPT, code: mod.createInvite({ name: "Document owner", role: "owner" }), device: "Media test" });
+  assert.equal(response.status, 201, response.text);
+  const token = response.json.token, outsider = await pair("Document outsider");
+  setMode("document");
+  try {
+    const route = `/v1/chats/${(await chat(token)).id}`;
+    const streamed = events((await api("POST", route + "/messages", token, { text: "send me the plan" })).text);
+    const reply = streamed.find(e => e.event === "message").data;
+    assert.equal(reply.text, "Here's the plan.\n\nAlso on your Desktop.");
+    assert.deepEqual(reply.attachments.map(a => [a.name, a.mime, a.size]), [["Pilot plan (draft).docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", 13]]);
+    const id = reply.attachments[0].id;
+    const got = (await api("GET", `/v1/attachments/${id}`, token)).json;
+    assert.equal(Buffer.from(got.data, "base64").toString(), "PK word bytes");
+    assert.equal((await api("GET", `/v1/attachments/${id}`, outsider)).status, 404);
+    assert.deepEqual((await api("GET", route + "/messages", token)).json.messages.at(-1).attachments.map(a => a.name), ["Pilot plan (draft).docx"]);
+  } finally { setMode("normal"); }
 });

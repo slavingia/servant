@@ -116,6 +116,7 @@ What people will notice:
 - **No "Approval required" card.** Hermes stopped to ask before commands it thought dangerous. mote does not; what a person's agent may do is their entitlements, checked before every command, and deleting a branch or a repository asks every time.
 - **A reply cut off by a restart says so.** A reply is a process of the worker. One that is running when the worker stops ends there, keeps what it wrote, and is marked interrupted. Deploys wait for running replies first ([deployment.md](deployment.md)).
 - **Pictures the agent makes** arrive when the agent names the file it saved. Making a picture is a skill of the home, as anything else it does.
+- **Files the agent sends** (a Word file, a PDF, a spreadsheet) arrive as attachments when the full agent names one on a line of its own, `MEDIA: /path/to/plan.docx`. Servant copies the file into the chat's own store, so the person opens or saves it like a file they attached, and a later change to the original changes nothing. Spaces in the name are fine. Only kinds a chat carries, never a hidden file or one in a folder that holds credentials, and never from a restricted agent.
 
 ## Running it in the sandbox
 

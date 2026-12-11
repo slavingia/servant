@@ -206,7 +206,8 @@ export function normalizeMediaContent(content, extra = []) {
   text = text.replace(/data:(image|video)\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]+/gi,
     (uri, kind) => add(uri, kind) ? "" : `[${kind.toLowerCase() === "video" ? "Video" : "Image"} unavailable]`);
   text = text.replace(/!\[[^\]]*\]\(file:\/\/[^)]*\)/gi, "[Image unavailable]")
-    .replace(/(?:^|\n)\s*MEDIA:\s*([^\n]+)/gi, (_, source) => /\.(mp4|mov|webm)\b/i.test(source) ? "\n[Video unavailable]" : "\n[Image unavailable]");
+    .replace(/(?:^|\n)\s*MEDIA:\s*([^\n]+)/gi, (_, source) => /\.(mp4|mov|webm)\b/i.test(source) ? "\n[Video unavailable]"
+      : /\.(png|jpe?g|gif|webp|heic)\b/i.test(source) ? "\n[Image unavailable]" : `\n[File unavailable: ${source.trim().replace(/^[`"'<]+|[`"'>]+$/g, "").split("/").pop()}]`);
   // Some compatible agents use explicit attachment blocks instead of content parts.
   for (const file of Array.isArray(extra) ? extra : []) {
     if (!file || typeof file !== "object") continue;

@@ -129,6 +129,15 @@ test('a picture named by its path is sent inline; code, missing files and privat
   assert.equal(inlineMedia('https://example.gov/a/shot.png'), 'https://example.gov/a/shot.png');
 });
 
+test('a MEDIA line names one picture, so its path may have spaces and brackets', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'servant media '));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const shot = path.join(dir, 'Plan page (1).png');
+  fs.writeFileSync(shot, Buffer.from('89504e470d0a1a0a', 'hex'));
+  assert.equal(inlineMedia(`Here it is\nMEDIA: ${shot}\nDone`), 'Here it is\n![Plan page (1).png](data:image/png;base64,iVBORw0KGgo=)\nDone');
+  assert.equal(inlineMedia(`MEDIA: ${dir}/gone (2).png`), `MEDIA: ${dir}/gone (2).png`);
+});
+
 test('usage keeps the cache split and is nothing when nothing was counted', () => {
   assert.equal(moteUsage({}), null);
   assert.deepEqual(moteUsage({ in: 1, out: 2 }), { input_tokens: 1, output_tokens: 2, total_tokens: 3, cache_read_tokens: 0, cache_write_tokens: 0 });
