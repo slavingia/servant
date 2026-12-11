@@ -23,6 +23,7 @@ import { mediaFromMessages } from "../../lib/media";
 import { Button, IconButton } from "../../components/Button";
 import { MessageText } from "../../components/MessageText";
 import { plainText } from "../../lib/plain-text";
+import { exportChat } from "../../lib/chat-export";
 import { withoutContextSummaries } from "../../lib/context-summary";
 import { TweetEmbed } from "../../components/TweetEmbed";
 import { MediaEmbed } from "../../components/MediaEmbed";
@@ -361,6 +362,7 @@ function OptionsSheet({ id, title, onRename, shared, projectId, projectShared, o
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [choosing, setChoosing] = useState(false);
   const [naming, setNaming] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
   useEffect(() => { if (account) api.projects(account).then(r => setProjects(r.projects)).catch(() => setProjects([])); }, [account]);
   if (!account) return null;
   const move = async (next: string | null) => {
@@ -376,6 +378,12 @@ function OptionsSheet({ id, title, onRename, shared, projectId, projectShared, o
     try { await chatMade(account, id); onRename?.((await api.renameChat(account, id, next)).title); setNaming(null); }
     catch (e) { setError(e instanceof ServerError ? e.message : "Couldn't rename the chat"); }
     finally { setSaving(false); }
+  };
+  const exportWord = async () => {
+    setExporting(true); setError(null);
+    try { await exportChat(account, id, title); }
+    catch (e) { setError(e instanceof ServerError ? `Couldn't export the chat: ${e.message}` : `Couldn't export the chat${e instanceof Error && e.message ? `: ${e.message}` : ""}. Try again.`); }
+    finally { setExporting(false); }
   };
   const current = projects?.find(f => f.id === projectId);
   const teamProject = !!current && current.people.some(p => p.id && p.id !== account.user.id);
@@ -446,6 +454,10 @@ function OptionsSheet({ id, title, onRename, shared, projectId, projectShared, o
         </> : null}
         {onReview ? <Pressable testID="share-prototype" accessibilityRole="button" onPress={onReview} style={({ pressed }) => [styles.menuAction, pressed && pressedDim]}><Text style={styles.menuActionText}>Share with a business owner</Text></Pressable> : null}
         <Pressable testID="open-files" accessibilityRole="button" onPress={() => { onClose(); router.push({ pathname: "/files", params: { kind: "chat", id, title } }); }} style={({ pressed }) => [styles.menuAction, pressed && pressedDim]}><Text style={styles.menuActionText}>Files</Text></Pressable>
+        <Pressable testID="export-chat" accessibilityRole="button" accessibilityHint="Saves the whole chat as a Word document you can send to someone" accessibilityState={{ busy: exporting, disabled: exporting }} disabled={exporting} onPress={() => void exportWord()} style={({ pressed }) => [styles.menuAction, styles.projectLine, pressed && pressedDim]}>
+          <Text style={styles.menuActionText}>Export as Word document</Text>
+          {exporting ? <ActivityIndicator size="small" color={colors.muted} /> : null}
+        </Pressable>
         <Pressable accessibilityRole="button" onPress={onClose} style={({ pressed }) => [styles.menuAction, pressed && pressedDim]}><Text style={styles.menuActionText}>Done</Text></Pressable>
       </Pressable>
     </Pressable>
