@@ -22,6 +22,7 @@ import { MediaGalleryProvider } from "../../components/MediaGallery";
 import { mediaFromMessages } from "../../lib/media";
 import { Button, IconButton } from "../../components/Button";
 import { MessageText } from "../../components/MessageText";
+import { plainText } from "../../lib/plain-text";
 import { withoutContextSummaries } from "../../lib/context-summary";
 import { TweetEmbed } from "../../components/TweetEmbed";
 import { MediaEmbed } from "../../components/MediaEmbed";
@@ -1349,8 +1350,9 @@ function MessageActions({ item, me, onReact, author, chatId, canForward, onForwa
   const choose = (emoji: string) => { setOpen(false); onReact?.(emoji, !reacted(emoji)); };
   const show = () => { if (available) { setCopied(null); setSelecting(false); setOpen(true); } };
   const forward = () => { setOpen(false); onForward({ chatId, messageId: item.id, author, text: text.replace(/\n?PREVIEW:\s*https?:\/\/\S+\s*$/, ""), files: item.attachments?.length ?? 0 }); };
-  const copy = async () => {
-    try { setCopied(await Clipboard.setStringAsync(text) ? "Copied" : "Couldn't copy"); } catch { setCopied("Couldn't copy"); }
+  const plain = text ? plainText(text, { chat: item.role === "user" }) : "";
+  const copy = async (what = text) => {
+    try { setCopied(await Clipboard.setStringAsync(what) ? "Copied" : "Couldn't copy"); } catch { setCopied("Couldn't copy"); }
   };
   return <>
     <Pressable onLongPress={show} delayLongPress={400} accessible={false} style={({ pressed }) => [style, pressed && pressedDim]}>
@@ -1378,6 +1380,7 @@ function MessageActions({ item, me, onReact, author, chatId, canForward, onForwa
           </ScrollView> : <>
             {forwardable ? <Pressable testID="message-forward" accessibilityRole="button" onPress={forward} style={({ pressed }) => [styles.menuAction, pressed && pressedDim]}><Text style={styles.menuActionText}>Forward</Text></Pressable> : null}
             {text ? <Pressable testID="message-copy" accessibilityRole="button" onPress={() => { void copy(); }} style={({ pressed }) => [styles.menuAction, pressed && pressedDim]}><Text style={styles.menuActionText}>Copy</Text></Pressable> : null}
+            {text && plain !== text ? <Pressable testID="message-copy-plain" accessibilityRole="button" accessibilityHint="Copies the words without bold, headings or other formatting marks" onPress={() => { void copy(plain); }} style={({ pressed }) => [styles.menuAction, pressed && pressedDim]}><Text style={styles.menuActionText}>Copy as plain text</Text></Pressable> : null}
             {copied ? <Text accessibilityRole="alert" style={styles.menuStatus}>{copied}</Text> : null}
           </>}
           {text && Platform.OS !== "web" ? <Pressable testID="message-select-text" accessibilityRole="button" onPress={() => setSelecting(!selecting)} style={({ pressed }) => [styles.menuAction, pressed && pressedDim]}>
