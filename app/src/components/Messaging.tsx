@@ -33,6 +33,7 @@ import { AppIcon } from "./AppIcon";
 import { SaveMessageAction } from "./SaveMessageAction";
 import { useContextMenu, type ContextMenuItem } from "./ContextMenu";
 import { MessageText } from "./MessageText";
+import { plainText } from "../lib/plain-text";
 import { TweetEmbed } from "./TweetEmbed";
 import { MediaEmbed } from "./MediaEmbed";
 import { mediaEmbeds } from "../lib/media-embed";
@@ -245,11 +246,11 @@ export const PostRow = memo(function PostRow({ post, me, receipt, compact, onOpe
     try { await onReact(emoji, !reactions.some(r => r.emoji === emoji && r.userIds.includes(me))); }
     finally { reacting.current = false; setBusy(false); }
   };
-  const copy = async () => {
+  const copy = async (plain = false) => {
     if (!available || !post.text || copying) return;
     setCopying(true);
     try {
-      const copied = await Clipboard.setStringAsync(post.text);
+      const copied = await Clipboard.setStringAsync(plain ? plainText(post.text, { chat: !post.user.agent }) : post.text);
       setCopyStatus(copied ? "Copied" : "Couldn't copy. Select the text below to copy it.");
     } catch {
       setCopyStatus("Couldn't copy. Select the text below to copy it.");
@@ -387,9 +388,12 @@ export const PostRow = memo(function PostRow({ post, me, receipt, compact, onOpe
           <ScrollView keyboardShouldPersistTaps="handled">
             <Text style={styles.menuAuthor}>{post.user.name}</Text>
             {post.text ? <>
-              <Pressable testID="message-copy" accessibilityRole="button" accessibilityLabel="Copy message" accessibilityState={{ disabled: copying }} disabled={copying} onPress={copy} style={({ pressed }) => [styles.menuAction, pressed && pressedDim]}>
+              <Pressable testID="message-copy" accessibilityRole="button" accessibilityLabel="Copy message" accessibilityState={{ disabled: copying }} disabled={copying} onPress={() => void copy()} style={({ pressed }) => [styles.menuAction, pressed && pressedDim]}>
                 <Text style={styles.menuActionText}>{copying ? "Copying…" : "Copy"}</Text>
               </Pressable>
+              {plainText(post.text, { chat: !post.user.agent }) !== post.text ? <Pressable testID="message-copy-plain" accessibilityRole="button" accessibilityLabel="Copy as plain text" accessibilityHint="Copies the words without bold, headings or other formatting marks" accessibilityState={{ disabled: copying }} disabled={copying} onPress={() => void copy(true)} style={({ pressed }) => [styles.menuAction, pressed && pressedDim]}>
+                <Text style={styles.menuActionText}>Copy as plain text</Text>
+              </Pressable> : null}
               {copyStatus ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.copyStatus}>{copyStatus}</Text> : null}
               <Pressable testID="message-select-text" accessibilityRole="button" onPress={() => setSelecting(!selecting)} style={({ pressed }) => [styles.menuAction, pressed && pressedDim]}>
                 <Text style={styles.menuActionText}>{selecting ? "Back to message actions" : "Select text"}</Text>
