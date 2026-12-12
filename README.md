@@ -71,6 +71,7 @@ node server.mjs invite              # a join link for your team
 - Server settings live in `server/data/config.json` (or `$SERVANT_DATA_DIR/config.json`). Every key is optional.
 - Until you give the server a public address (a [stable relay](docs/relay-transport.md) or a tunnel), invite links work only on the same computer.
 - To set up the agent, see [the agent](docs/agent.md).
+- On a Mac, `deploy/mac/install.sh` does this as services that start at login, in one command: `--public-url`, `--project-repo` and `--port` set the address, the first project and the port ([options](docs/deployment.md#installing-on-a-mac-in-one-command)).
 
 **2. Build the phone app.** Use the download link your team provides, or build the Expo app in `app/` under your own bundle id and accounts.
 
