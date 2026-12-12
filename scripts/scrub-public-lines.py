@@ -15,6 +15,11 @@ These immutable fingerprints keep the policy itself free of the names/addresses
 that the general denylist correctly rejects elsewhere. To update one, review the
 entire proposed source line first; never regenerate this list from failing hits.
 This policy does not authorize credentials, private data or server configuration.
+
+On 2026-12-12 the owner asked for the prompts of a real setup to be published exactly
+as typed, in docs/how-to-setup.md. Two of them name the owner's own computer account
+and web address; those two complete lines are pinned below and nothing else in that
+file is exempt.
 """
 from __future__ import annotations
 
@@ -42,6 +47,10 @@ APPROVED_LINES: dict[str, frozenset[str]] = {
         "56a64a80067ff2e1508dd244fdcd9c25311c44de9b4adfbb38ce3a4029da1740",  # Published application identity
         "381c6427595e97c1701ddcd53bdb1bf60e57d35de3b833d438d6ac34f15664f6",  # Reviewed personal deployment identity
         "a41899f317c66012e52926c957c46e520d1eaf1c50f7bbc99b18703606a7d6de",  # Personal deployment project scope
+    }),
+    "docs/how-to-setup.md": frozenset({
+        "e753f9207bf584db263938324cb6353dd26ae9d30fd1857e66ce2028cdb75a9a",  # Owner's first prompt, as typed
+        "ff0d8a9597927947c80148db47ea5099d23bb2cba3c39bfd0d4225fae4f59f97",  # Owner's setup prompt, as typed
     }),
     "deploy/personal/public/index.html": frozenset({
         "96a60e2f6c4d5e221cc514556209217d39f3a193510af296ffa3f1de425e5281",  # Public owner description
