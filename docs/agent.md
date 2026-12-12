@@ -35,6 +35,32 @@ This page is for the person who runs a server. It covers setting mote up, what e
 
 The agent's shell needs `bash` and `curl`, which every Mac and Linux server has.
 
+## Claude Code instead of mote
+
+A computer that already has [Claude Code](https://claude.com/claude-code) signed in can run Agent with no model key and no mote. One line in `config.json`:
+
+```json
+"agent": { "harness": "claude-code", "cwd": "~/projects/example-app" }
+```
+
+Servant then starts `server/claude-code-agent.mjs` for each reply, which runs `claude -p` and speaks to Servant in the lines mote speaks. Everything else on this page holds: one process for each reply, the same three kinds of agent, the same home, the same counts.
+
+In the home's `config.json`, `"claude"` is the full path of the `claude` command (a service does not have your shell's `PATH`; `SERVANT_CLAUDE` sets it from the environment) and `"model"` is the model it is asked for; with none, Claude Code chooses. `"owner"` is not required. Check it with one question in the app. If Claude Code is signed out, the reply says so and whoever runs the server runs `claude` there once.
+
+What a reply is given, and what it is not:
+
+- **Nothing of the computer owner's own Claude Code.** Their settings, hooks, plugins, memory and connectors are left out of every reply (`--setting-sources ""`, `--strict-mcp-config`, no auto memory). The agent has the home's `SOUL.md`, the top of `BODY.md`, the person's file in `users/`, and the home's `mcp.json`.
+- **The same tools by kind of agent.** The full agent has Claude Code's shell and file tools and runs without its permission questions, as mote runs every command. A limited member has no tools, and a researcher has connectors only.
+- **The same check before a command.** Where the built-in entitlements are checked ([entitlements.md](entitlements.md)), a reply has the shell only, and a hook Claude Code runs before each command sends it to Servant first. Anything but a yes stops the command, and no answer is a no.
+
+What is different, so choose with it in mind:
+
+- **Every reply is that one Claude Code account's.** The whole team's replies count against the limits of whoever is signed in, under the terms of that plan. For a team, a model key of the organization's own (mote, above) is usually the right answer; this is for trying Servant out and for a server of one's own.
+- **The agent does not write its own memory or skills.** `BODY.md` is read, not rewritten after a turn, and mote's `recall` and calendar are not there.
+- **Conversations are also kept by Claude Code**, in its own folder under the home directory of the server's user. Deleting a chat in Servant forgets which one it was and does not delete Claude Code's copy.
+- **Do not turn on the network gate** ([agent-egress.md](agent-egress.md)) with it: Claude Code's own requests to its model would be sent through the gate and refused.
+- **A message sent while a reply is running** is not read by that reply. It runs next.
+
 ## What the full agent is
 
 The home is the agent: `SOUL.md` (who it is and how it talks), `BODY.md` (its memory, which it writes itself), `skills/` (what it knows how to do), `mcp.json` (its connectors) and `.env` files (credentials the team shares, which the model never sees). All of it is mote's; Servant adds nothing to the home.

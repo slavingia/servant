@@ -141,7 +141,7 @@ Running a server
 
 The agent
 
-- [The agent](docs/agent.md): setting up mote, what each person's agent can do, what it costs in tokens, and moving a server from Hermes
+- [The agent](docs/agent.md): setting up mote, or using the Claude Code already signed in on the computer; what each person's agent can do, what it costs in tokens, and moving a server from Hermes
 - [Entitlements](docs/entitlements.md) and the [network gate](docs/agent-egress.md): who may have the agent work with what, and a sandbox that refuses everything else
 - [Connections](docs/connections.md): each person's own GitHub or Jira token, so the agent works as them
 - [Member security](docs/member-security.md): the limited agent for members
