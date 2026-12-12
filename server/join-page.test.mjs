@@ -86,6 +86,13 @@ test("editing a prefilled invite updates both web and native actions", () => {
   }
 });
 
+test("the Mac download comes from GitHub Releases unless config.json names another page", () => {
+  assert.match(joinPage(), /id="mac-download" hidden href="https:\/\/github\.com\/slavingia\/servant\/releases\/latest">Download for Mac</);
+  const own = joinPage({ mac: "https://downloads.example.gov/servant" });
+  assert.match(own, /id="mac-download" hidden href="https:\/\/downloads\.example\.gov\/servant">Download for Mac</);
+  assert.doesNotMatch(own, /github\.com\/slavingia\/servant\/releases/);
+});
+
 test("Mac download appears only on Macs, above the iPhone download and below Continue", () => {
   for (const [platform, maxTouchPoints, hidden] of [["MacIntel", 0, false], ["MacIntel", 5, true], ["iPhone", 5, true], ["Win32", 0, true], ["Linux x86_64", 0, true]]) {
     assert.equal(page(webInvite, { platform, maxTouchPoints }).elements["mac-download"].hidden, hidden);
