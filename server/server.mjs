@@ -597,7 +597,9 @@ let moteAgent = null;
 function agentSettings(cfg) {
   const set = cfg?.agent || {};
   return {
-    command: process.env.SERVANT_MOTE || set.command || "mote",
+    command: process.env.SERVANT_MOTE || set.command || (set.harness === "claude-code" ? process.execPath : "mote"),
+    // "harness": "claude-code" runs the Claude Code signed in on this computer, through the stand-in that speaks mote's lines.
+    args: Array.isArray(set.args) ? set.args.map(String) : !process.env.SERVANT_MOTE && !set.command && set.harness === "claude-code" ? [path.join(HERE, "claude-code-agent.mjs")] : [],
     home: path.resolve(expandPath(process.env.SERVANT_MOTE_HOME || set.home || path.join(DATA_DIR, "agent", "home"))),
     cwd: path.resolve(expandPath(set.cwd || "~")),
     // For the price of a daily limit only (usage-cost.mjs): the model the home runs, and what it costs.
@@ -607,9 +609,9 @@ function agentSettings(cfg) {
 function mote(cfg = loadConfig()) {
   // A config handed straight to startServer may name no agent: the same defaults apply.
   const agent = agentSettings(cfg);
-  if (!moteAgent || moteAgent.command !== agent.command || moteAgent.home("owner") !== agent.home) {
+  if (!moteAgent || moteAgent.command !== agent.command || moteAgent.args.join("\0") !== agent.args.join("\0") || moteAgent.home("owner") !== agent.home) {
     moteAgent?.close();
-    moteAgent = createMote({ command: agent.command, home: agent.home, cwd: agent.cwd, dataDir: path.join(DATA_DIR, "agent") });
+    moteAgent = createMote({ command: agent.command, args: agent.args, home: agent.home, cwd: agent.cwd, dataDir: path.join(DATA_DIR, "agent") });
   }
   return moteAgent;
 }
@@ -4570,6 +4572,6 @@ if (isMain) {
     });
     const { port } = server.address();
     console.log(`[servant] server listening on http://${cfg.host}:${port}`);
-    console.log(`[servant] agent: ${agentSettings(cfg).command} with its home at ${agentSettings(cfg).home}${mote(cfg).ready() ? "" : " (mote was not found: install it, or set agent.command)"}`);
+    console.log(`[servant] agent: ${[agentSettings(cfg).command, ...agentSettings(cfg).args].join(" ")} with its home at ${agentSettings(cfg).home}${mote(cfg).ready() ? "" : " (mote was not found: install it, or set agent.command)"}`);
   }
 }

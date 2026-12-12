@@ -79,7 +79,7 @@ const children = new Set();
 const killAll = () => { for (const child of children) { try { process.kill(-child.pid, 'SIGKILL'); } catch { /* already gone */ } } };
 process.once('exit', killAll);
 
-export function createMote({ command = 'mote', home, dataDir, cwd = os.homedir(), env: extraEnv = {}, log = console } = {}) {
+export function createMote({ command = 'mote', args: before = [], home, dataDir, cwd = os.homedir(), env: extraEnv = {}, log = console } = {}) {
   if (!home || !dataDir) throw new Error('mote needs a home and a data folder');
   fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   const db = new DatabaseSync(path.join(dataDir, 'sessions.db'));
@@ -142,7 +142,7 @@ export function createMote({ command = 'mote', home, dataDir, cwd = os.homedir()
     if (!known && earlier) prompt = `(This conversation began before you kept it. What was said so far:\n${earlier})\n\n${prompt}`;
     let child;
     try {
-      child = spawn(command, ['--json', ...(known ? ['--session', known.mote] : []), ...(tools === undefined ? [] : ['--tools', tools]), ...(lane === 'owner' && who?.id ? ['--user', String(who.id)] : [])], { cwd: startIn(lane, workdir), env: childEnv(lane, env), stdio: ['pipe', 'pipe', 'pipe'], detached: true });
+      child = spawn(command, [...before, '--json', ...(known ? ['--session', known.mote] : []), ...(tools === undefined ? [] : ['--tools', tools]), ...(lane === 'owner' && who?.id ? ['--user', String(who.id)] : [])], { cwd: startIn(lane, workdir), env: childEnv(lane, env), stdio: ['pipe', 'pipe', 'pipe'], detached: true });
     } catch (error) { throw agentError(`The agent could not start: ${error.message}`); }
     children.add(child);
     const exited = new Promise(resolve => { child.once('exit', code => resolve(code)); child.once('error', error => resolve(error)); });
@@ -280,7 +280,7 @@ export function createMote({ command = 'mote', home, dataDir, cwd = os.homedir()
       if (path.isAbsolute(command)) return fs.existsSync(command);
       return (process.env.PATH || '').split(path.delimiter).some(dir => dir && fs.existsSync(path.join(dir, command)));
     },
-    home: homeOf, command,
+    home: homeOf, command, args: before,
     close: () => { killAll(); db.close(); },
   };
 }
