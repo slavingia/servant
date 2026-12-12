@@ -7,6 +7,23 @@ tunnel and durable worker remain running. This document describes the implemente
 architecture and operator procedure; an installation is migrated only after its
 launch agents have been changed and the live checks below pass.
 
+## Installing on a Mac in one command
+
+`deploy/mac/install.sh` sets all of this up as launch agents and prints the owner's sign-in link. Run it again from a newer checkout to deploy that code. Options for a first install:
+
+```sh
+deploy/mac/install.sh --name "Example team" --port 8790 \
+  --public-url https://servant.example.gov \
+  --project-repo example-org/example-app --project-path ~/example-app
+```
+
+- `--public-url` is for an https address you route to the port yourself (a named tunnel or a reverse proxy): it becomes the server's public and join address, so invite links use it. It does not go with `--tunnel`, which publishes a quick tunnel's own address.
+- `--project-repo owner/name` starts the server with one project for that repository ([projects.md](projects.md)); `--project-name` and `--project-path` set its name and where the agent works on it.
+- `--config-only` writes `config.json` and `projects.json` and stops, so you can read or edit them before anything is installed.
+- Node 22.13 or newer is taken from your `PATH` or Homebrew, else the newest under nvm, fnm, Volta, nodenv or asdf; `--node PATH` names one. If `--port` is taken, the error names the next free port. A mote too old for Servant, or none at all, is said with the command that fixes it.
+
+`deploy/mac/install.sh --help` lists every option. Linux has its own installer ([linux.md](linux.md)).
+
 ## Processes and persistent paths
 
 | Process | Stable entrypoint | Lifetime |
