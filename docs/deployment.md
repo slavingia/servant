@@ -397,7 +397,9 @@ server key, and discovery or server address. The instance itself serves the API,
 not the browser app. Set `webUrl` in `config.json` when hosting the browser app
 on another HTTPS origin. `joinUrl` still controls where generated invite links
 point. Store links come from `downloads` in `config.json`: `downloads.mac`
-(shown on Macs; defaults to the public Servant for Mac download page),
+(shown on Macs; defaults to the newest Mac release on GitHub,
+`https://github.com/slavingia/servant/releases/latest`, which a network that blocks
+other download pages still reaches),
 `downloads.ios` (your TestFlight or App Store link) and `downloads.android`
 (your Play link). A link that is not configured is not shown. When rebuilding
 `app/public/join/index.html`, pass the same links to

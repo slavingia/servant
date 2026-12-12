@@ -215,6 +215,21 @@ gh release create v1.0.0-preview.1 --repo slavingia/servant-desktop-releases \
 gh release edit v1.0.0-preview.1 --repo slavingia/servant-desktop-releases --draft=false
 ```
 
+Then attach the same DMGs and their checksums to a `mac-v<version>` release on the main
+repository. It is a full release, not a prerelease, so
+<https://github.com/slavingia/servant/releases/latest> always has the newest Mac app. The join
+page's **Download for Mac** button and the main README link there, because a team's network may
+block every download page except GitHub:
+
+```sh
+(cd desktop/dist && shasum -a 256 Servant-1.0.0-arm64.dmg Servant-1.0.0-x64.dmg > SHA256SUMS.txt)
+gh release create mac-v1.0.0 --repo slavingia/servant --target main \
+  --title "Servant for Mac 1.0.0" --notes-file /path/to/release-notes.md \
+  desktop/dist/Servant-1.0.0-arm64.dmg desktop/dist/Servant-1.0.0-x64.dmg \
+  desktop/dist/SHA256SUMS.txt
+gh release view --repo slavingia/servant --json tagName --jq .tagName     # mac-v1.0.0
+```
+
 Update the version, minimum macOS version, phone requirement, download filenames,
 and signing notice when preparing a later release. Point the page’s buttons at
 the exact published release asset URLs. Verify every link and checksum

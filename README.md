@@ -44,13 +44,23 @@ You always run your own server (see [Quickstart](#quickstart)). For the apps, yo
 | --- | --- | --- |
 | iPhone and iPad | [Public TestFlight beta](https://testflight.apple.com/join/6NWcgydj) | Install TestFlight, open the link, then paste an invite link from your server. |
 | Android | Build it yourself | No public download yet. `cd app && npm ci && npx expo run:android` (step 2 below). |
-| Mac | [Download page](https://servant-mac.web.app) | An unsigned preview: the page says how to open it. Or build it (step 3 below). |
+| Mac | [GitHub Releases](https://github.com/slavingia/servant/releases/latest) | An unsigned preview: see [Download](#download). Or build it (step 3 below). |
 | Browser | Run it yourself | `cd app && npm ci && npx expo start --web`. |
 
 Two things to know about the project's phone builds:
 
 - **Notifications do not reach them from your server.** Apple and Google deliver a notification only when it is sent with the keys of whoever published the app, and those keys are not shared. Messages still arrive while the app is open. For notifications, build the app under your own bundle id with your own keys ([Notifications](docs/notifications.md)).
 - **They update themselves.** The project's builds load interface updates from the project's update server ([OTA updates](docs/ota.md)). Your messages never go there. A build you make yourself has updates off unless you set `SERVANT_OTA_URL`.
+
+## Download
+
+**Mac app:** get the newest `.dmg` from [GitHub Releases](https://github.com/slavingia/servant/releases/latest): `arm64` for Apple silicon, `x64` for Intel. `SHA256SUMS.txt` beside them lists their checksums.
+
+- The files come from GitHub itself, so the download works on a network that blocks other download pages.
+- It is an unsigned preview. If macOS says the app cannot be opened, follow [Apple's steps for opening it](https://support.apple.com/en-us/102445).
+- The same installers are on the [download page](https://servant-mac.web.app), which also says how to open them.
+
+After installing, open your team's invite link, or choose **Paste an invite link** in the app.
 
 ## Quickstart
 
