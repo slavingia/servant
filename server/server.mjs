@@ -602,6 +602,8 @@ function agentSettings(cfg) {
     args: Array.isArray(set.args) ? set.args.map(String) : !process.env.SERVANT_MOTE && !set.command && set.harness === "claude-code" ? [path.join(HERE, "claude-code-agent.mjs")] : [],
     home: path.resolve(expandPath(process.env.SERVANT_MOTE_HOME || set.home || path.join(DATA_DIR, "agent", "home"))),
     cwd: path.resolve(expandPath(set.cwd || "~")),
+    // A private file of NAME=value lines for the agent's process, such as the model's key: read at every start.
+    envFile: process.env.SERVANT_AGENT_ENV_FILE || set.envFile ? path.resolve(expandPath(process.env.SERVANT_AGENT_ENV_FILE || set.envFile)) : "",
     // For the price of a daily limit only (usage-cost.mjs): the model the home runs, and what it costs.
     ...(set.model ? { model: set.model } : {}), ...(set.usdPerMillion ? { usdPerMillion: set.usdPerMillion } : {}),
   };
@@ -609,9 +611,9 @@ function agentSettings(cfg) {
 function mote(cfg = loadConfig()) {
   // A config handed straight to startServer may name no agent: the same defaults apply.
   const agent = agentSettings(cfg);
-  if (!moteAgent || moteAgent.command !== agent.command || moteAgent.args.join("\0") !== agent.args.join("\0") || moteAgent.home("owner") !== agent.home) {
+  if (!moteAgent || moteAgent.command !== agent.command || moteAgent.args.join("\0") !== agent.args.join("\0") || moteAgent.home("owner") !== agent.home || moteAgent.envFile !== agent.envFile) {
     moteAgent?.close();
-    moteAgent = createMote({ command: agent.command, args: agent.args, home: agent.home, cwd: agent.cwd, dataDir: path.join(DATA_DIR, "agent") });
+    moteAgent = createMote({ command: agent.command, args: agent.args, home: agent.home, cwd: agent.cwd, envFile: agent.envFile, dataDir: path.join(DATA_DIR, "agent") });
   }
   return moteAgent;
 }

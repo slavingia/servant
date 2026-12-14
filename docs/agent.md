@@ -12,24 +12,29 @@ This page is for the person who runs a server. It covers setting mote up, what e
    uv tool install git+https://github.com/slavingia/mote     # or: pipx install git+https://github.com/slavingia/mote
    ```
 
+   - With no `git` on the computer (a Mac without Xcode's tools), install from the archive: `uv tool install https://github.com/slavingia/mote/archive/refs/heads/main.tar.gz`.
+   - On a network that inspects HTTPS with its own certificate, uv cannot download Python until it trusts the system's certificates: `UV_NATIVE_TLS=1 uv tool install ...`.
+
 2. Tell Servant where it is, in `config.json`. Every field is optional:
 
    ```json
    "agent": {
      "command": "/Users/you/.local/bin/mote",
      "home": "~/servant-agent",
-     "cwd": "~"
+     "cwd": "~",
+     "envFile": "~/.config/servant/model.env"
    }
    ```
 
    - `command`: the mote command. The default is `mote` on the `PATH`. A service started by launchd or systemd does not have your shell's `PATH`, so give the full path; the installers write it for you.
    - `home`: the full agent's home. The default is `agent/home` in the server's data folder.
    - `cwd`: the folder the full agent works in. The default is your home folder.
+   - `envFile`: a private file of `NAME=value` lines that every agent process starts with, such as the model's key. It is read again at each start, so a key that is replaced every few days needs no restart, and no person's saved variable can take its place. Keep it to the model's key, readable by you only (`chmod 600`): mote keeps the key named in the home's config from every shell command, and credentials for the agent's tools belong in the home's `.env` files.
    - `model` and `usdPerMillion`: only for the dollar estimate beside a daily limit. They change nothing the agent does.
 
-   `SERVANT_MOTE` and `SERVANT_MOTE_HOME` set the first two from the environment.
+   `SERVANT_MOTE`, `SERVANT_MOTE_HOME` and `SERVANT_AGENT_ENV_FILE` set `command`, `home` and `envFile` from the environment.
 
-3. Give the home a model. mote reads the model's key from the environment the server's worker runs in (`ANTHROPIC_API_KEY`), or uses Google credentials for Claude on Vertex. Which one is set in the home's `config.json` (`provider`, `model`, `vertex_project`); mote's README lists every setting. Run `MOTE_HOME=~/servant-agent mote "say hello"` once to check that it answers. Where those Google credentials are a person's sign-in that the organization ends every few hours, [`mcp/src/signin-watch.ts`](mcp.md#telling-the-team-the-agent-is-back) tells the team when the agent is back.
+3. Give the home a model. mote reads the model's key from the environment the server's worker runs in (`ANTHROPIC_API_KEY`, or the variable named by `key` for an OpenAI-compatible server), which `envFile` above sets, or uses Google credentials for Claude on Vertex. Which one is set in the home's `config.json` (`provider`, `model`, `vertex_project`); mote's README lists every setting. Run `MOTE_HOME=~/servant-agent mote "say hello"` once to check that it answers. Where those Google credentials are a person's sign-in that the organization ends every few hours, [`mcp/src/signin-watch.ts`](mcp.md#telling-the-team-the-agent-is-back) tells the team when the agent is back.
 
 4. Restart the worker. Where the worker is pinned to a release ([deployment.md](deployment.md#worker-ownership-and-upgrades)), move it to this one: an API deploy alone leaves agent replies on the release the worker had. The server logs `agent: <command> with its home at <home>`. Until mote is found, the server runs as before and the agent says it isn't set up.
 

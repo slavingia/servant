@@ -206,7 +206,7 @@ agent() { # name, script, keepalive xml, exit timeout, extra env xml
   <key>ProgramArguments</key><array><string>/bin/bash</string><string>$(xml "$RUNTIME/bootstrap/$2")</string></array>
   <key>EnvironmentVariables</key><dict>
     <key>HOME</key><string>$(xml "$HOME")</string>
-    <key>PATH</key><string>$(xml "$(dirname "$NODE_BIN")"):/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>PATH</key><string>$(xml "$(dirname "$NODE_BIN")"):$(xml "$HOME/.local/bin"):/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
     <key>NODE</key><string>$(xml "$NODE_BIN")</string>
     <key>SERVANT_RUNTIME_DIR</key><string>$(xml "$RUNTIME")</string>
     <key>SERVANT_DATA_DIR</key><string>$(xml "$DATA")</string>

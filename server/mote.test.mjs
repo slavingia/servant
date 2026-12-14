@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createMote, inlineMedia, moteUsage } from './mote.mjs';
+import { createMote, inlineMedia, moteUsage, readEnvFile } from './mote.mjs';
 
 const FAKE = fileURLToPath(new URL('./fake-mote.mjs', import.meta.url));
 function fixture(t, script) {
@@ -88,6 +88,33 @@ test("a person's own variables reach the full agent's process only, and none of 
   const { mote } = fixture(t, `export default ({ env }) => [env.GH_TOKEN || 'none', env.SERVANT_ADMIN_KEY || 'none'].join(' ')`);
   assert.equal((await mote.run({ text: 'x', env: { GH_TOKEN: 'person-token' } })).answer, 'person-token none');
   assert.equal((await mote.run({ lane: 'member', text: 'x', env: { GH_TOKEN: 'person-token' } })).answer, 'none none');
+});
+
+test("the env file's variables reach every agent, are read again at each start, and win over a person's own", async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'servant-mote-env-'));
+  const home = path.join(dir, 'home'), file = path.join(dir, 'model.env');
+  fs.mkdirSync(home);
+  fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ provider: 'openai', key: 'MODEL_KEY' }));
+  fs.writeFileSync(path.join(dir, 'script.mjs'), `export default ({ env }) => env.MODEL_KEY || 'none'`);
+  fs.writeFileSync(file, '# the model\nexport MODEL_KEY="first"\n');
+  const errors = [];
+  const mote = createMote({ command: FAKE, home, dataDir: path.join(dir, 'agent'), cwd: dir, env: { FAKE_MOTE_SCRIPT: path.join(dir, 'script.mjs') }, envFile: file, log: { error: m => errors.push(m) } });
+  t.after(() => { mote.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  assert.equal((await mote.run({ text: 'x', env: { MODEL_KEY: 'person' } })).answer, 'first');
+  assert.equal((await mote.run({ lane: 'member', text: 'x' })).answer, 'first');
+  fs.writeFileSync(file, 'MODEL_KEY=second\n');
+  assert.equal((await mote.run({ text: 'x' })).answer, 'second');
+  fs.rmSync(file);
+  assert.equal((await mote.run({ text: 'x' })).answer, 'none');
+  assert.match(errors.join('\n'), /cannot read envFile .*model\.env: ENOENT/);
+});
+
+test('an env file is read as NAME=value lines', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'servant-env-'));
+  const file = path.join(dir, 'a.env');
+  fs.writeFileSync(file, "# comment\nA=1\n  export B = 'two words'\nC=\"x=y\"\nnot a line\nD=\r\n");
+  assert.deepEqual(readEnvFile(file), { A: '1', B: 'two words', C: 'x=y', D: '' });
+  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test('Stop ends the reply, and a message sent meanwhile joins it or keeps its place', async t => {
