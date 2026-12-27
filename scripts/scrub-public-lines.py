@@ -39,14 +39,13 @@ APPROVED_LINES: dict[str, frozenset[str]] = {
     "deploy/personal/README.md": frozenset({
         "138389fac2c7ae2d4750bf591e8fa6915a90fd61e40347a1450722d6c07c3aec",  # Reviewed personal deployment identity
         "a546fb1f44d370b17c939f99eade925f54bdb5e28d04784a027bf09848e8ca73",  # Reviewed personal deployment identity
-        "cc73438d1f325d340a1efd0a390d6a5de5e40252fcc8332977e7492217df6bdc",  # Reviewed personal deployment identity
+        "007d7d0cc26ba8eaa3a9477b976feecfa30423a9a2f1814c959b87f4c768038a",  # Reviewed personal deployment identity
         "cb1069e7c957fa6b376ecfa420146bc33b8a06c2ef2bbb0d58e1cd2af35b35ab",  # Published application identity
         "b9ba9542886548f065ea0a16476ba26d5eb4612efc71b55aa7d027e4876ef099",  # Reviewed personal deployment identity
         "0335275f7aeaf8f5ca4b436c5e6c3e7a3efdb0220c85e1a67ccd3c73254ce501",  # Reviewed personal deployment identity
         "52d6445ce7686b43b823664bfddb5ece9b24fb233f0565af0821fe839888d048",  # Published application identity
         "56a64a80067ff2e1508dd244fdcd9c25311c44de9b4adfbb38ce3a4029da1740",  # Published application identity
-        "381c6427595e97c1701ddcd53bdb1bf60e57d35de3b833d438d6ac34f15664f6",  # Reviewed personal deployment identity
-        "a41899f317c66012e52926c957c46e520d1eaf1c50f7bbc99b18703606a7d6de",  # Personal deployment project scope
+        "e7899156e86a5f785b21c884d3b14b21dc07b6521c4de19d5cd569d2c2ddd509",  # Published deployment domain
     }),
     "docs/how-to-setup.md": frozenset({
         "e753f9207bf584db263938324cb6353dd26ae9d30fd1857e66ce2028cdb75a9a",  # Owner's first prompt, as typed

@@ -10,23 +10,23 @@ there is no browser messaging app in this deployment.
 ## Topology
 
 ```text
-servant.sahillavingia.com (Vercel)
+servant.sahillavingia.com (Cloudflare Worker `servant-personal`)
   /, /support, /privacy, /terms static files in public/
   /health, /v1/*, /join,
-  /ota/*                     external rewrites
+  /ota/*                     forwarded by worker.mjs
     → personal.servant.com (dedicated Cloudflare named tunnel)
       → 127.0.0.1:8790 (personal Servant supervisor)
         → immutable API release + separate durable worker
 ```
 
-Only the four application route families listed in `vercel.json` reach the origin. There is no
+Only the four application route families listed in `worker.mjs` reach the origin. There is no
 catch-all proxy or administrative route. The supervisor must also retain its own
 administrative route block because the tunnel origin can be reached directly.
 Private API requests still use Servant’s application encryption and device
 credentials. `/health`, `/join`, and `/privacy` are public.
 
-All rewritten responses explicitly disable Vercel rewrite caching. Static public
-pages can use Vercel’s normal static asset caching. The privacy and terms pages
+Every forwarded response is marked `no-store`. The static pages are Cloudflare static
+assets, with the headers in `public/_headers`. The privacy and terms pages
 reuse the repository's `privacyPage()` and `termsPage()` text inside the personal
 site layout. Regenerate both from the private config's public contact fields:
 
@@ -38,7 +38,7 @@ node --test deploy/personal/generate-legal.test.mjs
 Only `contactEmail` and `footer` are rendered. The private config is never copied
 or printed. Static legal pages remain available when the Mac is offline and avoid
 Cloudflare email rewriting breaking the contact link. Deploy the regenerated
-`public/` files together with `vercel.json`.
+`public/` files together with `worker.mjs`.
 
 ## Personal server setup
 
@@ -93,32 +93,25 @@ in a private directory (0700, files 0600). Do not use the quick-tunnel publisher
 it would replace the configured public URL with a temporary address.
 
 The Mac must be awake, online, and running the personal supervisor, worker, and
-tunnel for API requests to work. The Vercel homepage, support, privacy and terms pages remain available independently. Persistent
+tunnel for API requests to work. The homepage, support, privacy and terms pages remain available independently. Persistent
 SQLite data, uploads, recordings, and keys stay on the Mac. This is not a migration
-of the backend into Vercel Functions.
+of the backend into Cloudflare Workers.
 
-## Vercel deployment
+## Cloudflare deployment
 
-Create or select a personal Vercel project whose root directory is
-`deploy/personal`. Use framework preset **Other**, no build command, no install
-command, and output directory `public`. Deploy only this directory. If deploying
-from the CLI, use an authenticated personal account/team and link this directory
-to the intended project before deployment:
+`wrangler.jsonc` describes one Worker: the files in `public/`, and `worker.mjs` for the
+four route families that go to the Mac. The domain must be in the same Cloudflare account.
+Deploy from the repository root with a token that may edit Workers:
 
 ```sh
-cd deploy/personal
-vercel link
-vercel deploy --prod --skip-domain
+node --test deploy/personal/*.test.mjs
+npx wrangler@4 dev --config deploy/personal/wrangler.jsonc --port 8938      # look at it locally
+npx wrangler@4 deploy --config deploy/personal/wrangler.jsonc --domain servant.sahillavingia.com
 ```
 
-Inspect the resulting deployment before assigning production traffic, then promote
-that tested deployment. Add `servant.sahillavingia.com` to the personal project and
-configure the DNS record Vercel requests. Existing Vercel credentials should remain
-in the authenticated tooling; never add tokens or private environment files here.
-
-No secrets or environment variables are required by this static proxy project.
-Do not expose `.vercel/`, server data, tunnel credentials, or installer output in
-`public/`.
+If the name already has a DNS record from another host, remove that record first, or the
+deploy stops and says so. The Worker needs no secret and no environment variable. Do not
+put server data, tunnel credentials or installer output in `public/`.
 
 The App Store marketing URL can use the homepage, support can use `/support`, and
 privacy can use `/privacy`. The homepage also links to both pages and `/terms`.
@@ -137,15 +130,10 @@ Check both the direct tunnel origin and public domain. Verify:
   native apps work through the public domain. Test agent execution separately
   once a personal agent is configured.
 
-Vercel’s [external rewrites](https://vercel.com/docs/routing/rewrites) forward HTTP
-traffic to the tunnel. Its [proxied-request timeout](https://vercel.com/docs/limits#proxied-request-timeout)
-is 120 seconds. The [origin-timeout announcement](https://vercel.com/changelog/cdn-origin-timeout-increased-to-two-minutes)
-describes the wait for the backend to start sending data. This configuration does
-not extend that platform limit or establish unlimited streaming: verify the
-app’s long-running encrypted streams and reconnect behavior on the deployed path.
-A successful health check alone does not verify long-running agent responses,
-large uploads.
-HTTP rewrites do not provide a TURN relay.
+The Worker passes each response on as it arrives and sets no time limit of its own.
+Verify the app’s long-running encrypted streams and reconnect behavior on the deployed
+path: a successful health check alone does not verify long-running agent responses or
+large uploads. The Worker does not provide a TURN relay.
 
 See [server deployment](../../docs/deployment.md) for immutable API updates,
 worker draining, rollback, and backup responsibilities. Keep the personal
@@ -160,7 +148,7 @@ all three launch agents load automatically at login. Personal APNs configuration
 is explicit on the supervisor and worker. No personal agent or Android
 push provider is configured.
 
-The Vercel project is `servant-personal` in `sahil-lavingias-projects`.
+The Cloudflare Worker is `servant-personal`.
 The named Cloudflare tunnel is `servant-personal`. Both are independent of the
 other teams’ services. Routine backend updates use the personal runtime's
 `bootstrap/deploy.mjs` and the procedure in `docs/deployment.md`; retain the

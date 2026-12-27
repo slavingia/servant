@@ -39,6 +39,7 @@ jobs:
       - run: npm test --prefix app
       - run: node --test deploy/cloudflare/*.test.mjs
       - run: node --test deploy/custom-domain/*.test.mjs
+      - run: node --test deploy/personal/*.test.mjs
       - run: python3 scripts/test-ios-share-release.py
       - run: npx --prefix app tsc --noEmit --project app/tsconfig.json
       - run: npm run lint --prefix app
