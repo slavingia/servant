@@ -1894,7 +1894,7 @@ async function handle(req, res, cfg) {
   if (liveAt) {
     const at = live(cfg).resolve(liveAt.token, liveStillAllowed);
     if (at && liveAt.bare) { res.writeHead(301, { Location: `/l/${liveAt.token}/`, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" }); return res.end(); }
-    if (at) return proxyLive(req, res, { port: at.port, path: liveAt.path, token: liveAt.token });
+    if (at) return proxyLive(req, res, { port: at.port, path: liveAt.path, token: liveAt.token, cookies: at.cookies });
     // An old or wrong token under /l/ is nothing at all. One in a query falls through to whatever that path is.
     if (!liveAt.page) { res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow, noarchive", "Referrer-Policy": "no-referrer" }); return res.end(method === "HEAD" ? undefined : "Not found"); }
   }

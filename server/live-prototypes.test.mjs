@@ -51,6 +51,8 @@ test("a project's live block is read with defaults, and nothing in it can leave 
   assert.equal(liveSettings({ path: "~/x", live: { app: "../../etc" } }).app, "");
   assert.equal(liveSettings({ path: "~/x", live: { frame: "desktop" } }).frame, "desktop", "a website is shown wide");
   assert.equal("frame" in liveSettings({ path: "~/x", live: { frame: "billboard" } }), false, "anything else is a phone");
+  assert.equal(liveSettings({ path: "~/x", live: { cookies: true } }).cookies, true);
+  assert.equal("cookies" in liveSettings({ path: "~/x", live: { cookies: "yes" } }), false, "off unless it is turned on");
 });
 
 test("a development server never gets Servant's own variables, or CI, which stops Expo watching files", () => {

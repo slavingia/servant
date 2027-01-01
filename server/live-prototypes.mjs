@@ -30,7 +30,8 @@ const inside = value => { const p = typeof value === "string" ? value.replace(/^
 
 /**
  * How a project says its app is run, from the `live` block in projects.json, or null when it has none or no checkout.
- * { app, install, command, env, checks } and, for an app made for a wide screen, frame: "desktop": see docs/live-prototyping.md.
+ * { app, install, command, env, checks } and, for an app made for a wide screen, frame: "desktop", and for one that signs
+ * people in with cookies, cookies: true: see docs/live-prototyping.md.
  */
 export function liveSettings(project) {
   const live = project?.live;
@@ -43,7 +44,7 @@ export function liveSettings(project) {
     const command = words(check?.command, null);
     return command ? { name: typeof check.name === "string" && check.name.trim() ? check.name.trim().slice(0, 60) : `Check ${index + 1}`, command, ...(check.cwd === undefined ? {} : { cwd: inside(check.cwd) }) } : null;
   }).filter(Boolean);
-  return { app: inside(live.app), install: live.install === false ? null : words(live.install, DEFAULT_INSTALL), command: words(live.command, DEFAULT_COMMAND), env, checks, ...(live.frame === "desktop" ? { frame: "desktop" } : {}) };
+  return { app: inside(live.app), install: live.install === false ? null : words(live.install, DEFAULT_INSTALL), command: words(live.command, DEFAULT_COMMAND), env, checks, ...(live.frame === "desktop" ? { frame: "desktop" } : {}), ...(live.cookies === true ? { cookies: true } : {}) };
 }
 
 /** The short name a chat's worktree and branch carry: `live-<short>` and `live/<short>`. */
@@ -69,7 +70,7 @@ export function runCommand(command, args, { cwd, env = process.env, timeoutMs = 
 // What a development server or a check is started with: this computer's environment without Servant's own
 // variables, and without CI, which makes Expo stop watching files.
 export function liveEnv(extra = {}, base = process.env) {
-  const env = Object.fromEntries(Object.entries(base).filter(([name]) => !/^(SERVANT_|NODE_OPTIONS$|NODE_TEST|CI$)/.test(name)));
+  const env = Object.fromEntries(Object.entries(base).filter(([name]) => !/^(SERVANT_|NODE_OPTIONS$|NODE_ENV$|NODE_TEST|CI$)/.test(name)));
   return { ...env, EXPO_NO_TELEMETRY: "1", EXPO_NO_DOTENV: "1", BROWSER: "none", ...extra };
 }
 
@@ -249,6 +250,8 @@ export function createLivePrototypes({ root = path.join(os.homedir(), "wt"), mar
       if (!settings) return fail("This project doesn't say how to run its app");
       const p = paths(s.chatId);
       s.state = "preparing"; delete s.error; delete s.stoppedFor;
+      // The app's own cookies, for each person who has the preview open. They last as long as this session does.
+      s.jars = settings.cookies ? s.jars || new Map() : null;
       // A project's own checkout (its preview of local main): run in place. Nothing is made, and dependencies are
       // installed only when the checkout has none, so the people and agents working there are not disturbed.
       const home = s.checkout ? repoOf(s.chatId, project) : p.worktree;
@@ -354,7 +357,8 @@ export function createLivePrototypes({ root = path.join(os.homedir(), "wt"), mar
       g.checkedAt = now;
     }
     g.usedAt = now; s.lastActivity = now;
-    return { chatId: g.chatId, port: s.port, userId: g.userId,
+    if (s.jars && !s.jars.has(g.userId)) s.jars.set(g.userId, new Map());
+    return { chatId: g.chatId, port: s.port, userId: g.userId, cookies: s.jars?.get(g.userId) || null,
       /** An open socket belongs to the session: it is closed when the development server stops. */
       track(close) { s.sockets.add(close); return () => s.sockets.delete(close); } };
   }

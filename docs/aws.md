@@ -53,6 +53,21 @@ In `team.json`:
 | `project.live` | How the app is started: [live-prototyping.md](live-prototyping.md). `{port}` is filled in. Without it, people can ask about the code but not prototype |
 | `projects` | A list of more projects, each like `project`. There is one GitHub token, and a fine-grained token changes one owner's repositories only: public ones of another owner can be read and not changed |
 
+### An app that needs Ruby and a database
+
+Add `"ruby": "3.4.10"`, with the version the app needs, to `team.json`. The server then has that Ruby, PostgreSQL and Redis, and building Ruby makes the next update some minutes longer. In the project's `live` block, put `with-services` in front of what sets the app up and what starts it:
+
+```json
+"live": {
+  "install": ["with-services", "bin/setup"],
+  "command": ["with-services", "bundle", "exec", "rackup", "--port", "{port}", "--host", "127.0.0.1"],
+  "cookies": true,
+  "frame": "desktop"
+}
+```
+
+Each preview has a PostgreSQL and a Redis of its own. They run as the person whose preview it is, listen on sockets only that person can open and on no port, and end with the preview; the data stays for the next start. The app finds them by `PGHOST`, `PGUSER` and `REDIS_SOCKET`. `"cookies": true` lets people sign in to the app in its preview ([live-prototyping.md](live-prototyping.md#isolation)).
+
 If the account requires a permissions boundary on roles, or approved images: `BOUNDARY=arn:... AMI=ami-... deploy/aws/deploy.sh team.json`. The image must be Ubuntu 24.04. `CIDR=...` lets in only one range of addresses, such as your VPN's.
 
 ## Invite people

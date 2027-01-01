@@ -25,14 +25,18 @@ let now = "starting";
 const step = message => { now = `after: ${message}`; console.log(`ok  ${message}`); };
 const report = () => { console.error(spawnSync("journalctl", ["-u", "servant*", "-n", "80", "--no-pager"], { encoding: "utf8" }).stdout); console.error(spawnSync("nft", ["list", "chain", "inet", "servant", "person"], { encoding: "utf8" }).stdout); };
 // Something that never answers would otherwise hold the whole job, and say nothing.
-setTimeout(() => { report(); console.error(spawnSync("ps", ["-eo", "user,pid,ppid,etimes,args", "--forest"], { encoding: "utf8" }).stdout.slice(-6000)); console.error(`Stuck, ${now}`); process.exit(1); }, 6 * 60_000).unref();
+setTimeout(() => { report(); console.error(spawnSync("ps", ["-eo", "user,pid,ppid,etimes,args", "--forest"], { encoding: "utf8" }).stdout.slice(-6000)); console.error(`Stuck, ${now}`); process.exit(1); }, 18 * 60_000).unref();
 
 const bedrock = await fakeBedrock(), metadata = await fakeMetadata(SECRETS.role), door = await fakeLoadBalancer({ name: LB, target: 8443 });
 const github = await fakeGithub(dir, { token: SECRETS.github, files: { "app.txt": "What do you need?\n", ".gitignore": "installed.txt\n", "dev.mjs": fs.readFileSync(path.join(REPO, "server/live-fixture.mjs"), "utf8") } });
 const near = port => `http://127.0.0.1:${port}`, url = near(door.port);
 const team = { ...JSON.parse(fs.readFileSync(path.join(REPO, "deploy/aws/team.example.json"), "utf8")), people: ["pat.tester@example.gov", "jo.park@example.gov"], previews: 3 };
 team.project.live = { install: ["node", "-e", "require('fs').writeFileSync('installed.txt','yes')"], command: ["node", "dev.mjs", "--port", "{port}"] };
-team.projects = [{ id: "other-app", name: "Other app", repo: "example-org/other-app" }];
+// The second needs Ruby and a database, which are there for its preview only.
+team.ruby = "3.4.10";
+team.projects = [{ id: "other-app", name: "Other app", repo: "example-org/other-app", live: {
+  install: ["with-services", "bash", "-ec", "ruby -v > installed.txt; gem env home >> installed.txt; psql -qc 'create table kept (word text)' -c \"insert into kept values ('from-the-install')\""],
+  command: ["with-services", "bash", "-ec", "psql -Atc 'select word from kept' > app.txt; redis-cli -s $REDIS_SOCKET ping >> app.txt; exec node dev.mjs --port {port}"] } }];
 // Not waited for in place: the stand-in for GitHub, which it copies from, is in this process.
 const install = async () => assert.equal(await new Promise(resolve => spawn("/opt/servant/src/deploy/aws/install.sh", { stdio: "inherit" }).on("exit", resolve)), 0, "install.sh");
 
@@ -124,6 +128,15 @@ try {
   // The other two users of the computer that hold something.
   for (const user of ["servant", "servant-gate"]) assert.notEqual(spawnSync("runuser", ["-u", user, "--", "curl", "-sS", "-m", "5", "http://169.254.169.254/latest/meta-data/"]).status, 0, `${user} can't ask for the role`);
   step("Jo's agent can't reach Pat's files, processes or preview, the server's data, the role, or the network around it");
+
+  const patOther = await pat.chat({ projectId: "other-app", mode: "live" }), otherPage = await pat.page(patOther);
+  assert.match(otherPage, /from-the-install/); assert.match(otherPage, /PONG/);
+  const databases = () => sh("ps", "-eo", "uid,args").split("\n").filter(l => /postgres -D|redis-server/.test(l)).map(l => Number(l.trim().split(/\s+/)[0]));
+  assert.ok(databases().length >= 2); assert.deepEqual(new Set(databases()), new Set([uidOf(pat)]), "they run as Pat, and no others run");
+  assert.doesNotMatch(sh("ss", "-Hltn"), /:(5432|6379)\b/, "they listen on no port"); await shut("Pat's database", `ls ${pat.home}/services`);
+  assert.match(fs.readFileSync(path.join(pat.home, "wt", fs.readdirSync(`${pat.home}/wt`).find(d => fs.existsSync(`${pat.home}/wt/${d}/installed.txt`) && /^ruby/.test(fs.readFileSync(`${pat.home}/wt/${d}/installed.txt`, "utf8"))), "installed.txt"), "utf8"), /^ruby 3\.4\.10[\s\S]*\/gems/);
+  await pat.call("POST", `/v1/chats/${patOther}/live/discard`); await until("its database ends with it", async () => !databases().length, 30);
+  step("a project that needs Ruby and a database gets its own, which nobody else can reach, and they end with the preview");
 
   const pushed = await jo.say(joLive, "RUN: git push origin HEAD:refs/heads/main 2>&1; git push origin HEAD:refs/heads/other 2>&1");
   assert.match(pushed, /403/); assert.equal(sh("git", "-C", github.hub, "branch", "--list", "other"), "");

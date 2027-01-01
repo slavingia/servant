@@ -73,6 +73,23 @@ say "Settings"
 [[ "${1:-}" != --fetch ]] || /usr/local/bin/node "$HERE/settings.mjs" fetch
 [[ -f /etc/servant/gate/cert.pem ]] || (umask 077; openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 3650 -subj /CN=servant -keyout /etc/servant/gate/key.pem -out /etc/servant/gate/cert.pem 2>/dev/null; chown servant-gate:servant-gate /etc/servant/gate/*.pem)
 /usr/local/bin/node "$HERE/settings.mjs" home
+ruby="$(/usr/local/bin/node "$HERE/settings.mjs" ruby)"
+if [[ -n "$ruby" ]]; then
+  # For projects such as Rails apps. Nothing of these runs by itself: with-services starts a database for one preview.
+  mkdir -p /etc/postgresql-common; echo "create_main_cluster = false" > /etc/postgresql-common/createcluster.conf
+  [[ -e /usr/bin/redis-server ]] || ln -sfn /dev/null /etc/systemd/system/redis-server.service
+  apt-get install -y -qq --no-install-recommends postgresql postgresql-contrib redis-server jq unzip pkg-config zlib1g-dev libssl-dev libreadline-dev libyaml-dev libffi-dev libgmp-dev libpq-dev libxml2-dev libxslt1-dev libcurl4-openssl-dev libsqlite3-dev >/dev/null
+  if [[ "$(cat /opt/servant/ruby/version 2>/dev/null)" != "$ruby" ]]; then
+    say "Ruby $ruby"
+    build=/opt/servant/build-ruby; rm -rf "$build"; install -d -o servant-build -g servant-build -m 0700 "$build"
+    curl -fsSL https://cache.ruby-lang.org/pub/ruby/index.txt -o "$build/index"; read -r url sum < <(awk -v v="ruby-$ruby" '$1 == v && $2 ~ /\.tar\.xz$/ { print $2, $4 }' "$build/index") || die "there is no Ruby $ruby"
+    curl -fsSL "$url" -o "$build/ruby.tar.xz"; echo "$sum  $build/ruby.tar.xz" | sha256sum -c --quiet - || die "Ruby did not match its checksum"
+    tar -xJf "$build/ruby.tar.xz" -C "$build" --strip-components=1 --no-same-owner; chown -R servant-build:servant-build "$build"
+    (cd "$build" && runuser -u servant-build -- env -i PATH=/usr/bin:/bin HOME="$build" bash -c './configure --prefix=/opt/servant/ruby --disable-install-doc && make -j"$(nproc)"' >"$build/log" 2>&1) || { tail -n 30 "$build/log" >&2; die "Ruby could not be built"; }
+    rm -rf /opt/servant/ruby; make -C "$build" install >/dev/null; echo "$ruby" > /opt/servant/ruby/version; rm -rf "$build"
+  fi
+  install -m 0755 "$HERE/bin/with-services" /usr/local/bin/with-services
+fi
 runuser -u servant -- /usr/local/bin/node "$HERE/settings.mjs" write
 install -m 0755 "$HERE/bin/servant" /usr/local/bin/servant
 install -m 0755 "$HERE/bin/as-person" /usr/local/libexec/servant/as-person
@@ -98,13 +115,14 @@ systemctl restart servant-firewall servant-broker servant-gate
 
 as_servant() { runuser -u servant -- env -i PATH=/usr/bin:/bin HOME=/srv/servant/server-home GIT_TERMINAL_PROMPT=0 "$@"; }
 projects="$(/usr/local/bin/node "$HERE/settings.mjs" projects)"
+# The broker was just restarted, and what follows asks it.
+for _ in $(seq 40); do curl -s -o /dev/null http://127.0.0.1:7001/ && break; sleep 0.5; done
 while read -r id repo; do
   [[ -n "${repo:-}" ]] || continue
   git config --system --replace-all "url.http://127.0.0.1:7001/github/$repo.insteadOf" "https://github.com/$repo"
   at="/srv/servant/repos/$id"
   if [[ ! -d "$at/.git" ]]; then
     say "A copy of $repo"
-    for _ in $(seq 20); do curl -s -o /dev/null http://127.0.0.1:7001/ && break; sleep 0.5; done
     rm -rf "$at.new"
     # Nothing here is ever thrown away by git: each person's clone borrows from it.
     if as_servant git clone --quiet --single-branch --no-tags -c gc.auto=0 "https://github.com/$repo" "$at.new" </dev/null; then as_servant mv "$at.new" "$at"
