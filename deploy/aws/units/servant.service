@@ -1,0 +1,32 @@
+[Unit]
+Description=Servant
+After=network-online.target servant-firewall.service servant-broker.service
+Requires=servant-firewall.service
+RequiresMountsFor=/srv/servant
+
+[Service]
+User=servant
+Group=servant
+WorkingDirectory=/opt/servant/src/server
+Environment=NODE_ENV=production HOME=/srv/servant/server-home SERVANT_DATA_DIR=/srv/servant/data SERVANT_PORT=8787 SERVANT_HOST=127.0.0.1
+Environment=PATH=/usr/local/bin:/usr/bin:/bin AGENT_BROKER=http://127.0.0.1:7001
+Environment="SERVANT_RUN_AS=/usr/bin/sudo -n /usr/local/libexec/servant/as-person" SERVANT_RUN_AS_DIR=/run/servant/env SERVANT_PEOPLE=/srv/servant/people
+ExecStart=/usr/local/bin/node --disable-warning=ExperimentalWarning server.mjs
+Restart=always
+RestartSec=2
+TimeoutStopSec=30
+RuntimeDirectory=servant servant/env
+RuntimeDirectoryMode=0700
+UMask=0077
+# The one thing beyond an ordinary user: ending what it started as a person. Starting it goes through sudo, for one command.
+AmbientCapabilities=CAP_KILL
+# A person's agent does not see other people's processes, or their temporary files.
+ProtectProc=invisible
+PrivateTmp=yes
+ProtectHome=yes
+# No setting that implies NoNewPrivileges may be added here: sudo would stop working.
+OOMPolicy=continue
+TasksMax=4000
+
+[Install]
+WantedBy=multi-user.target

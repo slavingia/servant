@@ -1,0 +1,86 @@
+#!/usr/bin/python3 -I
+"""Starts a command as one person's own user of this computer (server/run-as.mjs, docs/aws.md).
+
+    as-person <person> <environment file> <folder> <command> [arguments]
+
+Only the "servant" user may ask, through sudo (install.sh). The first time a person is named they get a user, a folder
+only they and Servant can open, and 50 ports. It gives up root before it looks at anything a person could have written.
+"""
+import ctypes, fcntl, os, pwd, grp, re, shutil, stat, subprocess, sys
+
+PEOPLE, SETTINGS, FIRST, MOST = "/srv/servant/people", "/etc/servant/person", 20000, 400
+ENV_DIR = "/run/servant/env/"
+
+def stop(why, code=126):
+    print(f"as-person: {why}", file=sys.stderr)
+    sys.exit(code)
+
+def user_of(person):
+    """The person's user number, which their folder's owner records, so a new computer with the old disk agrees."""
+    home = f"{PEOPLE}/{person}"
+    with open("/run/servant-people.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not os.path.isdir(home):
+            taken = [e.stat().st_uid for e in os.scandir(PEOPLE)]
+            uid = max([FIRST - 1, *taken]) + 1
+            if uid >= FIRST + MOST:
+                stop("this server has no room for another person")
+            os.mkdir(home, 0o700)
+            os.chown(home, uid, grp.getgrnam("servant").gr_gid)
+            os.chmod(home, 0o2750)
+        uid = os.stat(home).st_uid
+        if not FIRST <= uid < FIRST + MOST:
+            stop("that folder is not a person's")
+        try:
+            pwd.getpwuid(uid)
+        except KeyError:
+            subprocess.run(["/usr/sbin/useradd", "--no-create-home", "--home-dir", home, "--shell", "/bin/bash", "--uid", str(uid), "--user-group", f"person-{uid}"],
+                           check=True, stdout=subprocess.DEVNULL, env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin"})
+    return uid, home
+
+def main():
+    if len(sys.argv) < 5:
+        stop("say who, the environment file, the folder and the command")
+    person, env_file, folder, *command = sys.argv[1:]
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", person):
+        stop("that is not a person")
+    if not re.fullmatch(re.escape(ENV_DIR) + r"env-[0-9a-f]{24}", env_file):
+        stop("that is not an environment file")
+    with open(os.open(env_file, os.O_RDONLY | os.O_NOFOLLOW), "rb") as f:
+        given = f.read()
+    os.unlink(env_file)
+    uid, home = user_of(person)
+    with open("/proc/self/oom_score_adj", "w") as f:  # when memory runs out, one of these ends before the server does
+        f.write("900")
+
+    os.setgroups([])
+    os.setresgid(uid, uid, uid)
+    os.setresuid(uid, uid, uid)
+    if ctypes.CDLL(None, use_errno=True).prctl(38, 1, 0, 0, 0) != 0:  # no_new_privs: nothing they start can gain rights, sudo included
+        stop("could not give up the right to gain rights")
+    if os.getuid() != uid or os.geteuid() != uid:
+        stop("could not change user")
+
+    # From here on this is the person. Files are theirs, readable by Servant (the folder's group), closed to others.
+    os.umask(0o027)
+    for name in ("mote", "repos", "wt", "work", "tmp"):
+        os.makedirs(f"{home}/{name}", exist_ok=True)
+    env = dict(p.split("=", 1) for p in os.fsdecode(given).split("\0") if "=" in p)
+    env.update(HOME=home, TMPDIR=f"{home}/tmp", USER=f"person-{uid}", LOGNAME=f"person-{uid}", SHELL="/bin/bash")
+    env.setdefault("PATH", "/usr/local/bin:/usr/bin:/bin")
+    if "MOTE_HOME" in env:
+        env["MOTE_HOME"] = f"{home}/mote"
+        shutil.copyfile(f"{SETTINGS}/config.json", f"{home}/mote/config.json")
+        if not os.path.exists(f"{home}/mote/SOUL.md"):
+            shutil.copyfile(f"{SETTINGS}/SOUL.md", f"{home}/mote/SOUL.md")
+    # The agent's own folder in the server's settings is a name for "the person's".
+    try:
+        os.chdir(f"{home}/work" if folder == "/srv/servant/agent" else folder)
+    except OSError as error:
+        stop(f"{folder}: {error.strerror}")
+    try:
+        os.execvpe(command[0], command, env)
+    except OSError as error:
+        stop(f"{command[0]}: {error.strerror}", 127)
+
+main()

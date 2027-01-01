@@ -1,0 +1,19 @@
+#!/usr/bin/env node
+// Stands in for the GitHub CLI for the one thing Servant asks of it here: "gh pr create". It has no token; the server's
+// broker adds it, for the team's own repositories only.
+const args = process.argv.slice(2), value = name => { const at = args.indexOf(name); return at < 0 ? "" : args[at + 1] || ""; };
+const say = text => { console.error(text); process.exit(1); };
+if (args[0] !== "pr" || args[1] !== "create") say("Only 'gh pr create' works on this server");
+const { execFileSync } = await import("node:child_process");
+const origin = execFileSync("git", ["config", "--get", "remote.origin.url"], { encoding: "utf8" }).trim();
+const repo = /([\w.-]+\/[\w.-]+?)(?:\.git)?$/.exec(origin)?.[1] || say("This checkout has no GitHub address");
+const at = `${process.env.AGENT_BROKER || "http://127.0.0.1:7001"}/pulls/${repo}`, head = value("--head");
+const made = await fetch(at, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: value("--title"), body: value("--body"), head, base: value("--base"), draft: args.includes("--draft") }) });
+const body = await made.json().catch(() => ({}));
+if (made.ok) console.log(body.html_url);
+else {
+  // Pressed again for the same chat: the pull request is there, and the push has already updated it.
+  const open = made.status === 422 ? await fetch(`${at}?state=open&head=${encodeURIComponent(`${repo.split("/")[0]}:${head}`)}`).then(r => r.ok ? r.json() : []) : [];
+  if (open[0]?.html_url) console.log(open[0].html_url);
+  else say(`GitHub said no (${made.status}): ${body.errors?.[0]?.message || body.message || "no reason given"}`);
+}

@@ -13,6 +13,7 @@ import os from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { expandPath } from "./projects.mjs";
+import { personDir, portsOf, separate, spawnAs } from "./run-as.mjs";
 
 export const DEFAULT_MAX = 2;
 export const DEFAULT_IDLE_MS = 30 * 60_000;
@@ -49,11 +50,12 @@ export function liveSettings(project) {
 export const liveShort = chatId => hash(chatId).slice(0, 10);
 
 /** Run a command to its end. Never throws: { code, out } with the end of what it printed. */
-export function runCommand(command, args, { cwd, env = process.env, timeoutMs = 10 * 60_000, keep = 6000, started } = {}) {
+export function runCommand(command, args, { cwd, env = process.env, timeoutMs = 10 * 60_000, keep = 6000, started, person } = {}) {
   return new Promise(resolve => {
     let out = "", child, done = false;
     const finish = code => { if (done) return; done = true; clearTimeout(timer); resolve({ code, out: out.trim() }); };
-    try { child = spawn(command, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], detached: true }); }
+    try { const options = { cwd, env, stdio: ["ignore", "pipe", "pipe"], detached: true };
+      child = person === undefined ? spawn(command, args, options) : spawnAs(person, command, args, options); }
     catch (error) { return resolve({ code: 127, out: String(error.message || error) }); }
     started?.(child);
     const timer = setTimeout(() => { out += `\nStopped after ${Math.round(timeoutMs / 1000)} seconds.`; try { process.kill(-child.pid, "SIGKILL"); } catch { /* gone */ } finish(124); }, timeoutMs);
@@ -71,10 +73,10 @@ export function liveEnv(extra = {}, base = process.env) {
   return { ...env, EXPO_NO_TELEMETRY: "1", EXPO_NO_DOTENV: "1", BROWSER: "none", ...extra };
 }
 
-const freePort = () => new Promise((resolve, reject) => {
+const freePort = (wanted = 0) => new Promise((resolve, reject) => {
   const listener = net.createServer();
   listener.once("error", reject);
-  listener.listen(0, "127.0.0.1", () => { const { port } = listener.address(); listener.close(() => resolve(port)); });
+  listener.listen(wanted, "127.0.0.1", () => { const { port } = listener.address(); listener.close(() => resolve(port)); });
 });
 const answers = port => new Promise(resolve => {
   const request = http.request({ host: "127.0.0.1", port, method: "HEAD", path: "/", timeout: 2000, agent: false }, response => { response.resume(); resolve(true); });
@@ -89,11 +91,13 @@ process.once("exit", killAll);
 
 /**
  * root       where worktrees go (~/wt)
+ * marks      where the notes of what is ready and installed go (beside the worktrees)
+ * personOf   chatId => whose chat it is: its code runs as that person where people are kept apart (run-as.mjs)
  * max        development servers running at once
  * idleMs     how long one runs with no preview request and no agent turn
  * busy       chatId => whether the agent is working in that chat right now
  */
-export function createLivePrototypes({ root = path.join(os.homedir(), "wt"), max = DEFAULT_MAX, idleMs = DEFAULT_IDLE_MS, busy = () => false, clock = Date.now,
+export function createLivePrototypes({ root = path.join(os.homedir(), "wt"), marks = root, max = DEFAULT_MAX, idleMs = DEFAULT_IDLE_MS, busy = () => false, personOf = () => "", clock = Date.now,
   startTimeoutMs = 5 * 60_000, installTimeoutMs = 20 * 60_000, checkTimeoutMs = 30 * 60_000, sweepMs = 60_000, gh = "gh", log = console } = {}) {
   const sessions = new Map(); // chat id -> session
   const tokens = new Map();   // token hash -> grant
@@ -101,8 +105,29 @@ export function createLivePrototypes({ root = path.join(os.homedir(), "wt"), max
   let closed = false, ports = Promise.resolve();
   const reserved = new Set();
 
-  const paths = chatId => { const short = liveShort(chatId); return { short, worktree: path.join(root, `live-${short}`), branch: `live/${short}`, ready: path.join(root, `.live-${short}.ready`), installed: path.join(root, `.live-${short}.installed`) }; };
-  const git = (repo, args, options) => runCommand("git", ["-C", repo, ...args], { timeoutMs: 120_000, env: liveEnv(), ...options });
+  // Whose chat it is, remembered: the chat may be gone by the time its folder is. A project's own preview is no person's.
+  const owners = new Map();
+  const personFor = chatId => {
+    if (!separate()) return "";
+    if (!owners.has(chatId)) owners.set(chatId, chatId.startsWith("main:") ? `project_${chatId.slice(5)}` : personOf(chatId) || "");
+    return owners.get(chatId);
+  };
+  // Where people are kept apart each has a clone of their own, which borrows the project's checkout and never writes to it.
+  const repoOf = (chatId, project) => separate() && project ? path.join(personDir(personFor(chatId)), "repos", project.id) : expandPath(project?.path || "");
+  const rootOf = chatId => separate() ? path.join(personDir(personFor(chatId)), "wt") : root;
+  const paths = chatId => { const short = liveShort(chatId); return { short, worktree: path.join(rootOf(chatId), `live-${short}`), branch: `live/${short}`, ready: path.join(marks, `.live-${short}.ready`), installed: path.join(marks, `.live-${short}.installed`) }; };
+  const git = (chatId, repo, args, options) => runCommand("git", ["-C", repo, ...args], { timeoutMs: 120_000, env: liveEnv(), person: personFor(chatId), ...options });
+  async function ownClone(chatId, project) {
+    const from = expandPath(project.path), repo = repoOf(chatId, project), person = personFor(chatId), done = path.join(repo, ".git", "servant-ready");
+    if (!separate() || fs.existsSync(done) || !fs.existsSync(path.join(from, ".git"))) return;
+    const run = (command, ...args) => runCommand(command, args, { timeoutMs: 300_000, env: liveEnv(), person });
+    await run("rm", "-rf", repo);
+    const made = await run("git", "clone", "--quiet", "--shared", "--no-checkout", from, repo);
+    if (made.code !== 0) throw new Error(`${project.name} could not be copied for this person: ${said(made.out)}`);
+    const origin = await run("git", "-C", from, "config", "--get", "remote.origin.url");
+    if (origin.code === 0) await run("git", "-C", repo, "remote", "set-url", "origin", origin.out);
+    await run("touch", done);
+  }
 
   /** The names a chat's live prototype will have. Decided before anything exists, so the chat can be saved at once. */
   function plan(chatId, project) {
@@ -113,13 +138,13 @@ export function createLivePrototypes({ root = path.join(os.homedir(), "wt"), max
   }
 
   /** The branch a project's work lands on: what origin calls its default, else the checkout's own. */
-  async function defaultBranch(repo) {
-    const head = await git(repo, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]);
+  async function defaultBranch(chatId, repo) {
+    const head = await git(chatId, repo, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]);
     if (head.code === 0 && head.out.startsWith("origin/")) return { name: head.out.slice(7), remote: true };
-    for (const name of ["main", "master"]) if ((await git(repo, ["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${name}`])).code === 0) return { name, remote: true };
+    for (const name of ["main", "master"]) if ((await git(chatId, repo, ["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${name}`])).code === 0) return { name, remote: true };
     // A repository with no origin (kept only on this computer): its own main, whatever branch its checkout is on.
-    for (const name of ["main", "master"]) if ((await git(repo, ["rev-parse", "--verify", "--quiet", `refs/heads/${name}`])).code === 0) return { name, remote: false };
-    const local = await git(repo, ["symbolic-ref", "--short", "HEAD"]);
+    for (const name of ["main", "master"]) if ((await git(chatId, repo, ["rev-parse", "--verify", "--quiet", `refs/heads/${name}`])).code === 0) return { name, remote: false };
+    const local = await git(chatId, repo, ["symbolic-ref", "--short", "HEAD"]);
     return { name: local.code === 0 && local.out ? local.out : "main", remote: false };
   }
 
@@ -134,17 +159,19 @@ export function createLivePrototypes({ root = path.join(os.homedir(), "wt"), max
   const said = out => out.split("\n").find(line => /^(fatal|error):/.test(line))?.replace(/^(fatal|error):\s*/, "") || out.split("\n")[0] || "git failed";
 
   /** Make the worktree. Only the repository's .git is written to: the project's own checkout is not touched. */
-  const makeWorktree = (chatId, project) => oneAtATime(expandPath(project.path), () => addWorktree(chatId, project));
+  const makeWorktree = (chatId, project) => oneAtATime(repoOf(chatId, project), () => addWorktree(chatId, project));
   async function addWorktree(chatId, project) {
-    const p = paths(chatId), repo = expandPath(project.path);
+    const p = paths(chatId), repo = repoOf(chatId, project);
     if (fs.existsSync(p.ready) && fs.existsSync(p.worktree)) return { base: fs.readFileSync(p.ready, "utf8").trim() };
+    await ownClone(chatId, project);
     if (!fs.existsSync(path.join(repo, ".git"))) throw new Error(`${project.name}'s checkout was not found on the server`);
-    fs.mkdirSync(root, { recursive: true });
-    const base = await defaultBranch(repo);
-    if (base.remote) await git(repo, ["fetch", "--quiet", "origin", base.name]); // offline: the last fetched main will do
+    if (!separate()) fs.mkdirSync(root, { recursive: true });
+    fs.mkdirSync(marks, { recursive: true });
+    const base = await defaultBranch(chatId, repo);
+    if (base.remote) await git(chatId, repo, ["fetch", "--quiet", "origin", base.name]); // offline: the last fetched main will do
     const from = base.remote ? `origin/${base.name}` : base.name;
-    const existing = (await git(repo, ["rev-parse", "--verify", "--quiet", `refs/heads/${p.branch}`])).code === 0;
-    const made = await git(repo, ["worktree", "add", ...(existing ? [p.worktree, p.branch] : ["-b", p.branch, p.worktree, from])]);
+    const existing = (await git(chatId, repo, ["rev-parse", "--verify", "--quiet", `refs/heads/${p.branch}`])).code === 0;
+    const made = await git(chatId, repo, ["worktree", "add", ...(existing ? [p.worktree, p.branch] : ["-b", p.branch, p.worktree, from])]);
     if (made.code !== 0) throw new Error(`The app's copy could not be made: ${said(made.out)}`);
     fs.writeFileSync(p.ready, `${base.name}\n`);
     return { base: base.name };
@@ -188,11 +215,12 @@ export function createLivePrototypes({ root = path.join(os.homedir(), "wt"), max
 
   // One port is picked at a time, and stays set aside until its development server is listening on it (or has failed),
   // so two starting at once are never handed the same one.
-  function takePort() {
+  function takePort(chatId) {
     const next = ports.then(async () => {
       for (let attempt = 0; attempt < 20; attempt++) {
-        const port = await freePort();
-        if (!reserved.has(port)) { reserved.add(port); return port; }
+        const range = portsOf(personFor(chatId));
+        const port = await freePort(range ? crypto.randomInt(range[0], range[1] + 1) : 0).catch(error => { if (range && error.code === "EADDRINUSE") return 0; throw error; });
+        if (port && !reserved.has(port)) { reserved.add(port); return port; }
       }
       throw new Error("No free port for the development server");
     });
@@ -221,7 +249,13 @@ export function createLivePrototypes({ root = path.join(os.homedir(), "wt"), max
       s.state = "preparing"; delete s.error; delete s.stoppedFor;
       // A project's own checkout (its preview of local main): run in place. Nothing is made, and dependencies are
       // installed only when the checkout has none, so the people and agents working there are not disturbed.
-      const home = s.checkout || p.worktree;
+      const home = s.checkout ? repoOf(s.chatId, project) : p.worktree;
+      if (s.checkout && separate()) {
+        await ownClone(s.chatId, project);
+        const base = await defaultBranch(s.chatId, home);
+        await git(s.chatId, home, ["fetch", "--quiet", "origin", base.name]);
+        await git(s.chatId, home, ["checkout", "--quiet", "--detach", `origin/${base.name}`]);
+      }
       if (s.checkout) { if (!fs.existsSync(path.join(home, ".git"))) return fail(`${project.name}'s checkout was not found on the server`); }
       else await makeWorktree(s.chatId, project);
       if (!current()) return;
@@ -230,20 +264,20 @@ export function createLivePrototypes({ root = path.join(os.homedir(), "wt"), max
       if (settings.install && (s.checkout ? !fs.existsSync(path.join(appDir, "node_modules")) : !fs.existsSync(p.installed))) {
         s.state = "installing";
         const [command, ...args] = settings.install;
-        const installed = await runCommand(command, args, { cwd: appDir, env: liveEnv(settings.env), timeoutMs: installTimeoutMs });
+        const installed = await runCommand(command, args, { person: personFor(s.chatId), cwd: appDir, env: liveEnv(settings.env), timeoutMs: installTimeoutMs });
         if (!current()) return;
         if (installed.code !== 0) return fail(`Installing the app's dependencies failed:\n${installed.out.slice(-1500)}`);
         if (!s.checkout) fs.writeFileSync(p.installed, `${new Date(clock()).toISOString()}\n`);
       }
       s.state = "starting";
-      const port = await takePort();
+      const port = await takePort(s.chatId);
       try {
         if (!current()) return;
         const fill = value => value.replaceAll("{port}", String(port));
         const [command, ...args] = settings.command.map(fill);
         const env = liveEnv(Object.fromEntries(Object.entries(settings.env).map(([k, v]) => [k, fill(v)])));
         let child;
-        try { child = spawn(command, args, { cwd: appDir, env, stdio: ["ignore", "pipe", "pipe"], detached: true }); }
+        try { child = spawnAs(personFor(s.chatId), command, args, { cwd: appDir, env, stdio: ["ignore", "pipe", "pipe"], detached: true }); }
         catch (error) { return fail(`The development server could not start: ${error.message}`); }
         children.add(child);
         s.child = child; s.output = "";
@@ -341,29 +375,30 @@ export function createLivePrototypes({ root = path.join(os.homedir(), "wt"), max
    * Returns what could not be removed, in words, or "".
    */
   async function remove(chatId, project, options = {}) {
+    personFor(chatId);
     await stop(chatId, "ended");
     sessions.delete(chatId);
-    return oneAtATime(expandPath(project?.path || ""), () => removeWorktree(chatId, project, options));
+    return oneAtATime(repoOf(chatId, project), () => removeWorktree(chatId, project, options));
   }
   async function removeWorktree(chatId, project, { deleteBranch = false, keepWork = false } = {}) {
-    const p = paths(chatId), repo = expandPath(project?.path || "");
+    const p = paths(chatId), repo = repoOf(chatId, project);
     const problems = [];
     // What was changed and never committed goes onto the branch first, so removing the folder loses nothing.
     if (keepWork && !deleteBranch && fs.existsSync(p.worktree)) {
-      await git(p.worktree, ["add", "-A"]);
-      if ((await git(p.worktree, ["diff", "--cached", "--quiet"])).code !== 0) {
-        const kept = await git(p.worktree, ["-c", "user.name=Servant", "-c", "user.email=servant@localhost", "commit", "--quiet", "--no-verify", "-m", "Work in progress, kept when its live prototype ended"]);
+      await git(chatId, p.worktree, ["add", "-A"]);
+      if ((await git(chatId, p.worktree, ["diff", "--cached", "--quiet"])).code !== 0) {
+        const kept = await git(chatId, p.worktree, ["-c", "user.name=Servant", "-c", "user.email=servant@localhost", "commit", "--quiet", "--no-verify", "-m", "Work in progress, kept when its live prototype ended"]);
         if (kept.code !== 0) return `the work could not be saved to ${p.branch}, so its folder ${p.worktree} was left in place: ${said(kept.out)}`;
       }
     }
     if (fs.existsSync(p.worktree)) {
-      const removed = repo ? await git(repo, ["worktree", "remove", "--force", p.worktree]) : { code: 1 };
-      if (removed.code !== 0) { fs.rmSync(p.worktree, { recursive: true, force: true }); if (repo) await git(repo, ["worktree", "prune"]); }
+      const removed = repo ? await git(chatId, repo, ["worktree", "remove", "--force", p.worktree]) : { code: 1 };
+      if (removed.code !== 0) { if (separate()) await runCommand("rm", ["-rf", p.worktree], { person: personFor(chatId) }); else fs.rmSync(p.worktree, { recursive: true, force: true }); if (repo) await git(chatId, repo, ["worktree", "prune"]); }
       if (fs.existsSync(p.worktree)) problems.push(`the folder ${p.worktree} is still there`);
     }
     for (const file of [p.ready, p.installed]) fs.rmSync(file, { force: true });
     if (deleteBranch && repo) {
-      const gone = await git(repo, ["branch", "-D", p.branch]);
+      const gone = await git(chatId, repo, ["branch", "-D", p.branch]);
       if (gone.code !== 0 && !/not found/.test(gone.out)) problems.push(`the branch ${p.branch} could not be deleted`);
     }
     return problems.join("; ");
@@ -390,11 +425,11 @@ export function createLivePrototypes({ root = path.join(os.homedir(), "wt"), max
     finally { merging.delete(chatId); }
   }
   async function land(chatId, project, { title, body, author }, at) {
-    const p = paths(chatId), repo = expandPath(project?.path || ""), settings = liveSettings(project);
+    const p = paths(chatId), repo = repoOf(chatId, project), settings = liveSettings(project);
     const no = (error, output) => ({ ok: false, step: at.step, error, ...(output ? { output: output.slice(-4000) } : {}) });
     if (!settings || !fs.existsSync(p.worktree)) return no("This chat's copy of the code is not on the server any more");
-    const tree = (args, options) => git(p.worktree, args, options);
-    const base = await defaultBranch(repo);
+    const tree = (args, options) => git(chatId, p.worktree, args, options);
+    const base = await defaultBranch(chatId, repo);
     // No origin: the work lands on the repository's own branch, and only for a project that commits to main.
     if (!base.remote && project.workflow === "pr") return no(`${project.name}'s checkout has no origin to open a pull request on`);
     const subject = String(title || "").replace(/\s+/g, " ").trim().slice(0, 100) || "Changes from a live prototype";
@@ -437,7 +472,7 @@ export function createLivePrototypes({ root = path.join(os.homedir(), "wt"), max
       at.step = "Opening the pull request";
       const pushed = await tree(["push", "--quiet", "--force", "origin", `HEAD:refs/heads/${p.branch}`]);
       if (pushed.code !== 0) return no(`The branch could not be pushed: ${said(pushed.out)}`, pushed.out);
-      const opened = await runCommand(gh, ["pr", "create", "--base", base.name, "--head", p.branch, "--title", subject, "--body", body.trim() || subject], { cwd: p.worktree, env: liveEnv(), timeoutMs: 120_000 });
+      const opened = await runCommand(gh, ["pr", "create", "--base", base.name, "--head", p.branch, "--title", subject, "--body", body.trim() || subject], { person: personFor(chatId), cwd: p.worktree, env: liveEnv(), timeoutMs: 120_000 });
       // A second Merge of the same chat: the pull request is there already, and the push above updated it.
       const url = opened.out.match(/https?:\/\/\S+\/pull\/\d+/)?.[0];
       if (!url) return no(`The branch ${p.branch} was pushed, but the pull request could not be opened: ${opened.out.split("\n").filter(Boolean).pop() || "gh said nothing"}`, opened.out);
@@ -449,7 +484,7 @@ export function createLivePrototypes({ root = path.join(os.homedir(), "wt"), max
     for (const check of settings.checks) {
       at.step = `Checking: ${check.name}`;
       let child;
-      const ran = await runCommand(check.command[0], check.command.slice(1), { cwd: path.join(p.worktree, check.cwd ?? settings.app), env: liveEnv({ ...settings.env, CI: "1" }), timeoutMs: checkTimeoutMs, keep: 12000, started: c => { child = c; checking.add(c); } });
+      const ran = await runCommand(check.command[0], check.command.slice(1), { person: personFor(chatId), cwd: path.join(p.worktree, check.cwd ?? settings.app), env: liveEnv({ ...settings.env, CI: "1" }), timeoutMs: checkTimeoutMs, keep: 12000, started: c => { child = c; checking.add(c); } });
       checking.delete(child);
       if (closed) return no("The server stopped while the checks ran, so nothing was merged. Press Merge again");
       if (ran.code !== 0) return no(`${check.name} did not pass, so nothing was merged`, ran.out);
@@ -464,7 +499,7 @@ export function createLivePrototypes({ root = path.join(os.homedir(), "wt"), max
       const listed = (await tree(["worktree", "list", "--porcelain"])).out.split("\n\n").map(block => block.split("\n"));
       const holder = listed.find(lines => lines.includes(`branch refs/heads/${base.name}`))?.find(line => line.startsWith("worktree "))?.slice(9);
       const moved = holder
-        ? ((await git(holder, ["rev-parse", "HEAD"])).out.trim() === ontoAt ? await git(holder, ["merge", "--ff-only", "--quiet", sha]) : { code: 1, out: "" })
+        ? ((await git(chatId, holder, ["rev-parse", "HEAD"])).out.trim() === ontoAt ? await git(chatId, holder, ["merge", "--ff-only", "--quiet", sha]) : { code: 1, out: "" })
         : await tree(["update-ref", "-m", "Merged from a Servant live prototype", `refs/heads/${base.name}`, sha, ontoAt]); // only if main has not moved
       if (moved.code !== 0) return no(holder && moved.out ? `${base.name} is open in ${holder}, and its uncommitted changes are in the same files. Commit or put them away there, then press Merge again` : `${base.name} changed while the checks ran. Press Merge again`, moved.out);
     }

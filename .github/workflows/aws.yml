@@ -1,0 +1,30 @@
+# The EC2 instance (docs/aws.md): its template is linted, and the whole of it is installed and tried on a fresh Ubuntu
+# computer, with stand-ins for AWS and GitHub. Nothing here signs in to AWS.
+name: EC2 instance
+
+on:
+  pull_request:
+    paths: ['deploy/aws/**', 'server/**', 'app/package-lock.json', '.github/workflows/aws.yml']
+  push:
+    branches: [main]
+    paths: ['deploy/aws/**', 'server/**', 'app/package-lock.json', '.github/workflows/aws.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  instance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: pipx run cfn-lint==1.64.0 -t deploy/aws/template.yaml
+      - run: npm ci --prefix app --ignore-scripts
+      - run: node --test deploy/aws/*.test.mjs
+      - run: sudo CLOBBER_THIS_COMPUTER=yes "$(command -v node)" deploy/aws/e2e.mjs

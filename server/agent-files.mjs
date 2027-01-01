@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { documentMime } from "./documents.mjs";
-import { PRIVATE_DIRS } from "./mote.mjs";
+import { PRIVATE_DIRS, agentMayName } from "./mote.mjs";
 
 const LINE = /(^|\n)[ \t]*MEDIA:[ \t]*([^\n]+)/gi;
 const MEDIA_KIND = /\.(?:png|jpe?g|gif|webp|mp4|mov|webm)$/i;
@@ -23,7 +23,7 @@ export function namedPath(raw, home = os.homedir()) {
  * Takes the `MEDIA:` lines that name documents out of `text` and returns what to attach. `adopt(source)` copies one
  * into the chat's store and returns the attachment, or null when it can't be carried (too big, empty).
  */
-export function agentDocuments(text, { adopt, home = os.homedir() }) {
+export function agentDocuments(text, { adopt, home = os.homedir(), person }) {
   if (typeof text !== "string" || !/MEDIA:/i.test(text)) return { text, attachments: [] };
   const attachments = [];
   const seen = new Set();
@@ -32,7 +32,7 @@ export function agentDocuments(text, { adopt, home = os.homedir() }) {
     if (!file || MEDIA_KIND.test(file) || documentMime(file) === "application/octet-stream") return whole;
     try {
       const real = fs.realpathSync(file);
-      if (PRIVATE_DIRS.test(real) || path.basename(real).startsWith(".") || !fs.statSync(real).isFile()) return whole;
+      if (PRIVATE_DIRS.test(real) || !agentMayName(real, person) || path.basename(real).startsWith(".") || !fs.statSync(real).isFile()) return whole;
       if (seen.has(real)) return lead;
       const attachment = adopt(real);
       if (!attachment) return whole;

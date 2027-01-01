@@ -417,3 +417,12 @@ test("the agent is told a project's documents whole until the budget, then only 
   const project = { id: "p", name: "P", notes: "", files: [], repo: "", path: "", workflow: "main", rules: [], releases: [], stages: [], owners: [], access: { merge: [], write: [], read: [] } };
   assert.match(projectInstructions(project, { level: "write", files: {}, documents: [{ title: "Threat model", body: "Pin keys." }] }), /## Threat model\nPin keys\./);
 });
+
+test('"*" in an access level is everyone on the server, and a name listed higher keeps its level', () => {
+  const project = { id: "x", owners: [], access: { read: [], write: ["*"], merge: ["usr_jo"] } };
+  assert.equal(accessOf(project, users.usr_ana, users, {}).level, "write"); assert.equal(accessOf(project, users.usr_ana, users, {}).canEdit, false);
+  assert.equal(accessOf(project, users.usr_jo, users, {}).level, "merge");
+  assert.equal(accessOf(project, users.usr_gone, users, {}).visible, false, "someone who was removed is not everyone");
+  assert.equal(accessOf(project, null, users, {}).visible, false);
+  assert.equal(accessOf({ ...project, access: { read: [], write: [], merge: [] } }, users.usr_ana, users, {}).visible, false);
+});

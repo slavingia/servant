@@ -1,0 +1,15 @@
+[Unit]
+Description=What each user of this computer may reach
+DefaultDependencies=no
+Before=network-pre.target
+Wants=network-pre.target
+After=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/servant/firewall.nft
+ExecReload=/usr/sbin/nft -f /etc/servant/firewall.nft
+
+[Install]
+WantedBy=multi-user.target

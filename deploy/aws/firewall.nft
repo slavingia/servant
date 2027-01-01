@@ -1,0 +1,33 @@
+#!/usr/sbin/nft -f
+# What a person's agent may reach (docs/aws.md). Users 20000-20399 are people (bin/as-person); BROKER is the one service
+# that uses the instance's role. install.sh fills in BROKER and the list of ports.
+table inet servant
+delete table inet servant
+table inet servant {
+  # Each person's development servers have 50 ports of their own.
+  set own_ports {
+    type uid . inet_service
+    flags interval
+    elements = { OWN_PORTS }
+  }
+  chain output {
+    type filter hook output priority 0; policy accept;
+    # The instance's role: for root (Systems Manager, updates) and the broker. Not for the server, the gate or any person.
+    ip daddr 169.254.169.254 meta skuid != { 0, BROKER } counter reject
+    ip6 daddr fd00:ec2::254 meta skuid != { 0, BROKER } counter reject
+    meta skuid 20000-20399 jump person
+  }
+  chain person {
+    ct state established,related accept
+    oif lo meta skuid . tcp dport @own_ports accept
+    # Someone else's preview, the server and the gate.
+    oif lo tcp dport { 8443, 8787, 10000-29999 } counter reject with tcp reset
+    oif lo accept
+    # The network this computer is in, and every other private one.
+    ip daddr { 10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16 } counter reject
+    ip6 daddr { fc00::/7, fe80::/10 } counter reject
+    # The internet over HTTP and HTTPS, for packages.
+    tcp dport { 80, 443 } accept
+    counter reject
+  }
+}

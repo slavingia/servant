@@ -1,0 +1,6 @@
+#!/bin/bash
+# The server's own commands, for whoever runs it:  sudo servant invite --name 'Pat Tester' --role owner
+set -euo pipefail
+[[ $EUID -eq 0 ]] || exec sudo /usr/local/bin/servant "$@"
+cd /opt/servant/src/server
+exec runuser -u servant -- env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/srv/servant/server-home SERVANT_DATA_DIR=/srv/servant/data /usr/local/bin/node --disable-warning=ExperimentalWarning server.mjs "$@"
