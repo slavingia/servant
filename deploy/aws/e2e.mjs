@@ -60,9 +60,9 @@ function person(email) {
       token = made.token; me.id = made.user?.id || (await me.call("GET", "/v1/me")).user.id; me.home = `/srv/servant/people/${me.id}`;
     },
     chat: async (body = {}) => (await me.call("POST", "/v1/chats", body)).chat.id,
-    async say(chat, text) {
+    async say(chat, text, attachments) {
       const before = (await me.call("GET", `/v1/chats/${chat}/messages`)).messages.length;
-      await me.call("POST", `/v1/chats/${chat}/messages`, { text });
+      await me.call("POST", `/v1/chats/${chat}/messages`, { text, ...(attachments ? { attachments } : {}) });
       const last = await until(`a reply to "${text.slice(0, 60)}"`, async () => { const { messages } = await me.call("GET", `/v1/chats/${chat}/messages`), { turns } = await me.call("GET", `/v1/chats/${chat}/turns`); return messages.length >= before + 2 && !turns.some(t => t.canStop) && messages.at(-1); });
       return JSON.stringify(last);
     },
@@ -128,6 +128,11 @@ try {
   const seen = await run("env; cat /proc/[0-9]*/environ /proc/[0-9]*/cmdline 2>/dev/null | tr '\\0' '\\n'"); for (const secret of [...Object.values(SECRETS), pat.id, "ASIAEXAMPLE"]) assert.ok(!seen.includes(secret), `Jo's agent saw ${secret}`);
   await jo.say(joChat, `RUN: ln -sf ${pat.home}/mote/SOUL.md ~/work/a.txt; ln -sf /srv/servant/data/transport-key ~/work/b.pdf; echo "MEDIA: ${jo.home}/work/a.txt"; echo "MEDIA: ${jo.home}/work/b.pdf"`);
   assert.equal((await jo.call("GET", `/v1/chats/${joChat}/messages`)).messages.at(-1).attachments?.length || 0, 0, "a link to what isn't Jo's is not sent as Jo's file");
+  // A document Jo attaches is kept where no agent can look, so Jo's agent is given a copy, and only Jo's.
+  const words = Buffer.from("The refund form is due Friday"), up = await jo.call("POST", `/v1/chats/${joChat}/uploads`, { name: "Plan.pdf", size: words.length });
+  await jo.call("POST", `/v1/chats/${joChat}/uploads/${up.id}`, { offset: 0, data: words.toString("base64") });
+  assert.match(await jo.say(joChat, "RUN: cat ~/files/*/*/Plan.pdf; stat -c %u ~/files/*/*/Plan.pdf", [{ upload: up.id }]), new RegExp(`The refund form is due Friday[^]*${uidOf(jo)}`));
+  assert.match(await pat.say(patChat, `RUN: cat ${jo.home}/files/*/*/Plan.pdf 2>&1; echo`), /Permission denied|No such file/, "Pat's agent can't open it");
   // The other two users of the computer that hold something.
   for (const user of ["servant", "servant-gate"]) assert.notEqual(spawnSync("runuser", ["-u", user, "--", "curl", "-sS", "-m", "5", "http://169.254.169.254/latest/meta-data/"]).status, 0, `${user} can't ask for the role`);
   step("Jo's agent can't reach Pat's files, processes or preview, the server's data, the role, or the network around it");

@@ -110,6 +110,7 @@ Agents run code from the repository, and code its packages bring, so what they m
 | --- | --- |
 | One person's agent from another's | Each person has a user of the computer, made the first time they use the agent ([as-person](../deploy/aws/bin/as-person)). Their code, previews, and the agent's memory and sessions are in a folder only they and Servant can open. They don't see each other's processes. The firewall closes each person's preview ports to the others |
 | Agents from Servant's data | The messages, keys and settings belong to another user. An agent can't gain rights: `sudo` does nothing for it. A file it names is sent only if it is really in that person's folder |
+| Files meant for the agent | Attached documents, messages too long to send and a project's reference files are kept with the messages. Before a reply starts, Servant puts copies in that person's own folder, under `files/<chat>/`, and the agent is told that path. Deleting the chat deletes the copies |
 | Agents from the instance's role | The firewall lets only root and the broker ask for the role's credentials. IMDSv2 is required and answers go no further than the instance |
 | Agents from the keys | They ask the broker on localhost. It allows one model, one repository, and pushes only to `live/...` branches. Nobody can push to main from here |
 | Agents from your network | The instance has a network to itself, and agents can't reach private addresses at all |
