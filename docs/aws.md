@@ -50,7 +50,8 @@ In `team.json`:
 | `people` | Everyone who may sign in |
 | `model` | An inference profile that starts with `us.` (or `us-gov.`), so requests stay in the United States |
 | `instanceType` | `m7i.xlarge` unless you say otherwise. See [size](#size-and-cost) |
-| `project.live` | How the app is started: [live-prototyping.md](live-prototyping.md). `{port}` is filled in |
+| `project.live` | How the app is started: [live-prototyping.md](live-prototyping.md). `{port}` is filled in. Without it, people can ask about the code but not prototype |
+| `projects` | A list of more projects, each like `project`. There is one GitHub token, and a fine-grained token changes one owner's repositories only: public ones of another owner can be read and not changed |
 
 If the account requires a permissions boundary on roles, or approved images: `BOUNDARY=arn:... AMI=ami-... deploy/aws/deploy.sh team.json`. The image must be Ubuntu 24.04. `CIDR=...` lets in only one range of addresses, such as your VPN's.
 

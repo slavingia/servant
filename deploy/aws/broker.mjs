@@ -2,12 +2,13 @@
 // The one service that uses the instance's role and the GitHub token, for everyone's agents, without showing them either.
 // It is a user of its own; agents ask it on localhost and can't read this process (docs/aws.md).
 //   /model/v1/messages        the one model the team uses, on Amazon Bedrock, in the shape Anthropic's API has
-//   /github/<owner>/<name>    git over HTTPS, for the team's own repository only; a push may only touch live/ branches
+//   /github/<owner>/<name>    git over HTTPS, for the team's own repositories only; a push may only touch live/ branches
 //   /pulls/<owner>/<name>     open a pull request there, or find the one that is open for a branch
 import fs from "node:fs";
 import http from "node:http";
 import https from "node:https";
 import { fileURLToPath } from "node:url";
+import { projectsOf } from "./settings.mjs";
 import { call, roleCredentials, sign } from "./sign.mjs";
 
 const HOP = new Set(["host", "connection", "keep-alive", "transfer-encoding", "te", "trailer", "upgrade", "proxy-authorization", "authorization", "x-api-key", "cookie", "expect"]);
@@ -123,7 +124,7 @@ export function createBroker({ model, region, suffix = "amazonaws.com", credenti
   async function askGithub(req, res, url) {
     const git = /^\/github\/([\w.-]+\/[\w.-]+?)(?:\.git)?\/(info\/refs|git-upload-pack|git-receive-pack)$/.exec(url.pathname);
     const pulls = /^\/pulls\/([\w.-]+\/[\w.-]+)$/.exec(url.pathname), repo = allowed.get((git || pulls)?.[1].toLowerCase());
-    if (!repo) return refuse(res, 404, "This server only reaches its own team's repository this way");
+    if (!repo) return refuse(res, 404, "This server only reaches its own team's repositories this way");
     // Paused while the token is fetched, so none of a push is missed.
     req.pause();
     const token = await githubToken();
@@ -173,6 +174,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     catch (error) { console.error(`[broker] the GitHub token could not be read: ${error.code || error.message}`); held = { at: Date.now() - 570_000, token: held.token }; }
     return held.token;
   };
-  createBroker({ model: team.model, region, suffix, credentials, githubToken, repos: team.project ? [team.project.repo] : [], ...(test.bedrock ? { bedrock: test.bedrock } : {}), ...(test.github ? { github: test.github, api: test.githubApi } : {}) })
+  createBroker({ model: team.model, region, suffix, credentials, githubToken, repos: projectsOf(team).map(p => p.repo), ...(test.bedrock ? { bedrock: test.bedrock } : {}), ...(test.github ? { github: test.github, api: test.githubApi } : {}) })
     .listen(7001, "127.0.0.1", () => console.log("[broker] ready"));
 }

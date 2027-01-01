@@ -32,6 +32,7 @@ const github = await fakeGithub(dir, { token: SECRETS.github, files: { "app.txt"
 const near = port => `http://127.0.0.1:${port}`, url = near(door.port);
 const team = { ...JSON.parse(fs.readFileSync(path.join(REPO, "deploy/aws/team.example.json"), "utf8")), people: ["pat.tester@example.gov", "jo.park@example.gov"], previews: 3 };
 team.project.live = { install: ["node", "-e", "require('fs').writeFileSync('installed.txt','yes')"], command: ["node", "dev.mjs", "--port", "{port}"] };
+team.projects = [{ id: "other-app", name: "Other app", repo: "example-org/other-app" }];
 // Not waited for in place: the stand-in for GitHub, which it copies from, is in this process.
 const install = async () => assert.equal(await new Promise(resolve => spawn("/opt/servant/src/deploy/aws/install.sh", { stdio: "inherit" }).on("exit", resolve)), 0, "install.sh");
 
@@ -77,6 +78,7 @@ try {
   fs.writeFileSync("/etc/servant/settings.json", JSON.stringify({ team, loadBalancer: LB, region: "us-east-1", suffix: "amazonaws.com",
     test: { publicUrl: url, metadata: near(metadata.port), bedrock: near(bedrock.port), github: near(github.port), githubApi: `${near(github.port)}/api`, githubToken: SECRETS.github, keys: near(door.keysPort) } }));
   await install();
+  for (const id of ["example-app", "other-app"]) assert.ok(fs.existsSync(`/srv/servant/repos/${id}/app.txt`), `a copy of ${id}`);
   step("install.sh sets up a new computer");
 
   // 1. Who gets in.

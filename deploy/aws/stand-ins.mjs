@@ -52,6 +52,7 @@ export async function fakeGithub(dir, { token, files }) {
   fs.mkdirSync(path.dirname(hub), { recursive: true }); sh(dir, "git", "init", "--quiet", "--bare", "--initial-branch=main", hub); sh(hub, "git", "config", "http.receivepack", "true");
   sh(dir, "git", "clone", "--quiet", hub, seed); for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(seed, name), text);
   sh(seed, "git", "add", "-A"); sh(seed, "git", "-c", "user.name=Pat Tester", "-c", "user.email=pat@example.gov", "commit", "--quiet", "-m", "Start"); sh(seed, "git", "push", "--quiet", "origin", "HEAD:main");
+  sh(dir, "git", "clone", "--quiet", "--bare", hub, path.join(dir, "hub/example-org/other-app.git")); // a second project
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, "http://hub");
     if (url.pathname === "/api/repos/example-org/example-app/pulls") { let body = ""; req.on("data", c => { body += c; }).on("end", () => { pulls.push({ ...JSON.parse(body), auth: req.headers.authorization }); res.writeHead(201, { "Content-Type": "application/json" }); res.end('{"html_url":"https://github.com/example-org/example-app/pull/7"}'); }); return; }

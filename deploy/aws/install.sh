@@ -96,21 +96,22 @@ systemctl daemon-reload
 systemctl enable -q servant-firewall servant-broker servant-gate servant
 systemctl restart servant-firewall servant-broker servant-gate
 
-read -r id repo < <(/usr/local/bin/node -p 'const p = JSON.parse(require("fs").readFileSync("/etc/servant/settings.json")).team.project; p ? `${p.id} ${p.repo}` : ""') || true
-if [[ -n "${repo:-}" ]]; then
+as_servant() { runuser -u servant -- env -i PATH=/usr/bin:/bin HOME=/srv/servant/server-home GIT_TERMINAL_PROMPT=0 "$@"; }
+projects="$(/usr/local/bin/node "$HERE/settings.mjs" projects)"
+while read -r id repo; do
+  [[ -n "${repo:-}" ]] || continue
   git config --system --replace-all "url.http://127.0.0.1:7001/github/$repo.insteadOf" "https://github.com/$repo"
-  as_servant() { runuser -u servant -- env -i PATH=/usr/bin:/bin HOME=/srv/servant/server-home GIT_TERMINAL_PROMPT=0 "$@"; }
   at="/srv/servant/repos/$id"
   if [[ ! -d "$at/.git" ]]; then
     say "A copy of $repo"
     for _ in $(seq 20); do curl -s -o /dev/null http://127.0.0.1:7001/ && break; sleep 0.5; done
     rm -rf "$at.new"
     # Nothing here is ever thrown away by git: each person's clone borrows from it.
-    if as_servant git clone --quiet --single-branch --no-tags -c gc.auto=0 "https://github.com/$repo" "$at.new"; then as_servant mv "$at.new" "$at"
+    if as_servant git clone --quiet --single-branch --no-tags -c gc.auto=0 "https://github.com/$repo" "$at.new" </dev/null; then as_servant mv "$at.new" "$at"
     else echo "install: $repo could not be copied yet. Give the server its GitHub token (docs/aws.md), then run the update again." >&2; fi
-  else as_servant git -C "$at" fetch --quiet origin && as_servant git -C "$at" merge --quiet --ff-only '@{upstream}' || echo "install: $repo could not be brought up to date" >&2
+  else as_servant git -C "$at" fetch --quiet origin </dev/null && as_servant git -C "$at" merge --quiet --ff-only '@{upstream}' </dev/null || echo "install: $repo could not be brought up to date" >&2
   fi
-fi
+done <<<"$projects"
 systemctl restart servant
 for _ in $(seq 60); do [[ "$(curl -fsSk https://127.0.0.1:8443/healthz 2>/dev/null)" == ready ]] && break; sleep 1; done
 [[ "$(curl -fsSk https://127.0.0.1:8443/healthz 2>/dev/null)" == ready ]] || { journalctl -u servant -u servant-gate -n 40 --no-pager >&2; die "it did not start"; }

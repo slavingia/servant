@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { createBroker, eventStream, pushedRefs, toBedrock } from "./broker.mjs";
 import { clientAddress, createGate, createWho, keyAddress } from "./gate.mjs";
-import { agentHome, configure, problems } from "./settings.mjs";
+import { agentHome, configure, problems, projectsOf } from "./settings.mjs";
 import { roleCredentials, sign } from "./sign.mjs";
 import { frame } from "./stand-ins.mjs";
 
@@ -109,6 +109,19 @@ test("the team file is checked in plain words, and becomes Servant's settings wi
 });
 
 // A stand-in for the aws command: what deploy.sh asks for, and nothing that exists.
+test("a team can have several projects, and each is set up, checked and named", t => {
+  const other = { id: "other-app", name: "Other app", repo: "example-org/other-app" }, team = { ...example, projects: [other] };
+  assert.deepEqual(problems(team), []); assert.deepEqual(projectsOf(team).map(p => p.id), ["example-app", "other-app"]); assert.deepEqual(projectsOf({}), []);
+  assert.deepEqual(problems({ ...team, project: undefined }), []);
+  assert.match(problems({ ...example, projects: [{ ...other, repo: "nowhere" }] }).join(), /project.repo/); assert.match(problems({ ...example, projects: [{ ...other, token: "x" }] }).join(), /"token" doesn't belong/);
+  assert.match(problems({ ...example, projects: [{ ...other, id: example.project.id }] }).join(), /same "id"/); assert.match(problems({ ...example, projects: {} }).join(), /a list/); assert.match(problems({ ...example, projects: [null] }).join(), /an object/);
+  assert.match(agentHome(team).soul, /Example app and Other app/);
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), "projects-")); t.after(() => fs.rmSync(data, { recursive: true }));
+  configure({ team, publicUrl: "https://servant.example.gov", data, memoryGb: 16 }); configure({ team, publicUrl: "https://servant.example.gov", data, memoryGb: 16 });
+  const made = JSON.parse(fs.readFileSync(path.join(data, "projects.json"), "utf8")).projects;
+  assert.deepEqual(made.map(p => [p.id, p.path, p.workflow, !!p.live]), [["example-app", "/srv/servant/repos/example-app", "pr", true], ["other-app", "/srv/servant/repos/other-app", "pr", false]]);
+});
+
 test("no loop in the template has the name of a parameter or a resource, which CloudFormation refuses and cfn-lint doesn't", () => {
   const template = fs.readFileSync(new URL("./template.yaml", import.meta.url), "utf8");
   const loops = [...template.matchAll(/Fn::ForEach::(\w+):/g)].map(m => m[1]), names = new Set([...template.matchAll(/^  (\w+):/gm)].map(m => m[1]));

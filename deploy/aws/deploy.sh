@@ -112,11 +112,11 @@ case "$what" in
   up) up ;;
   check) check ;;
   token)
-    read -r -s -p "GitHub token for $(get project.repo) (not shown): " token; echo
+    read -r -s -p "GitHub token for $(node "$here/settings.mjs" repos "$team") (not shown): " token; echo
     [[ "$token" =~ ^[A-Za-z0-9_]{20,255}$ ]] || die "that doesn't look like a GitHub token. Nothing was saved"
     # Through a pipe: never in a command line, a file or the shell's history.
     printf '%s' "$token" | aws secretsmanager put-secret-value --secret-id "$(output GitHubSecret)" --secret-string file:///dev/stdin --query Name >/dev/null; unset token
-    say "Saved in Secrets Manager. Copying the project to the server"
+    say "Saved in Secrets Manager. Copying the projects to the server"
     on_instance "systemctl restart servant-broker; /usr/local/sbin/servant-update" ;;
   ask-model) on_instance "curl -sS -m 120 http://127.0.0.1:7001/model/v1/messages -d '{\"model\":\"$profile\",\"max_tokens\":50,\"messages\":[{\"role\":\"user\",\"content\":\"Reply with the one word: ready\"}]}'" ;;
   invite) on_instance "/usr/local/bin/servant invite $(quote "$@")" ;;
