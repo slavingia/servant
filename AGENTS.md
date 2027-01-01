@@ -12,7 +12,7 @@ Servant is agents for public servants, with self-hosted secure team messaging: a
 | `relay/` | Optional Cloudflare Worker relay (`servant-relay`) that gives a server a stable address; tested with Miniflare. |
 | `mcp/` | MCP server and client library (`servant-mcp`) so other tools can sign in like the Mac app. `src/signin-watch.ts` tells the team when the agent is back after its Google sign-in expired. |
 | `skills/` | Skills for coding agents working with a Servant team. `review-handoff` hands work to reviewers in Servant and acts on their replies, using `mcp/src/handoff.ts`. `jira-sync` updates Jira from the log's files (`servant-log/`, written by `mcp/src/log.ts`). |
-| `deploy/` | Mac installer (`deploy/mac`), Linux installer and systemd units (`deploy/linux`), and the Worker and Vercel settings that put a server at an address whose DNS is not at Cloudflare (`deploy/custom-domain`). |
+| `deploy/` | Mac installer (`deploy/mac`), Linux installer and systemd units (`deploy/linux`), one EC2 instance with a sign-in in front and a user for each person's agent (`deploy/aws`, [docs/aws.md](docs/aws.md)), and the Worker and Vercel settings that put a server at an address whose DNS is not at Cloudflare (`deploy/custom-domain`). |
 | `scripts/` | Release helpers (TestFlight, Firebase App Distribution, Play, App Store Connect notes, OTA publish), the agent's sandbox wrapper, and `scrub-check.sh` with its denylist. |
 | `docs/` | Operator guides, design notes, release notes and captures. Architecture, security, design and technical diagrams live in `docs/architecture/`. |
 | `.github/` | CI workflows (`contracts.yml`: server, app, relay and Servant against the real mote; `scrub.yml`: the scrub check), issue and pull request templates. |

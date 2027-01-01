@@ -1,0 +1,22 @@
+{
+  "name": "Example team",
+  "stack": "servant-example",
+  "region": "us-east-1",
+  "domain": "servant.example.gov",
+  "hostedZoneId": "Z0000000EXAMPLE",
+  "people": ["pat.tester@example.gov", "jo.park@example.gov", "ana.ruiz@example.gov"],
+  "model": "us.anthropic.claude-opus-5-5",
+  "instanceType": "m7i.xlarge",
+  "project": {
+    "id": "example-app",
+    "name": "Example app",
+    "description": "The team's web app",
+    "repo": "example-org/example-app",
+    "live": {
+      "app": "",
+      "install": ["npm", "ci"],
+      "command": ["npm", "run", "dev", "--", "--port", "{port}", "--host", "127.0.0.1"],
+      "frame": "desktop"
+    }
+  }
+}

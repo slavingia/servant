@@ -4,6 +4,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { agentDocuments, namedPath } from "./agent-files.mjs";
+import { inlineMedia } from "./mote.mjs";
+import { fakeAsPerson } from "./run-as-fixture.mjs";
 import { createDocumentStore } from "./documents.mjs";
 
 function setup(t) {
@@ -54,4 +56,18 @@ test("pictures, missing files, hidden files, credential folders and unknown kind
     assert.deepEqual(agentDocuments(text, { adopt }), { text, attachments: [] }, name);
   }
   assert.deepEqual(agentDocuments("no files", { adopt }), { text: "no files", attachments: [] });
+});
+
+test("where people are kept apart, only a file really inside the person's own folder goes with a reply", t => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "servant-agent-only-")));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const as = fakeAsPerson(t, dir), mine = path.join(as.people, "usr_pat"), jo = path.join(as.people, "usr_jo"), data = path.join(dir, "data");
+  for (const d of [mine, jo, data]) { fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, "plan.pdf"), "x"); fs.writeFileSync(path.join(d, "pic.png"), "x"); }
+  fs.symlinkSync(path.join(data, "plan.pdf"), path.join(mine, "link.pdf")); fs.symlinkSync(path.join(data, "pic.png"), path.join(mine, "link.png"));
+  const sent = [], adopt = file => { sent.push(file); return { name: path.basename(file) }; };
+  const named = `MEDIA: ${mine}/plan.pdf\nMEDIA: ${mine}/link.pdf\nMEDIA: ${jo}/plan.pdf\nMEDIA: ${data}/plan.pdf`;
+  agentDocuments(named, { adopt, person: "usr_pat" }); assert.deepEqual(sent, [path.join(mine, "plan.pdf")]);
+  agentDocuments(named, { adopt }); assert.equal(sent.length, 1, "nobody's reply names nothing");
+  assert.match(inlineMedia(`MEDIA: ${mine}/pic.png`, { person: "usr_pat" }), /base64/);
+  for (const file of [`${mine}/link.png`, `${jo}/pic.png`, `${data}/pic.png`]) assert.doesNotMatch(inlineMedia(`MEDIA: ${file}`, { person: "usr_pat" }), /base64/, file);
 });

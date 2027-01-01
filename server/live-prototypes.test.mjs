@@ -7,6 +7,7 @@ import { execFileSync } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
 import { TOKEN_IDLE_MS, TOKEN_MAX_MS, TOKEN_RECHECK_MS, createLivePrototypes, liveEnv, liveSettings, liveShort } from "./live-prototypes.mjs";
 import { fakeLive } from "./live-fixture.mjs";
+import { fakeAsPerson } from "./run-as-fixture.mjs";
 
 const sh = (cwd, ...args) => execFileSync(args[0], args.slice(1), { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
@@ -412,4 +413,27 @@ test("shutting down ends a check that is running, and the merge says why it stop
   const result = await going;
   assert.equal(result.error, "The server stopped while the checks ran, so nothing was merged. Press Merge again");
   assert.deepEqual(originLog(f), ["Start|Pat Tester|pat@example.gov"]);
+});
+
+test("where people are kept apart, a chat's code is cloned, installed and run as its own person, in their folder", async t => {
+  const f = fixture(t), as = fakeAsPerson(t, f.dir), live = f.make({ personOf: id => ({ cht_pat: "usr_pat", cht_jo: "usr_jo" })[id], marks: path.join(f.dir, "marks") });
+  assert.ok(live.plan("cht_new", f.project, "usr_pat").worktree.startsWith(path.join(as.people, "usr_pat")), "planned before the chat is saved");
+  live.open("cht_pat", f.project); await until(live, "cht_pat", ["running"]);
+  const mine = live.paths("cht_pat").worktree;
+  assert.ok(mine.startsWith(path.join(as.people, "usr_pat", "wt")));
+  assert.deepEqual([...new Set(as.ran().map(line => line.split(" ")[0]))], ["usr_pat"]);
+  for (const command of ["git", process.execPath]) assert.ok(as.ran().some(line => line.startsWith(`usr_pat ${command}`)), command);
+  assert.equal(sh(mine, "git", "config", "--get", "remote.origin.url"), f.origin, "their clone pushes where the project's does");
+  assert.equal(fs.existsSync(f.root), false); assert.equal(sh(f.checkout, "git", "worktree", "list").split("\n").length, 1, "the shared checkout is not written to");
+  live.open("cht_jo", f.project); await until(live, "cht_jo", ["running"]);
+  assert.ok(live.paths("cht_jo").worktree.startsWith(path.join(as.people, "usr_jo")));
+  // The project's own preview runs its code too, so it is nobody's, and never the server's.
+  await live.stop("cht_pat"); live.open("main:example-app", f.project, { checkout: true }); await until(live, "main:example-app", ["running"]);
+  assert.ok(as.ran().at(-1).startsWith("project_example-app "));
+  // A chat whose person isn't known runs nothing.
+  live.open("cht_nobody", f.project); assert.match((await until(live, "cht_nobody", ["failed", "waiting"])).error || "", /./);
+  assert.ok(!as.ran().some(line => line.startsWith(" ")));
+  fs.writeFileSync(path.join(mine, "app.txt"), "Pay now\n");
+  const merged = await live.merge("cht_pat", f.project, { title: "Pay now" });
+  assert.equal(merged.ok, true, merged.error); assert.equal(sh(f.origin, "git", "show", "main:app.txt"), "Pay now");
 });

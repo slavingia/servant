@@ -6,6 +6,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createMote, inlineMedia, moteUsage, readEnvFile } from './mote.mjs';
 
+import { fakeAsPerson } from './run-as-fixture.mjs';
+
 const FAKE = fileURLToPath(new URL('./fake-mote.mjs', import.meta.url));
 function fixture(t, script) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'servant-mote-'));
@@ -168,4 +170,20 @@ test('a MEDIA line names one picture, so its path may have spaces and brackets',
 test('usage keeps the cache split and is nothing when nothing was counted', () => {
   assert.equal(moteUsage({}), null);
   assert.deepEqual(moteUsage({ in: 1, out: 2 }), { input_tokens: 1, output_tokens: 2, total_tokens: 3, cache_read_tokens: 0, cache_write_tokens: 0 });
+});
+
+test('where people are kept apart, each has a home and a session of their own, and nobody gets the full agent without a name', async t => {
+  const { mote, dir, home } = fixture(t, `export default ({ history, text, home }) => 'seen ' + history.filter(m => m.role === 'user').length`);
+  const as = fakeAsPerson(t, dir), pat = { id: 'usr_pat', name: 'Pat Tester', role: 'owner' }, jo = { id: 'usr_jo', name: 'Jo Park', role: 'member' };
+  assert.equal((await mote.run({ session: 'thread', text: 'one', who: pat })).answer, 'seen 0');
+  assert.equal((await mote.run({ session: 'thread', text: 'two', who: pat })).answer, 'seen 1');
+  assert.equal((await mote.run({ session: 'thread', text: 'mine', who: jo })).answer, 'seen 0', "Jo's agent does not have what Pat's was told");
+  assert.equal(mote.has('thread', 'owner', jo), true); assert.equal(fs.existsSync(path.join(home, 'sessions')), false);
+  const kept = id => fs.readdirSync(path.join(as.people, id, 'mote', 'sessions')).length;
+  assert.deepEqual([kept('usr_pat'), kept('usr_jo')], [1, 1]);
+  await assert.rejects(async () => mote.run({ session: 'thread', text: 'who am I' }), /no person/);
+  await mote.run({ lane: 'member', session: 'plain', text: 'hi' }); assert.ok(as.ran().every(line => /^usr_(pat|jo) /.test(line)), 'the agent with no tools needs no user of its own');
+  mote.forget('thread');
+  for (const until = Date.now() + 5000; kept('usr_pat') + kept('usr_jo') && Date.now() < until;) await new Promise(resolve => setTimeout(resolve, 50));
+  assert.deepEqual([kept('usr_pat'), kept('usr_jo')], [0, 0]);
 });

@@ -179,6 +179,7 @@ Anyone who can read the chat and has that access can press it, so someone who ca
 - When it does not finish, nothing is pushed, the app is still running, and the chat says why with the end of what the check printed. The agent is told the same at its next turn, so "fix what the check found" is enough. Then press Merge again.
 - When the default branch has changed in the same places, Merge says so and leaves the work as it was. Ask the agent to bring the default branch in and settle the differences; the next Merge lands one commit on top of it.
 - After a merge the development server is stopped, the worktree removed and the local branch deleted. The chat stays, as an ordinary project chat.
+- Where each person's agent is a user of its own ([aws.md](aws.md#how-people-are-kept-apart)), the clone, the install, the development server and the merge run as the person whose chat it is, in their folder. `livePrototypes.marks` is where Servant keeps its own notes of what is ready.
 - `gh` is the server's own (`livePrototypes.gh` names another), signed in as whoever the server is signed in as: pull requests are opened by that account.
 
 **Discard** throws the chat's changes away: the development server stops, and the worktree and the branch are removed. It is for the person whose chat it is, and the project's owners. On a server that keeps records (`recordsPreservation`), Discard does not destroy the work: it is committed to the chat's branch, which stays, and the chat says so.

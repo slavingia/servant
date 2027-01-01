@@ -282,6 +282,7 @@ export function resolvePerson(key, users, people = {}) {
 }
 
 /** Everyone in a project with their highest level. Owners can merge. */
+const EVERYONE = "*";
 export function projectPeople(project, users, people) {
   const seen = new Map();
   const add = (key, level, owner) => {
@@ -293,7 +294,7 @@ export function projectPeople(project, users, people) {
     prev.owner ||= owner;
     prev.github ||= p.github;
   };
-  for (const level of LEVELS) for (const key of project.access[level]) add(key, level, false);
+  for (const level of LEVELS) for (const key of project.access[level]) if (key !== EVERYONE) add(key, level, false);
   for (const key of project.owners) add(key, "merge", true);
   return [...seen.values()].sort((a, b) => rank(b.level) - rank(a.level) || a.name.localeCompare(b.name));
 }
@@ -301,7 +302,9 @@ export function projectPeople(project, users, people) {
 /** What this person may do in a project. Servant admins (role owner) see and edit every project. */
 export function accessOf(project, user, users, people) {
   const me = user ? projectPeople(project, users, people).find(p => p.id === user.id) : null;
-  const level = me?.level ?? null;
+  // "*" in a level is everyone on the server.
+  const all = user && !user.removedAt ? LEVELS.filter(l => project.access[l].includes(EVERYONE)).sort((a, b) => rank(b) - rank(a))[0] : undefined;
+  const level = all && rank(all) > rank(me?.level) ? all : me?.level ?? null;
   const canEdit = !!me?.owner || user?.role === "owner";
   return { level, owner: !!me?.owner, canEdit, canWrite: canEdit || rank(level) >= rank("write"), visible: canEdit || !!level };
 }
