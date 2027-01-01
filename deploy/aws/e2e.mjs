@@ -83,6 +83,9 @@ try {
     test: { publicUrl: url, metadata: near(metadata.port), bedrock: near(bedrock.port), github: near(github.port), githubApi: `${near(github.port)}/api`, githubToken: SECRETS.github, keys: near(door.keysPort) } }));
   await install();
   for (const id of ["example-app", "other-app"]) assert.ok(fs.existsSync(`/srv/servant/repos/${id}/app.txt`), `a copy of ${id}`);
+  // Named in full: the git this runs with may be newer than the instance's, which takes no "/*".
+  const safe = () => sh("git", "config", "--system", "--get-all", "safe.directory").trim().split("\n"), copies = ["example-app", "other-app"].flatMap(id => [`/srv/servant/repos/${id}`, `/srv/servant/repos/${id}/.git`]);
+  assert.deepEqual(safe(), copies, "people may clone each copy");
   step("install.sh sets up a new computer");
 
   // 1. Who gets in.
@@ -160,7 +163,7 @@ try {
   // 6. A new computer with the old disk: its users are gone, and their files have only numbers for owners.
   sh("systemctl", "stop", "servant"); const before = [uidOf(pat), uidOf(jo)];
   for (const uid of before) sh("userdel", `person-${uid}`); fs.rmSync("/etc/servant/person", { recursive: true });
-  await install();
+  await install(); assert.deepEqual(safe(), copies, "named once each");
   assert.match(await jo.say(joChat, "RUN: id -u"), new RegExp(`Output: ${uidOf(jo)}`)); assert.deepEqual([uidOf(pat), uidOf(jo)], before);
   step("installing again, with users to make again, gives each person back their own files");
 
