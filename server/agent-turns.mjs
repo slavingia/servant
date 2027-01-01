@@ -268,8 +268,10 @@ export function createAgentTurns({ file, execute, clock = Date.now, concurrency 
       if (!t) throw fault(404, 'not_found', 'No such turn');
       if (t.status !== 'queued' || t.run_id) throw fault(409, 'steer_unavailable', 'That message is no longer waiting');
       if ((JSON.parse(t.payload).attachments || []).length || !t.text.trim()) throw fault(409, 'steer_files', 'Messages with files run next, after this reply');
-      const running = db.prepare("SELECT can_steer FROM private_turns WHERE chat_id=? AND status='running'").get(t.chat_id);
+      const running = db.prepare("SELECT can_steer,user_id FROM private_turns WHERE chat_id=? AND status='running'").get(t.chat_id);
       if (!running) throw fault(409, 'nothing_to_steer', 'The agent already finished. Your message will run next');
+      // A reply runs with its own person's access and connections, so nobody else's words may join it.
+      if (running.user_id !== t.user_id) throw fault(409, 'steer_unsupported', 'The agent is answering someone else. Your message will run next');
       // Its worker never said the agent takes messages mid-task (a limited agent, or a reply that has only just
       // started), so nothing would deliver this. The message keeps its place and runs next.
       if (!running.can_steer) throw fault(409, 'steer_unsupported', "This reply can't take a message partway. Yours will run next");
@@ -281,13 +283,13 @@ export function createAgentTurns({ file, execute, clock = Date.now, concurrency 
   function pendingSteers(activeId) {
     const a = row(activeId);
     if (!a) return [];
-    return db.prepare("SELECT id,text,payload FROM private_turns WHERE chat_id=? AND status='queued' AND steer_requested=1 AND run_id IS NULL ORDER BY seq")
-      .all(a.chat_id).map(t => ({ id: t.id, text: t.text, hasAttachments: (JSON.parse(t.payload).attachments || []).length > 0 }));
+    return db.prepare("SELECT id,text,payload FROM private_turns WHERE chat_id=? AND user_id=? AND status='queued' AND steer_requested=1 AND run_id IS NULL ORDER BY seq")
+      .all(a.chat_id, a.user_id).map(t => ({ id: t.id, text: t.text, hasAttachments: (JSON.parse(t.payload).attachments || []).length > 0 }));
   }
   function markSteered(id, activeId) {
     return tx(() => {
       const t = row(id);
-      if (!t || t.status !== 'queued' || !t.steer_requested) return null;
+      if (!t || t.status !== 'queued' || !t.steer_requested || t.user_id !== row(activeId)?.user_id) return null;
       db.prepare("UPDATE private_turns SET status='steered',accepted=1,steered_into=?,payload='{}',updated_at=? WHERE id=?").run(activeId, clock(), id);
       event(id, 'turn', { turn: view(row(id)) }); event(id, 'done', { status: 'steered' });
       event(activeId, 'turn', { turn: view(row(activeId)) });
