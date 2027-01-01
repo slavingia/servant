@@ -149,7 +149,10 @@ FIRST_INSTALL=0
 [[ -f $RUNTIME/deployment.json ]] || FIRST_INSTALL=1
 [[ $FIRST_INSTALL == 0 ]] || write_env $ETC/supervisor.env "SERVANT_INITIAL_RELEASE=$RELEASE"
 [[ -f $ETC/supervisor.env ]] || write_env $ETC/supervisor.env "SERVANT_INITIAL_RELEASE=$RELEASE"
-write_env $ETC/worker.env "SERVANT_WORKER_RELEASE=$RELEASE"
+# The model's key may be in worker.env too (docs/linux.md): only the release line is this script's to change.
+WORKER_KEPT="$(grep -v '^SERVANT_WORKER_RELEASE=' $ETC/worker.env 2>/dev/null || true)"
+write_env $ETC/worker.env "SERVANT_WORKER_RELEASE=$RELEASE${WORKER_KEPT:+
+$WORKER_KEPT}"
 
 # ---------- systemd units ----------
 UNITS_CHANGED=0

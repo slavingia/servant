@@ -85,7 +85,8 @@ sudo /opt/servant/mote/bin/pip install git+https://github.com/slavingia/mote
 - The agent's home is `/var/lib/servant/data/agent/home` unless `agent.home` says
   otherwise. Put its model settings in that home's `config.json`.
 - The model's key goes in `/etc/servant/worker.env` (`ANTHROPIC_API_KEY=...`), which
-  only the worker reads.
+  only the worker reads. Upgrades keep what you add to that file. For a key that changes
+  often, use `agent.envFile` instead ([agent.md](agent.md#set-it-up)): it needs no restart.
 - The worker can write only under `/var/lib/servant`, and so can the agent. Set
   `agent.cwd` to a folder there for it to work in.
 
