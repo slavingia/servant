@@ -21,7 +21,11 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 const SECRETS = { role: "role-secret-5f1c", github: "github-token-77aa" }, LB = "arn:aws:elasticloadbalancing:us-east-1:111122223333:loadbalancer/app/servant-example/1";
 const sh = (...args) => execFileSync(args[0], args.slice(1), { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 const until = async (what, check, seconds = 90) => { for (const end = Date.now() + seconds * 1000; Date.now() < end;) { const value = await check().catch(() => null); if (value) return value; await sleep(250); } throw new Error(`Timed out: ${what}`); };
-const step = message => console.log(`ok  ${message}`);
+let now = "starting";
+const step = message => { now = `after: ${message}`; console.log(`ok  ${message}`); };
+const report = () => { console.error(spawnSync("journalctl", ["-u", "servant*", "-n", "80", "--no-pager"], { encoding: "utf8" }).stdout); console.error(spawnSync("nft", ["list", "chain", "inet", "servant", "person"], { encoding: "utf8" }).stdout); };
+// Something that never answers would otherwise hold the whole job, and say nothing.
+setTimeout(() => { report(); console.error(spawnSync("ps", ["-eo", "user,pid,ppid,etimes,args", "--forest"], { encoding: "utf8" }).stdout.slice(-6000)); console.error(`Stuck, ${now}`); process.exit(1); }, 6 * 60_000).unref();
 
 const bedrock = await fakeBedrock(), metadata = await fakeMetadata(SECRETS.role), door = await fakeLoadBalancer({ name: LB, target: 8443 });
 const github = await fakeGithub(dir, { token: SECRETS.github, files: { "app.txt": "What do you need?\n", ".gitignore": "installed.txt\n", "dev.mjs": fs.readFileSync(path.join(REPO, "server/live-fixture.mjs"), "utf8") } });
@@ -128,10 +132,12 @@ try {
   step("a prototype becomes a pull request; nothing else can be pushed");
 
   // 5. Stopping. What runs as a person ends with the server, and Stop ends a command.
-  const waiting = pat.call("POST", `/v1/chats/${patChat}/messages`, { text: "RUN: sleep 987" }); await waiting;
-  await until("the command runs", async () => sh("ps", "-eo", "args").includes("sleep 987"));
-  sh("systemctl", "restart", "servant"); await until("the server is back", async () => (await (await fetch(`${url}/healthz`)).text()) === "ready\n");
-  await until("nothing of a person's is left running", async () => !/sleep 987| dev\.mjs --port/.test(sh("ps", "-eo", "args")), 20);
+  await pat.call("POST", `/v1/chats/${patChat}/messages`, { text: "RUN: sleep 987" });
+  await until("the command runs", async () => sh("ps", "-eo", "args").includes("sleep 987")); now = "restarting the server";
+  await new Promise(resolve => spawn("systemctl", ["restart", "servant"]).on("exit", resolve)); now = "waiting for the server to be back";
+  await until("the server is back", async () => (await (await fetch(`${url}/healthz`, { signal: AbortSignal.timeout(3000) })).text()) === "ready\n");
+  now = "looking for what is left"; await until("nothing of a person's is left running", async () => !/sleep 987| dev\.mjs --port/.test(sh("ps", "-eo", "args")), 20);
+  now = "reading the messages";
   assert.match(JSON.stringify((await pat.call("GET", `/v1/chats/${patChat}/messages`)).messages), /Pat's own matter/);
   step("a restart ends what was running and keeps what was said");
 
@@ -145,7 +151,7 @@ try {
   const logs = sh("bash", "-c", "journalctl -u 'servant*' --no-pager"); for (const secret of Object.values(SECRETS)) assert.ok(!logs.includes(secret), "no secret is in the log");
   console.log("aws e2e: OK");
 } catch (error) {
-  console.error(spawnSync("journalctl", ["-u", "servant*", "-n", "80", "--no-pager"], { encoding: "utf8" }).stdout); console.error(spawnSync("nft", ["list", "table", "inet", "servant"], { encoding: "utf8" }).stdout.replace(/elements = \{[^}]*\}/s, "elements = …"));
+  report();
   console.error(error); process.exitCode = 1;
 }
 process.exit();
