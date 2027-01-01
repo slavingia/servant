@@ -65,6 +65,8 @@ check() {
 
 up() {
   local now commit args=() ami; now="$(state)"
+  # What a first try answered with "no" leaves: a name with nothing in it.
+  [[ "$now" != REVIEW_IN_PROGRESS ]] || now=none
   case "$now" in *_IN_PROGRESS) die "the stack is busy ($now). Wait, then run me again" ;; ROLLBACK_COMPLETE) die "the first try failed and left an empty stack. Read why: aws cloudformation describe-stack-events --region $region --stack-name $stack. Then remove it: aws cloudformation delete-stack --region $region --stack-name $stack" ;; esac
   commit="${COMMIT:-$(git -C "$here" rev-parse HEAD)}"
   [[ -n "${COMMIT:-}" || -n "$(git -C "$here" branch -r --contains "$commit" 2>/dev/null)" ]] || die "commit $commit isn't on GitHub, where the instance gets it from. Push it, or check out main"
@@ -82,7 +84,7 @@ up() {
     const values = new Map(given.map(g => [g.slice(0, g.indexOf("=")), g.slice(g.indexOf("=") + 1)]));
     console.log(JSON.stringify(names.filter(n => values.has(n) || now !== "none").map(n => values.has(n) ? { ParameterKey: n, ParameterValue: values.get(n) } : { ParameterKey: n, UsePreviousValue: true })));
   ' "$here/template.yaml" "$now" "${args[@]}" > "$params"
-  aws cloudformation create-change-set --stack-name "$stack" --change-set-name "$change" --change-set-type "$([[ "$now" == none || "$now" == REVIEW_IN_PROGRESS ]] && echo CREATE || echo UPDATE)" \
+  aws cloudformation create-change-set --stack-name "$stack" --change-set-name "$change" --change-set-type "$([[ "$now" == none ]] && echo CREATE || echo UPDATE)" \
     --template-body "file://$here/template.yaml" --parameters "file://$params" --capabilities CAPABILITY_IAM CAPABILITY_AUTO_EXPAND --tags "Key=servant,Value=$stack" >/dev/null
   if aws cloudformation wait change-set-create-complete --stack-name "$stack" --change-set-name "$change" 2>/dev/null; then
     say "What would change"
@@ -90,14 +92,14 @@ up() {
     if [[ "${YES:-}" != 1 ]]; then read -r -p "Do this? It costs about \$220 a month while it exists (docs/aws.md). [y/N] " answer; [[ "$answer" == [yY]* ]] || { aws cloudformation delete-change-set --stack-name "$stack" --change-set-name "$change"; die "nothing was changed"; }; fi
     aws cloudformation execute-change-set --stack-name "$stack" --change-set-name "$change"
     say "Working. A first time takes about ten minutes"
-    aws cloudformation wait "$([[ "$now" == none || "$now" == REVIEW_IN_PROGRESS ]] && echo stack-create-complete || echo stack-update-complete)" --stack-name "$stack" || die "it failed. Read why: aws cloudformation describe-stack-events --region $region --stack-name $stack"
+    aws cloudformation wait "$([[ "$now" == none ]] && echo stack-create-complete || echo stack-update-complete)" --stack-name "$stack" || die "it failed. Read why: aws cloudformation describe-stack-events --region $region --stack-name $stack"
   else
     local why; why="$(aws cloudformation describe-change-set --stack-name "$stack" --change-set-name "$change" --query StatusReason)"
     aws cloudformation delete-change-set --stack-name "$stack" --change-set-name "$change"
     grep -qi "didn't contain changes\|no updates" <<<"$why" || die "$why"
     say "The stack is already as the team file says"
   fi
-  if [[ "$now" == none || "$now" == REVIEW_IN_PROGRESS ]]; then say "The instance is installing itself. This takes another ten minutes"
+  if [[ "$now" == none ]]; then say "The instance is installing itself. This takes another ten minutes"
   else say "Updating the server"; on_instance /usr/local/sbin/servant-update || die "the update did not finish. The lines above say where"; fi
   for _ in $(seq 120); do [[ "$(aws elbv2 describe-target-health --target-group-arn "$(output TargetGroup)" --query 'TargetHealthDescriptions[0].TargetHealth.State')" == healthy ]] && break; sleep 10; done
   [[ "$(aws elbv2 describe-target-health --target-group-arn "$(output TargetGroup)" --query 'TargetHealthDescriptions[0].TargetHealth.State')" == healthy ]] || die "it isn't answering yet. Look: deploy/aws/deploy.sh $team logs"

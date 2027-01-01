@@ -109,6 +109,13 @@ test("the team file is checked in plain words, and becomes Servant's settings wi
 });
 
 // A stand-in for the aws command: what deploy.sh asks for, and nothing that exists.
+test("no loop in the template has the name of a parameter or a resource, which CloudFormation refuses and cfn-lint doesn't", () => {
+  const template = fs.readFileSync(new URL("./template.yaml", import.meta.url), "utf8");
+  const loops = [...template.matchAll(/Fn::ForEach::(\w+):/g)].map(m => m[1]), names = new Set([...template.matchAll(/^  (\w+):/gm)].map(m => m[1]));
+  assert.ok(loops.length && names.has("People"));
+  assert.deepEqual(loops.filter(name => names.has(name)), []);
+});
+
 test("deploy.sh shows what would change and asks before it does anything, and never prints or passes the GitHub token", t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "deploy-")); t.after(() => fs.rmSync(dir, { recursive: true }));
   const team = path.join(dir, "team.json"), log = path.join(dir, "log"); fs.writeFileSync(team, JSON.stringify(example)); fs.writeFileSync(log, "");
@@ -116,7 +123,7 @@ test("deploy.sh shows what would change and asks before it does anything, and ne
 echo "$*" >> '${log}'
 case "$*" in
   *get-caller-identity*) printf '111122223333\\tarn:aws:iam::111122223333:user/pat\\n' ;;
-  *describe-stacks*StackStatus*) [[ -n "\${EXISTS:-}" ]] && echo UPDATE_COMPLETE || exit 255 ;;
+  *describe-stacks*StackStatus*) [[ -n "\${EXISTS:-}" ]] || exit 255; [[ "$EXISTS" == 1 ]] && echo UPDATE_COMPLETE || echo "$EXISTS" ;;
   *describe-stacks*) echo an-output ;;
   *ssm*get-parameter*) echo ami-0123456789abcdef0 ;;
   *create-change-set*) for a in "$@"; do [[ "$a" == file://*template.yaml ]] || [[ "$a" != file://* ]] || cp "\${a#file://}" '${dir}/params'; done ;;
@@ -130,6 +137,7 @@ esac
   const calls = () => fs.readFileSync(log, "utf8"), params = () => Object.fromEntries(JSON.parse(fs.readFileSync(path.join(dir, "params"), "utf8")).map(p => [p.ParameterKey, p.UsePreviousValue ? true : p.ParameterValue]));
   const no = run([], { input: "n\n" }); assert.equal(no.code, 1); assert.match(no.out, /nothing was changed/); assert.match(calls(), /--change-set-type CREATE/); assert.doesNotMatch(calls(), /execute-change-set/);
   assert.deepEqual(JSON.parse(params().Team), example); assert.equal(params().FoundationModel, "anthropic.claude-opus-5-5"); assert.equal(params().AmiId, "ami-0123456789abcdef0"); assert.equal("Snapshot" in params(), false);
+  fs.writeFileSync(log, ""); const again = run([], { input: "n\n", EXISTS: "REVIEW_IN_PROGRESS" }); assert.match(again.out, /nothing was changed/, "answering no the first time doesn't block the next try"); assert.match(calls(), /--change-set-type CREATE/); assert.equal(params().AmiId, "ami-0123456789abcdef0"); assert.equal("Snapshot" in params(), false);
   fs.writeFileSync(log, ""); run([], { input: "n\n", EXISTS: "1" }); assert.match(calls(), /--change-set-type UPDATE/); assert.equal(params().AmiId, true, "an update keeps the image, or the instance would be replaced"); assert.equal(params().DataGb, true);
   fs.writeFileSync(log, ""); const secret = `github_pat_${"x".repeat(40)}`, saved = run(["token"], { input: `${secret}\n`, EXISTS: "1" });
   assert.equal(saved.code, 0, saved.out); assert.equal(fs.readFileSync(path.join(dir, "secret"), "utf8"), secret); assert.ok(!saved.out.includes(secret) && !calls().includes(secret));
