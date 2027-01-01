@@ -71,6 +71,8 @@ export function createAgentTurns({ file, execute, clock = Date.now, concurrency 
     // The sender asked for typed results (issue #99, turn-result.mjs).
     if (!columns.has('structured')) db.exec('ALTER TABLE private_turns ADD COLUMN structured INTEGER NOT NULL DEFAULT 0');
     for (const column of ['via', 'via_token', 'via_client']) if (!columns.has(column)) db.exec(`ALTER TABLE private_turns ADD COLUMN ${column} TEXT`);
+    // Why a reply failed, in words written for the person; and, for a reply asked for again, the turn whose message it answers.
+    for (const column of ['problem', 'retry_of']) if (!columns.has(column)) db.exec(`ALTER TABLE private_turns ADD COLUMN ${column} TEXT`);
     if (!columns.has('waited_ms')) db.exec('ALTER TABLE private_turns ADD COLUMN waited_ms INTEGER NOT NULL DEFAULT 0');
     // Unused since conversations stopped closing themselves; kept so older journals open unchanged.
     for (const column of ['closed_by', 'closed_reason']) if (!columns.has(column)) db.exec(`ALTER TABLE private_turns ADD COLUMN ${column} TEXT`);
@@ -152,6 +154,7 @@ export function createAgentTurns({ file, execute, clock = Date.now, concurrency 
     ...(active(t.status) && t.usual_ms ? { usualMs: t.usual_ms, pausedMs: t.waited_ms || 0, pausedAt: t.waiting_since ?? null } : {}),
     via: t.via || 'app',
     structured: !!t.structured,
+    ...(t.status === 'failed' && t.problem ? { problem: t.problem } : {}),
     createdAt: t.created_at, updatedAt: t.updated_at });
   // How long this person's finished replies worked, newest first: ones that ran past the first minute, less the
   // time they waited for an OK. Only their own replies are read, and only the times.
@@ -200,7 +203,7 @@ export function createAgentTurns({ file, execute, clock = Date.now, concurrency 
       }
       // A reply that ends while it waits (stopped, or cut off) closes that wait too.
       db.prepare('UPDATE private_turns SET status=?,payload=\'{}\',approval=NULL,approval_choice=NULL,waited_ms=waited_ms+COALESCE(?-waiting_since,0),waiting_since=NULL,finished_at=?,updated_at=? WHERE id=?').run(status, clock(), clock(), clock(), id);
-      if (message) event(id, 'error', { message });
+      if (message) { db.prepare('UPDATE private_turns SET problem=? WHERE id=?').run(message, id); event(id, 'error', { message }); }
       event(id, 'turn', { turn: view(row(id)) });
       event(id, 'done', { status });
       if (notification) db.prepare('INSERT OR IGNORE INTO private_turn_outbox VALUES (?,?)').run(id, JSON.stringify(notification));
@@ -241,6 +244,23 @@ export function createAgentTurns({ file, execute, clock = Date.now, concurrency 
         via?.kind || null, via?.token || null, via?.client || null, via?.structured ? 1 : 0);
       const turn = view(row(id));
       event(id, 'turn', { turn });
+      return turn;
+    });
+  }
+  /**
+   * Ask again for a reply that failed or was cut off. The message is already in the chat, so it is answered as it is and
+   * not sent a second time. Only while nothing has been said since: after that the agent would answer out of order.
+   */
+  function retry(id, { device, attachments = [] }) {
+    return tx(() => {
+      const t = row(id);
+      if (!t) throw fault(404, 'not_found', 'No such turn');
+      if (!['failed', 'interrupted'].includes(t.status) || db.prepare('SELECT 1 FROM private_turns WHERE chat_id=? AND seq>?').get(t.chat_id, t.seq)) throw fault(409, 'retry_unavailable', 'The chat has moved on. Send your message again');
+      const next = `turn_${crypto.randomBytes(12).toString('base64url')}`, { payload, fingerprint } = requestFingerprint(t.text, attachments);
+      db.prepare(`INSERT INTO private_turns(id,chat_id,user_id,role,device_id,session_id,text,payload,status,created_at,updated_at,request_hash,source_device_kind,via,via_token,via_client,structured,retry_of)
+        VALUES (?,?,?,?,?,?,?,?,'queued',?,?,?,?,?,?,?,?,?)`).run(next, t.chat_id, t.user_id, t.role, device.id, t.session_id, t.text, payload, clock(), clock(), fingerprint, t.source_device_kind, t.via, t.via_token, t.via_client, t.structured, t.retry_of || t.id);
+      const turn = view(row(next));
+      event(next, 'turn', { turn });
       return turn;
     });
   }
@@ -347,7 +367,11 @@ export function createAgentTurns({ file, execute, clock = Date.now, concurrency 
       finish(t.id, result?.status || 'completed', undefined, result?.notification);
       return true;
     }).catch(error => {
-      finish(t.id, 'failed', error?.code === 'agent_error' ? "The agent didn't answer. Try again" : 'The agent connection ended before the answer finished');
+      // An error with a status was written for the person (requestError). Anything else may hold what the agent printed,
+      // so only its kind is logged.
+      const written = Number.isInteger(error?.status) && error.message;
+      if (!written) console.error(`[servant] a reply failed (${t.id}): ${error?.code || error?.name || 'unknown'}`);
+      finish(t.id, 'failed', written ? error.message : error?.code === 'agent_error' ? "The agent didn't answer. Try again" : 'The agent connection ended before the answer finished');
       return false;
     }).finally(() => { tasks.delete(task); });
     tasks.add(task);
@@ -369,15 +393,16 @@ export function createAgentTurns({ file, execute, clock = Date.now, concurrency 
   // The accepted user message ID is already stable in every compatible worker
   // (chat-media.accept uses chatId:user:turnId). Project this API-owned snapshot
   // without requiring the independent worker to rewrite cached messages/events.
-  const messageKey = t => `msg_${crypto.createHash('sha256').update(`${t.chat_id}:user:${t.id}`).digest('hex').slice(0, 32)}`;
+  const messageKey = t => `msg_${crypto.createHash('sha256').update(`${t.chat_id}:user:${t.retry_of || t.id}`).digest('hex').slice(0, 32)}`;
   const sourceMap = rows => new Map(rows.map(t => [messageKey(t), t.source_device_kind]));
   // Who really posted each message (turn.user_id is the person who sent it, even in someone else's chat).
   const posterMap = rows => new Map(rows.map(t => [messageKey(t), t.user_id]));
-return { unreadByChat, markChatRead, unreadOthers, markViewed, markAllChatsRead, enqueue, replay, processNext, recoverInterrupted, requestStop, requestSteer, markSteered, requeueSteer, drainOutbox,
-    messageSources: chatId => sourceMap(db.prepare('SELECT id,chat_id,source_device_kind FROM private_turns WHERE chat_id=?').all(chatId)),
-    messagePosters: chatId => posterMap(db.prepare('SELECT id,chat_id,user_id FROM private_turns WHERE chat_id=?').all(chatId)),
-    turnMessagePosters: id => posterMap(db.prepare('SELECT id,chat_id,user_id FROM private_turns WHERE id=?').all(id)),
-    turnMessageSources: id => sourceMap(db.prepare('SELECT id,chat_id,source_device_kind FROM private_turns WHERE id=?').all(id)),
+return { unreadByChat, markChatRead, unreadOthers, markViewed, markAllChatsRead, enqueue, replay, retry, processNext, recoverInterrupted, requestStop, requestSteer, markSteered, requeueSteer, drainOutbox,
+    messageOf: id => { const t = row(id); return t ? messageKey(t) : null; },
+    messageSources: chatId => sourceMap(db.prepare('SELECT id,chat_id,source_device_kind,retry_of FROM private_turns WHERE chat_id=?').all(chatId)),
+    messagePosters: chatId => posterMap(db.prepare('SELECT id,chat_id,user_id,retry_of FROM private_turns WHERE chat_id=?').all(chatId)),
+    turnMessagePosters: id => posterMap(db.prepare('SELECT id,chat_id,user_id,retry_of FROM private_turns WHERE id=?').all(id)),
+    turnMessageSources: id => sourceMap(db.prepare('SELECT id,chat_id,source_device_kind,retry_of FROM private_turns WHERE id=?').all(id)),
     get: id => view(row(id)),
     /**
      * Something outside the worker has a line for the reply that is running in this chat (the server is waiting on a

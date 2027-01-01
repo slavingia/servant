@@ -18,6 +18,8 @@ export type AgentTurn = {
   usualMs?: number; pausedMs?: number;
   // The reply this turn wrote.
   messageId?: string | null;
+  // Why it failed, in words the server wrote for the person. Missing when it can't say, or is too old to.
+  problem?: string;
   createdAt: number; updatedAt: number;
 };
 
@@ -28,7 +30,11 @@ export function activeAgentTurn(turn: AgentTurn | null | undefined) {
 export function agentTurnLabel(turn: AgentTurn) {
   return turn.status === 'queued' ? 'Up next'
     : turn.status === 'stopping' ? 'Stopping' : turn.status === 'cancelled' ? 'Stopped'
-      : turn.status === 'interrupted' ? 'Cut off before it finished' : turn.status === 'failed' ? "Couldn't finish. Try sending it again" : 'Working on it';
+      : turn.status === 'interrupted' ? 'Cut off before it finished' : turn.status === 'failed' ? turn.problem || "The agent couldn't finish" : 'Working on it';
+}
+// The message is in the chat already, so it can be asked again without writing it a second time.
+export function canRetry(turn: AgentTurn | null | undefined) {
+  return !!turn && turn.accepted && ['failed', 'interrupted'].includes(turn.status);
 }
 // The one line shown in the agent's in-progress message.
 export function liveAgentLine(turn: AgentTurn | null | undefined, streamed?: string | null) {
@@ -56,6 +62,7 @@ export function parseAgentTurn(value: unknown): AgentTurn | null {
     steps, stepCount: typeof t.stepCount === 'number' && t.stepCount > steps.length ? Math.floor(t.stepCount) : steps.length,
     startedAt: typeof t.startedAt === 'number' ? t.startedAt : null, finishedAt: typeof t.finishedAt === 'number' ? t.finishedAt : null,
     ...(typeof t.usualMs === 'number' && t.usualMs > 0 ? { usualMs: t.usualMs, pausedMs: typeof t.pausedMs === 'number' && t.pausedMs > 0 ? t.pausedMs : 0 } : {}),
+    ...(typeof t.problem === 'string' && t.problem ? { problem: t.problem.slice(0, 500) } : {}),
     messageId: typeof t.messageId === 'string' && t.messageId ? t.messageId : null, createdAt: t.createdAt, updatedAt: t.updatedAt };
 }
 function parseSteps(value: unknown): AgentStep[] {
