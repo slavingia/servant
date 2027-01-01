@@ -291,3 +291,22 @@ test("a project's preview of local main runs in its own checkout, for anyone who
     assert.equal((await api("sam", "GET", "projects/example-app/live")).body.live.state, "running");
   } finally { fs.writeFileSync(path.join(checkout, "app.txt"), was); }
 });
+
+test("someone taken off the project gets no more work from the agent there, and an owner can still discard what they left", async () => {
+  const added = await api("ana", "POST", "projects/example-app/people", { userId: "usr_lee", level: "write" });
+  assert.ok(added.status < 300, JSON.stringify(added.body));
+  const id = await started("lee", "example-app"), worktree = path.join(root, `live-${liveShort(id)}`);
+  await ask("lee", id, "Make the heading say Pay soon");
+  const replies = agent.sent().length;
+  // The project can't go while its prototypes are open: nobody could land or discard them.
+  const kept = await api("ana", "DELETE", "projects/example-app");
+  assert.equal(kept.status, 409); assert.equal(kept.body.error.code, "live_open");
+  assert.equal((await api("ana", "DELETE", "projects/example-app/people/usr_lee")).status, 200);
+  const refused = await api("lee", "POST", `chats/${id}/messages`, { text: "Make the heading say Pay never", requestId: "request_removed" });
+  assert.equal(refused.status, 403); assert.equal(refused.body.error.code, "project_access");
+  assert.equal(agent.sent().length, replies, "the agent was not started");
+  assert.equal(fs.readFileSync(path.join(worktree, "app.txt"), "utf8"), "Pay soon\n");
+  assert.equal((await api("lee", "POST", `chats/${id}/live/open`)).status, 404);
+  const gone = await api("ana", "POST", `chats/${id}/live/discard`);
+  assert.equal(gone.status, 200, JSON.stringify(gone.body)); assert.equal(fs.existsSync(worktree), false);
+});

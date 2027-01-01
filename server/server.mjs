@@ -633,6 +633,8 @@ function agentFor(user, cfg) {
 // Chats made before this change and already shared stay shared until their author
 // stops; chats from before sharing existed (no "shared" field) stay private.
 const chatShared = chat => chat.shared === true;
+/** Whether its starter let anyone else in: everyone, the project's people, or people by name. */
+const openToOthers = chat => chatShared(chat) || !!chat.projectShared || !!chat.members?.length;
 // "Forward" on an agent chat message: post it, with a server-written header,
 // into a channel or DM the person is in. Agent chat documents stay on disk
 // with the chat and are named instead of copied.
@@ -833,6 +835,10 @@ function live(cfg = loadConfig()) {
   return livePrototypes;
 }
 const liveOpen = chat => chat?.mode === "live" && chat.live?.status === "open";
+/** A live prototype's agent works on the project's code, so it answers only someone who is still in the project. */
+function requireLiveProject(chat, user) {
+  if (liveOpen(chat) && !projectFor(user, chat.projectId)) throw requestError(403, "project_access", "You no longer have access to this project, so the agent can't work on its app for you. Ask a project owner to add you");
+}
 /** Whether the person a preview token was given to may still see that chat's app: asked again every half minute. */
 function liveStillAllowed({ chatId, userId, deviceId }) {
   const state = readState();
@@ -908,26 +914,29 @@ function migrateProjects() {
 const RESEARCHER_RULES = "This person is a user researcher. You can search the web, read pages and files they attach, look at images, use skills and plan, and explain what you found with sources. You cannot use GitHub in any way: no gh, no git, no issues, no pull requests, no repositories. If they ask for that, say that GitHub is not available to them and offer to help another way, or to ask a software engineer. You cannot run commands or read or write files.";
 const PRODUCT_MANAGER_RULES = "This person is a product manager. You can read and search the project's GitHub repo, issues, pull requests and discussions (with gh), file, label, comment on and close issues, write specs and release notes, research on the web, and plan. Don't change code, push, merge or open pull requests, and say so kindly if asked.";
 const BUG_REPORTER_RULES = "This person is a tester. The only thing you do for them is file GitHub issues (with gh) in the project's repo: ask what happened, what they expected and the steps, then open one clear issue and share the link. Don't change code, push, or do any other work, and say so kindly if asked.";
-function chatContext(chat, at) {
-  const tier = agentTierOf(readState().users[chat.userId]);
+// It is for the person being answered (`asker`), who is not always the one who started the chat: their role, their
+// level in the project and the documents they can see.
+function chatContext(chat, asker, at) {
+  const tier = agentTierOf(readState().users[asker]);
   const tier1 = tier === 1 ? BUG_REPORTER_RULES : tier === 5 ? PRODUCT_MANAGER_RULES : "";
   // A researcher's chat never carries a project's repo, workflow or GitHub rules.
   if (chat.role === "researcher" || tier === RESEARCHER_TIER) return RESEARCHER_RULES;
-  const base = chatContextBase(chat, at);
+  const base = chatContextBase(chat, asker, at);
   return [base, tier1].filter(Boolean).join("\n\n");
 }
-function chatContextBase(chat, at = file => file) {
+function chatContextBase(chat, asker, at = file => file) {
   const data = projects().read();
   const project = chat.projectId ? data.projects.find(p => p.id === chat.projectId) : null;
   if (!project) return "";
   const users = readState().users;
-  const access = accessOf(project, users[chat.userId], users, data.people);
-  // Whoever started the chat must still be in the project; otherwise the chat carries no project context.
+  const access = accessOf(project, users[asker], users, data.people);
+  // The person asking must still be in the project; otherwise the chat carries no project context.
   if (chat.mode !== "vibe" && !access.visible) return "";
-  // The project's shared documents (and the asker's own private ones) go with every turn, like its notes.
+  // The project's shared documents go with every turn, like its notes. The asker's own private ones go only where nobody
+  // else was let in: a reply, and what the agent remembers of it, is there for everyone who can open the chat.
   let documents = [];
-  try { if (users[chat.userId]) documents = wiki().forProject(project.id, users[chat.userId]); } catch { documents = []; }
-  return projectInstructions(project, { documents, chat, asker: users[chat.userId], level: access.level, files: { ...projectFiles(), pathOf: (...file) => at(projectFiles().pathOf(...file)) }, full: agentRole(chat.role, loadConfig()) === "owner", users, people: data.people, prototypes: { dir: PROTOTYPES_DIR, url: prototypePreview(chat), kit: expandPath(project.path), backup: agentRole(chat.role, loadConfig()) === "owner" } });
+  try { if (users[asker]) documents = wiki().forProject(project.id, users[asker]).filter(d => !d.private || (chat.userId === asker && !openToOthers(chat))); } catch { documents = []; }
+  return projectInstructions(project, { documents, chat, asker: users[asker], level: access.level, files: { ...projectFiles(), pathOf: (...file) => at(projectFiles().pathOf(...file)) }, full: agentRole(chat.role, loadConfig()) === "owner", users, people: data.people, prototypes: { dir: PROTOTYPES_DIR, url: prototypePreview(chat), kit: expandPath(project.path), backup: agentRole(chat.role, loadConfig()) === "owner" } });
 }
 const documents = () => documentStore ??= createDocumentStore(path.join(DATA_DIR, "chat-files"), { keep: () => recordsPreservationEnabled(loadConfig().recordsPreservation) });
 let usageDb;
@@ -951,7 +960,7 @@ function logProjects(user) {
     .map(project => ({ id: project.id, name: project.name, releases: project.releases.map(r => ({ id: r.id, name: r.name, date: r.date || "" })) }));
 }
 /** A person's own agent chat, with nobody else writing in it: the only place the agent changes the log for them. */
-const logChat = (chat, userId) => !!chat && !chat.deletedAt && chat.userId === userId && !chat.members?.length && chat.role !== "researcher";
+const logChat = (chat, userId) => !!chat && !chat.deletedAt && chat.userId === userId && !openToOthers(chat) && chat.role !== "researcher";
 export const logAgentForTest = () => logAgent;
 let workChatStarter = null;
 let otaServer;
@@ -2759,7 +2768,13 @@ async function handle(req, res, cfg) {
         return send(res, 200, wrap(true, view(pid)));
       }
       if (method === "DELETE" && parts.length === 3) {
-        projects().mutate(data => { within(data, pid, "edit"); data.projects = data.projects.filter(p => p.id !== pid); });
+        projects().mutate(data => {
+          within(data, pid, "edit");
+          // Without the project nobody could merge or discard these, and their copies of the code would stay.
+          const open = Object.values(readState().chats).filter(c => c.projectId === pid && !c.deletedAt && liveOpen(c));
+          if (open.length) throw requestError(409, "live_open", `Merge or discard the project's open prototypes first: ${open.slice(0, 3).map(c => `"${c.title}"`).join(", ")}${open.length > 3 ? ` and ${open.length - 3} more` : ""}`);
+          data.projects = data.projects.filter(p => p.id !== pid);
+        });
         // Everyone's chats stay; they just leave the project.
         mutateAuthenticated(req, state => { for (const c of Object.values(state.chats)) if (c.projectId === pid) { delete c.projectId; delete c.projectShared; } });
         projectFiles().removeProject(pid);
@@ -2797,8 +2812,9 @@ async function handle(req, res, cfg) {
           removeAccess(project, target, users(), data.people);
           project.updatedAt = now();
         });
-        // Their chats stay theirs but leave the project and stop being shared with it.
-        if (users()[target]) mutateAuthenticated(req, state => { for (const c of Object.values(state.chats)) if (c.userId === target && c.projectId === pid) { delete c.projectId; delete c.projectShared; } });
+        // Their chats stay theirs but leave the project and stop being shared with it. An open prototype holds the
+        // project's code, so it stays in the project: its agent stops answering them, and an owner can still discard it.
+        if (users()[target]) mutateAuthenticated(req, state => { for (const c of Object.values(state.chats)) if (c.userId === target && c.projectId === pid && !liveOpen(c)) { delete c.projectId; delete c.projectShared; } });
         return send(res, 200, leaving ? { ok: true } : wrap(true, view(pid)));
       }
       // Releases: the project's dated drops, each a list of items that move through the project's
@@ -3652,7 +3668,8 @@ async function handle(req, res, cfg) {
     if (usageStore().overLimit(user)) return fail(res, 429, "usage_limit", limitText(user));
     const turn = mutateAuthenticated(req, (state, current) => {
       const active = requireChatParticipant(state, current.user.id, chat.id);
-      if (privateForward && (chatShared(active) || active.projectShared || active.members?.length)) throw requestError(409, "forward_private", "Messages from private conversations go into a private chat");
+      requireLiveProject(active, current.user);
+      if (privateForward && openToOthers(active)) throw requestError(409, "forward_private", "Messages from private conversations go into a private chat");
       const queued = agentTurns.enqueue({ chat: active, user: current.user, device: current.device, text, attachments, requestId: body.requestId });
       if (privateForward) active.privateForward = true;
       if (active.title === "New chat" && active.titledBy !== "user") active.title = (ownText || (body.forward != null ? `About: ${text.split("\n")[1]?.replace(/^> /, "") || "a message"}` : "") || text || attachments[0].name).replace(/\s+/g, " ").slice(0, 60);
@@ -3735,6 +3752,7 @@ async function executePrivateTurn(turn, hooks, cfg) {
   if (!user || !device || (chat.role === "owner" && user.role !== "owner")) throw requestError(403, "forbidden", "Access changed before this turn started");
   // Someone moved to Researcher can't keep using an older chat that runs on the full or member agent.
   if (user.role !== "owner" && agentTierOf(user) === RESEARCHER_TIER && chat.role !== "researcher") throw requestError(403, "forbidden", "Your access changed. Start a new chat");
+  requireLiveProject(chat, user);
   const lane = agentFor({ role: turn.role }, cfg);
   if (!lane) throw requestError(502, "agent_error", "The agent is unavailable");
   const full = lane === "owner";
@@ -3758,7 +3776,7 @@ async function executePrivateTurn(turn, hooks, cfg) {
   const logs = logChat(chat, turn.user_id);
   if (logs && !chat.logTalk && mentionsLog(turn.text)) mutateState(state => { if (state.chats[turn.chat_id]) state.chats[turn.chat_id].logTalk = true; });
   const logNotes = logs ? logAgent.notes({ id: turn.user_id, ...user }, { chatId: turn.chat_id, entries: !!chat.logTalk || mentionsLog(turn.text) }) : "";
-  const instructions = [chatContext(chat, handover.at), viaNote(turn), full ? connectionNotes(turn.user_id, turn.chat_id) : "", logNotes].filter(Boolean).join("\n\n");
+  const instructions = [chatContext(chat, turn.user_id, handover.at), viaNote(turn), full ? connectionNotes(turn.user_id, turn.chat_id) : "", logNotes].filter(Boolean).join("\n\n");
   let assistantMessage;
   let todoFinished = false;
   const saveAssistant = content => {
