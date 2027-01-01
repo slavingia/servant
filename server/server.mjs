@@ -3274,7 +3274,7 @@ async function handle(req, res, cfg) {
       if (!project) return fail(res, 400, "bad_request", "Choose the project whose app to prototype");
       if (!liveSettings(project)) return fail(res, 409, "live_unavailable", `${project.name} doesn't say how to run its app yet. A project owner adds a "live" block to it`);
       if (!accessOf(project, creator, readState().users, projects().read().people).canWrite) return fail(res, 403, "forbidden", `Prototyping ${project.name}'s app needs write access to the project`);
-      livePlan = { project, plan: live(cfg).plan(chatId, project) };
+      livePlan = { project, plan: live(cfg).plan(chatId, project, creator.id) };
     }
     // People invited from the start see the whole chat. Unknown or removed people are refused before the agent is asked.
     const invitees = [...new Set(Array.isArray(body.memberIds) ? body.memberIds : [])].filter(v => v !== creator.id);

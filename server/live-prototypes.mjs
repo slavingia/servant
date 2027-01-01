@@ -109,8 +109,9 @@ export function createLivePrototypes({ root = path.join(os.homedir(), "wt"), mar
   const owners = new Map();
   const personFor = chatId => {
     if (!separate()) return "";
-    if (!owners.has(chatId)) owners.set(chatId, chatId.startsWith("main:") ? `project_${chatId.slice(5)}` : personOf(chatId) || "");
-    return owners.get(chatId);
+    const person = owners.get(chatId) || (chatId.startsWith("main:") ? `project_${chatId.slice(5)}` : personOf(chatId)) || "";
+    if (person) owners.set(chatId, person);
+    return person;
   };
   // Where people are kept apart each has a clone of their own, which borrows the project's checkout and never writes to it.
   const repoOf = (chatId, project) => separate() && project ? path.join(personDir(personFor(chatId)), "repos", project.id) : expandPath(project?.path || "");
@@ -130,7 +131,8 @@ export function createLivePrototypes({ root = path.join(os.homedir(), "wt"), mar
   }
 
   /** The names a chat's live prototype will have. Decided before anything exists, so the chat can be saved at once. */
-  function plan(chatId, project) {
+  function plan(chatId, project, person) {
+    if (person) owners.set(chatId, person); // the chat isn't saved yet
     const settings = liveSettings(project);
     if (!settings) return null;
     const p = paths(chatId);

@@ -417,6 +417,7 @@ test("shutting down ends a check that is running, and the merge says why it stop
 
 test("where people are kept apart, a chat's code is cloned, installed and run as its own person, in their folder", async t => {
   const f = fixture(t), as = fakeAsPerson(t, f.dir), live = f.make({ personOf: id => ({ cht_pat: "usr_pat", cht_jo: "usr_jo" })[id], marks: path.join(f.dir, "marks") });
+  assert.ok(live.plan("cht_new", f.project, "usr_pat").worktree.startsWith(path.join(as.people, "usr_pat")), "planned before the chat is saved");
   live.open("cht_pat", f.project); await until(live, "cht_pat", ["running"]);
   const mine = live.paths("cht_pat").worktree;
   assert.ok(mine.startsWith(path.join(as.people, "usr_pat", "wt")));

@@ -11,6 +11,7 @@ SRC=/opt/servant/src; HERE=$SRC/deploy/aws
 . /etc/os-release; [[ "$ID $VERSION_ID" == "ubuntu 24.04" ]] || die "this needs Ubuntu 24.04"
 NODE_VERSION=22.21.1 MOTE_REF=937c9a8
 umask 022
+cd / # the users below can't be in whatever folder this was started from
 export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a
 
 say "System packages"
