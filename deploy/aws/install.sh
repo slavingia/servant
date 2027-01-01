@@ -104,8 +104,6 @@ ports="$(for i in $(seq 0 399); do printf '%s . %s-%s, ' $((20000 + i)) $((10000
 sed "s/OWN_PORTS/${ports%, }/; s/{ 0, BROKER }/{ 0, $(id -u servant-broker) }/" "$HERE/firewall.nft" > /etc/servant/firewall.nft.new
 nft -c -f /etc/servant/firewall.nft.new || die "the firewall rules are wrong"
 mv /etc/servant/firewall.nft.new /etc/servant/firewall.nft
-# The project's checkout is Servant's and everyone's agent may copy from it.
-git config --system --replace-all safe.directory '/srv/servant/repos/*'
 
 say "Services"
 install -m 0644 "$HERE"/units/*.service /etc/systemd/system/
@@ -117,8 +115,12 @@ as_servant() { runuser -u servant -- env -i PATH=/usr/bin:/bin HOME=/srv/servant
 projects="$(/usr/local/bin/node "$HERE/settings.mjs" projects)"
 # The broker was just restarted, and what follows asks it.
 for _ in $(seq 40); do curl -s -o /dev/null http://127.0.0.1:7001/ && break; sleep 0.5; done
+# Each person's clone is made from a copy that belongs to the servant user, which git allows only for folders named here.
+# Both are named in full: git 2.43 (Ubuntu 24.04) has no "/*", and it checks the .git folder when cloning.
+git config --system --unset-all safe.directory || true
 while read -r id repo; do
   [[ -n "${repo:-}" ]] || continue
+  for dir in "/srv/servant/repos/$id" "/srv/servant/repos/$id/.git"; do git config --system --add safe.directory "$dir"; done
   git config --system --replace-all "url.http://127.0.0.1:7001/github/$repo.insteadOf" "https://github.com/$repo"
   at="/srv/servant/repos/$id"
   if [[ ! -d "$at/.git" ]]; then
