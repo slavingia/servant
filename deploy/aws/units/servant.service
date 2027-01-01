@@ -8,13 +8,16 @@ RequiresMountsFor=/srv/servant
 User=servant
 Group=servant
 WorkingDirectory=/opt/servant/src/server
+# Replies under way get 20 seconds to finish when the server stops.
+Environment=SERVANT_SHUTDOWN_TIMEOUT_MS=20000
 Environment=NODE_ENV=production HOME=/srv/servant/server-home SERVANT_DATA_DIR=/srv/servant/data SERVANT_PORT=8787 SERVANT_HOST=127.0.0.1
 Environment=PATH=/usr/local/bin:/usr/bin:/bin AGENT_BROKER=http://127.0.0.1:7001
 Environment="SERVANT_RUN_AS=/usr/bin/sudo -n /usr/local/libexec/servant/as-person" SERVANT_RUN_AS_DIR=/run/servant/env SERVANT_PEOPLE=/srv/servant/people
 ExecStart=/usr/local/bin/node --disable-warning=ExperimentalWarning server.mjs
 Restart=always
 RestartSec=2
-TimeoutStopSec=30
+KillMode=mixed
+TimeoutStopSec=35
 RuntimeDirectory=servant servant/env
 RuntimeDirectoryMode=0700
 UMask=0077

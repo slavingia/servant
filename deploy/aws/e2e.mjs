@@ -132,7 +132,8 @@ try {
   step("a prototype becomes a pull request; nothing else can be pushed");
 
   // 5. Stopping. What runs as a person ends with the server, and Stop ends a command.
-  await pat.call("POST", `/v1/chats/${patChat}/messages`, { text: "RUN: sleep 987" });
+  // Not waited for: this answers when the reply is over.
+  void pat.call("POST", `/v1/chats/${patChat}/messages`, { text: "RUN: sleep 987" }).catch(() => {});
   await until("the command runs", async () => sh("ps", "-eo", "args").includes("sleep 987")); now = "restarting the server";
   await new Promise(resolve => spawn("systemctl", ["restart", "servant"]).on("exit", resolve)); now = "waiting for the server to be back";
   await until("the server is back", async () => (await (await fetch(`${url}/healthz`, { signal: AbortSignal.timeout(3000) })).text()) === "ready\n");
