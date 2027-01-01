@@ -68,7 +68,7 @@ const tool = <S extends z.ZodRawShape>(name: string, description: string, shape:
     catch (e: any) { return { isError: true, content: [{ type: "text" as const, text: e?.message || String(e) }] }; }
   });
 
-const server = new McpServer({ name: "servant", version: "0.1.0" });
+const server = new McpServer({ name: "servant", version: "2027.1.0" });
 
 // Who you are and who's here.
 // Ids come from an LLM, so keep them to the characters real ids use ("..", slashes and the like would reshape the URL).
