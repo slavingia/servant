@@ -133,6 +133,7 @@ Running a server
 - [How to set up a server, start to finish](docs/how-to-setup.md): one page from nothing to an invite link at your own address, with the prompts a real setup was done from
 - [Deployment](docs/deployment.md): the server as macOS services, staged releases, the worker and rollback
 - [Linux](docs/linux.md): a Linux host (cloud VM or data center) with systemd
+- [AWS](docs/aws.md): one EC2 instance for a team, made and removed with one command, where only named people can sign in
 - [Stable relay](docs/relay-transport.md): a fixed public address without exposing the machine
 - [Notifications](docs/notifications.md): APNs, FCM and web push, and exactly what Apple, Google and browsers can see
 - [Email sign-in](docs/email-sign-in.md): work-email codes, allowed domains and the mailer command

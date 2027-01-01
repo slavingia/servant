@@ -1,0 +1,137 @@
+# Servant on one EC2 instance
+
+For a team whose people describe changes to their app and try them as live previews, on a server in your own AWS account. One command makes everything and one command removes it. Only people you name can sign in.
+
+This was written and tested without an AWS account: [what was tested](#what-was-tested-and-what-was-not) says what that leaves. Nothing here is an authorization to operate; ask whoever grants those before real work goes on it.
+
+## What you get
+
+```text
+a named person's browser
+   |  HTTPS
+load balancer ---- Cognito: password, and a code from their phone
+   |  says, signed, who they are
+instance, in a private network, with no address of its own
+   gate      checks the signature and your list of people
+   Servant   messages and chats, on the encrypted data disk
+   broker    the only service that uses the instance's role: Bedrock, and GitHub for one repository
+   one user of the computer per person: their agent, their copy of the code, their preview
+```
+
+- **No way in but the load balancer.** There is no SSH and no open port. You run the server through AWS Systems Manager.
+- **No model key.** The broker signs each request with the instance's role, which may use the one model you name.
+- **A GitHub token** for the one repository is in Secrets Manager. Only the broker reads it.
+
+## What you need
+
+1. **An AWS account** where you may make networks, roles, a load balancer, a Cognito pool and an instance, and the [`aws` command](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html), signed in (`aws login`).
+2. **An address**, such as `servant.example.gov`. Easiest is a domain whose DNS is in Route 53 in the same account: give its zone's id. Otherwise ask for a certificate in AWS Certificate Manager, in the same region, and give its ARN; the command tells you which DNS record to make.
+3. **Claude on Amazon Bedrock**, turned on for the account. Read the model's page in the [Bedrock guide](https://docs.aws.amazon.com/bedrock/latest/userguide/model-cards.html) first: some models keep what they are sent. As of 1/1/2027 the page for Claude Opus 5.6 says Amazon keeps requests and answers for up to 30 days unless the account is approved for zero retention, and that people may review what is flagged. The pages for Opus 5.5 and Sonnet 5.6 have no such section.
+4. **A GitHub token**: fine-grained, for the one repository, with **Contents** and **Pull requests** set to read and write. The organization may have to approve it. Protect the main branch in GitHub too.
+5. **The email address of each person.**
+
+## Set it up
+
+```sh
+cp deploy/aws/team.example.json team.json       # fill it in; keep it out of git
+deploy/aws/deploy.sh team.json check            # what the account has and lacks. Changes nothing
+deploy/aws/deploy.sh team.json                  # shows what it would make, asks, then makes it: about 20 minutes
+deploy/aws/deploy.sh team.json token            # paste the GitHub token; it is not shown
+deploy/aws/deploy.sh team.json ask-model        # the model should answer "ready"
+deploy/aws/deploy.sh team.json invite --name 'Pat Tester' --role owner      # your own sign-in, once
+```
+
+In `team.json`:
+
+| Field | What it is |
+| --- | --- |
+| `stack` | A short name. Everything in the account is named after it |
+| `domain`, and `hostedZoneId` or `certificateArn` | The address, as above |
+| `people` | Everyone who may sign in |
+| `model` | An inference profile that starts with `us.` (or `us-gov.`), so requests stay in the United States |
+| `instanceType` | `m7i.xlarge` unless you say otherwise. See [size](#size-and-cost) |
+| `project.live` | How the app is started: [live-prototyping.md](live-prototyping.md). `{port}` is filled in |
+
+If the account requires a permissions boundary on roles, or approved images: `BOUNDARY=arn:... AMI=ami-... deploy/aws/deploy.sh team.json`. The image must be Ubuntu 24.04. `CIDR=...` lets in only one range of addresses, such as your VPN's.
+
+## Invite people
+
+1. Cognito emails each person in `people` a temporary password when you deploy. It comes from `no-reply@verificationemail.com` and may land in junk. They choose a password and set up a code app on their phone.
+2. Get one link for the team and send it to them: `deploy/aws/deploy.sh team.json invite`. They open it after signing in and give their name. The link lasts 7 days, and is no use to anyone who is not on the list.
+
+Use the browser. The phone and Mac apps can't pass the load balancer's sign-in.
+
+After 12 hours the sign-in ends. The app then says so, and loading the page again signs in.
+
+**To add or remove someone**, change `people` and run `deploy.sh team.json` again. Someone removed is turned away as soon as it finishes. Also remove them in Servant, under People.
+
+## Run it
+
+| To | Do |
+| --- | --- |
+| Update Servant | `git pull`, then `deploy/aws/deploy.sh team.json`. People are cut off for a few seconds to a few minutes, and replies in progress end |
+| See what it is doing | `deploy/aws/deploy.sh team.json logs` |
+| Open a shell on it | `aws ssm start-session --target <instance id>` |
+| Limit what the agents spend | Daily limits for each person in Servant, and an AWS budget with an alert |
+| **Take it all down** | `deploy/aws/deploy.sh team.json delete`. Asks for the name first. The data disk stays as a snapshot until you delete that |
+
+Ubuntu's security fixes install themselves; if one needs a restart, it happens at 08:00 UTC. Node, mote and Servant change only when you update.
+
+**What is lost when something breaks.** Messages are on a disk of their own, so a restart or a crash loses only replies in progress. If the disk itself is lost, you go back to the last nightly snapshot: up to a day. Two weeks of snapshots are kept. To go back to one:
+
+```sh
+aws ec2 describe-snapshots --owner-ids self --filters Name=tag:Name,Values=<stack>-data
+SNAPSHOT=snap-... deploy/aws/deploy.sh team.json
+```
+
+Stop the instance and detach its data disk first (`aws ec2 stop-instances`, `aws ec2 detach-volume`): the stack can't attach the new disk while the old one is there. The same goes for a new `AMI`, which makes a new instance. Try this once before you depend on it.
+
+## How people are kept apart
+
+Agents run code from the repository, and code its packages bring, so what they may reach is set by the system and not by asking them nicely.
+
+| | How |
+| --- | --- |
+| One person's agent from another's | Each person has a user of the computer, made the first time they use the agent ([as-person](../deploy/aws/bin/as-person)). Their code, previews, and the agent's memory and sessions are in a folder only they and Servant can open. They don't see each other's processes. The firewall closes each person's preview ports to the others |
+| Agents from Servant's data | The messages, keys and settings belong to another user. An agent can't gain rights: `sudo` does nothing for it. A file it names is sent only if it is really in that person's folder |
+| Agents from the instance's role | The firewall lets only root and the broker ask for the role's credentials. IMDSv2 is required and answers go no further than the instance |
+| Agents from the keys | They ask the broker on localhost. It allows one model, one repository, and pushes only to `live/...` branches. Nobody can push to main from here |
+| Agents from your network | The instance has a network to itself, and agents can't reach private addresses at all |
+
+What this does **not** do:
+
+- **An agent can reach the public internet** over HTTP and HTTPS, because installing packages needs it. A prompt hidden in a web page or a package could have it send the code it can see somewhere. Use sample data only. [Servant's network gate](agent-egress.md) was not tried with this setup.
+- **People share one kernel**, so a flaw in Linux could cross between them. A person who needs more distance needs an instance of their own.
+- **The repository is the team's.** Everyone on the list can read all of it and open pull requests under the one token.
+- **The agents can use the model**, as much as your limits allow.
+- **`/l/` addresses pass the load balancer without a name.** A preview's page runs in a sandbox that sends no cookies. The address holds a random token that Servant gives to someone signed in; it ends after 30 minutes without use, 12 hours at most, or when they lose the chat. Anyone they give it to in that time sees the preview.
+- **Whoever manages the AWS account** can read everything here.
+
+## Size and cost
+
+US East (N. Virginia), from AWS's public prices on 1/1/2027, for 730 hours:
+
+| | A month |
+| --- | --- |
+| `m7i.xlarge` instance, 4 vCPUs and 16 GB ($0.2016 an hour) | $147 |
+| NAT gateway ($0.045 an hour, and $0.045 a GB) | $33 |
+| Load balancer ($0.0225 an hour, and a little for use) | $17 |
+| Three public IPv4 addresses ($0.005 an hour each) | $11 |
+| 130 GB of gp3 disk ($0.08 a GB) | $10 |
+| Nightly snapshots ($0.05 a GB that changed) and one secret | about $5 |
+| Cognito, for fewer than 10,000 people | $0 |
+| **Together** | **about $223** |
+
+The model is extra, by use, and is likely to be the larger part.
+
+A development server for a large app was measured at 2.8 GB, so 16 GB runs about 3 previews at once; one more waits, or takes the place of one nobody is using. `m7i.2xlarge` (32 GB, $294) runs about 9 and makes it about $370 in all. Changing `instanceType` and running `deploy.sh` restarts the instance.
+
+## If sign-in should be your agency's
+
+Cognito holds the list so that nobody outside your team has to do anything. To use an agency's sign-in instead, add it to the Cognito pool as an OpenID Connect or SAML provider, or change the load balancer's two `authenticate-cognito` actions in [template.yaml](../deploy/aws/template.yaml) to `authenticate-oidc`. The gate still checks each email against `people`, so the provider must send a confirmed email address. In GovCloud you need the second: AWS doesn't list Cognito sign-in for load balancers there.
+
+## What was tested, and what was not
+
+On every change, [CI](../.github/workflows/aws.yml) installs all of this on a fresh Ubuntu 24.04 computer with the real agent, and stand-ins for Bedrock, the role, GitHub and the load balancer ([e2e.mjs](../deploy/aws/e2e.mjs)). Two people sign in, prototype and open a pull request, and one's agent tries to reach what it shouldn't. The template is linted.
+
+Not tested, because it needs an account: making the stack, the real sign-in pages, a real answer from Bedrock, Systems Manager, the nightly snapshot, and going back to one. IAM Access Analyzer has not checked the policies. `deploy.sh check` and `ask-model` are there for the first two minutes with a real one.
