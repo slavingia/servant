@@ -1,6 +1,6 @@
 {
   "name": "servant-mcp",
-  "version": "0.1.0",
+  "version": "2027.1.0",
   "description": "MCP server for a Servant workspace: read and post in channels and DMs, run agent chats. Build your own client on top of your team's Servant server.",
   "license": "CC0-1.0",
   "type": "module",

@@ -257,6 +257,11 @@ release must upload `latest-mac.yml` and both ZIPs (with their blockmaps) alongs
 the DMGs. Bump `version` in `desktop/package.json` for each release; the updater
 compares it with the version in `latest-mac.yml`.
 
+Versions are dates: `YYYY.M.PATCH`, such as `2027.1.0`. The month has no leading zero,
+because the updater refuses one. `PATCH` starts at 0 each month. Never go back to a number
+like `1.0.9`: it sorts below `2027.1.0`, so installed apps would ignore it. The number no
+longer shows a breaking change, so put one at the top of the release notes.
+
 - **Developer ID signed builds** download the update in the background, then offer
   **Restart Now** or install the next time Servant quits.
 - **Ad-hoc preview builds** can't install in place: Squirrel.Mac only accepts an
