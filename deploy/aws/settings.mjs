@@ -2,6 +2,7 @@
 // team.json, the one short file about a team, in three places:
 //   node settings.mjs check|get|line team.json    on your computer, for deploy.sh
 //   node settings.mjs fetch                       on the server, as root: the stack's settings into /etc/servant
+//   node settings.mjs projects                    on the server: each project's id and repository, one a line
 //   node settings.mjs write                       on the server, as "servant": Servant's own settings from them
 // Running it again changes what the team file names and leaves the rest, such as people added in the app.
 import fs from "node:fs";
@@ -12,11 +13,14 @@ import { call, roleCredentials } from "./sign.mjs";
 const EMAIL = /^[^\s@"'\\,]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/i, HOST = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/;
 const ETC = "/etc/servant", HOME = "/srv/servant", LIB = "/opt/servant/src/deploy/aws";
 
+/** The team's projects: one as "project", or several as "projects". */
+export const projectsOf = team => [...(team?.project ? [team.project] : []), ...(Array.isArray(team?.projects) ? team.projects : [])];
+
 /** What is wrong with a team file, in words; an empty list when nothing is. */
 export function problems(team) {
   const wrong = [], need = (ok, message) => { if (!ok) wrong.push(message); };
   if (!team || typeof team !== "object" || Array.isArray(team)) return ["it isn't a JSON object"];
-  const { project, people } = team;
+  const { people } = team, projects = projectsOf(team);
   need(typeof team.name === "string" && /^[^"\\\n]{1,60}$/.test(team.name), '"name": what to call the server');
   need(/^[a-z][a-z0-9-]{1,30}$/.test(team.stack || ""), '"stack": lowercase letters, digits and dashes, such as "servant-example". Everything in the account is named after it');
   need(/^[a-z]{2}(-gov)?-[a-z]+-\d$/.test(team.region || ""), '"region": such as "us-east-1"');
@@ -27,12 +31,15 @@ export function problems(team) {
   // Their entries in the stack are named with letters and digits only.
   need(!Array.isArray(people) || new Set(people.map(p => String(p).toLowerCase().replace(/[^a-z0-9]/g, ""))).size === people.length, '"people": two addresses differ only in their dots or dashes. Use another address for one');
   need(/^(us|us-gov)\.anthropic\.claude-[a-z0-9.:-]+$/.test(team.model || ""), '"model": a Claude inference profile on Bedrock that stays in the United States, such as "us.anthropic.claude-opus-5-5"');
-  if (project) {
+  need(!team.projects || Array.isArray(team.projects), '"projects": a list');
+  for (const project of projects) {
+    if (!project || typeof project !== "object") { need(false, '"projects": each is an object, like "project"'); continue; }
     need(/^[a-z0-9][a-z0-9-]{0,50}$/.test(project.id || ""), '"project.id": lowercase letters, digits and dashes');
     need(/^[\w.-]+\/[\w.-]+$/.test(project.repo || ""), '"project.repo": owner/name on GitHub');
     need(!project.workflow || project.workflow === "pr", '"project.workflow": only "pr" here. The server can open pull requests and can\'t push to main');
   }
-  for (const key of ["key", "token", "secret", "password"]) need(!(key in team) && !(key in (project || {})), `"${key}" doesn't belong in this file (docs/aws.md)`);
+  for (const key of ["id", "repo"]) need(new Set(projects.map(p => String(p?.[key]).toLowerCase())).size === projects.length, `"projects": two have the same "${key}"`);
+  for (const key of ["key", "token", "secret", "password"]) need(!(key in team) && !projects.some(p => p && typeof p === "object" && key in p), `"${key}" doesn't belong in this file (docs/aws.md)`);
   need(JSON.stringify(team).length < 3200, "it is too long: 3200 characters at most");
   return wrong;
 }
@@ -44,7 +51,7 @@ const write = (file, value, mode = 0o600) => { fs.writeFileSync(`${file}.new`, `
 export function agentHome(team) {
   return {
     config: { owner: team.name, learn_after: 0, provider: "anthropic", model: team.model },
-    soul: `You help ${team.name} try out changes to ${team.project?.name || "their work"}.
+    soul: `You help ${team.name} try out changes to ${projectsOf(team).map(p => p.name || p.id).join(" and ") || "their work"}.
 
 - Use plain words. Say what changed and which screen to look at.
 - Sample data only. If someone pastes what looks like real personal information, don't use it, and tell them to delete the message.
@@ -58,7 +65,7 @@ export function agentHome(team) {
 
 /** Servant's config.json and projects.json. `memoryGb` is this computer's. */
 export function configure({ team, publicUrl, data, memoryGb }) {
-  const configFile = path.join(data, "config.json"), config = read(configFile) || {}, project = team.project;
+  const configFile = path.join(data, "config.json"), config = read(configFile) || {}, projects = projectsOf(team);
   write(configFile, {
     agentName: "Agent", ...config, name: team.name, publicUrl, webUrl: publicUrl, joinUrl: publicUrl, discovery: "off", discoveryUrl: "",
     // 3, software engineer: may prototype the app. Nobody merges from here; a pull request is opened and reviewed as usual.
@@ -68,12 +75,14 @@ export function configure({ team, publicUrl, data, memoryGb }) {
     emailVerification: config.emailVerification ?? { enabled: false },
     agent: { ...config.agent, command: "/opt/servant/mote/bin/mote", home: `${ETC}/person`, envFile: `${ETC}/agent.env`, cwd: `${HOME}/agent` },
   });
-  if (!project) return;
+  if (!projects.length) return;
   const file = path.join(data, "projects.json"), all = read(file) || { people: {}, projects: [] };
-  const index = all.projects.findIndex(p => p.id === project.id), before = index < 0 ? {} : all.projects[index];
-  const list = key => [...new Set([...(before.access?.[key] || []), ...(project.access?.[key] || (key === "write" ? ["*"] : []))])];
-  const next = { name: project.id, rules: [], ...before, ...project, workflow: "pr", path: `${HOME}/repos/${project.id}`, owners: [...new Set([...(before.owners || []), ...(project.owners || [])])], access: { merge: list("merge"), write: list("write"), read: list("read") } };
-  if (index < 0) all.projects.push(next); else all.projects[index] = next;
+  for (const project of projects) {
+    const index = all.projects.findIndex(p => p.id === project.id), before = index < 0 ? {} : all.projects[index];
+    const list = key => [...new Set([...(before.access?.[key] || []), ...(project.access?.[key] || (key === "write" ? ["*"] : []))])];
+    const next = { name: project.id, rules: [], ...before, ...project, workflow: "pr", path: `${HOME}/repos/${project.id}`, owners: [...new Set([...(before.owners || []), ...(project.owners || [])])], access: { merge: list("merge"), write: list("write"), read: list("read") } };
+    if (index < 0) all.projects.push(next); else all.projects[index] = next;
+  }
   write(file, all);
 }
 
@@ -84,6 +93,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const [region, parameter, suffix] = [process.env.REGION, process.env.PARAMETER, process.env.SUFFIX || "amazonaws.com"];
     const got = await call({ service: "ssm", target: "AmazonSSM.GetParameter", input: { Name: parameter }, region, suffix, credentials: roleCredentials() });
     write(path.join(ETC, "settings.json"), { ...JSON.parse(got.Parameter.Value), region, suffix }, 0o644);
+  } else if (what === "projects") {
+    for (const p of projectsOf(read(path.join(ETC, "settings.json")).team)) console.log(`${p.id} ${p.repo}`);
   } else if (what === "home") {
     const { team } = read(path.join(ETC, "settings.json")), { config, soul } = agentHome(team);
     fs.mkdirSync(path.join(ETC, "person"), { recursive: true, mode: 0o755 });
@@ -99,5 +110,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     if (what === "check") { const wrong = problems(team); if (wrong.length) { console.error(`Fix these in ${file}:\n${wrong.map(w => `  - ${w}`).join("\n")}`); process.exit(1); } }
     else if (what === "get") { const value = key.split(".").reduce((v, k) => v?.[k], team); console.log(Array.isArray(value) ? value.join(",") : value ?? ""); }
     else if (what === "line") console.log(JSON.stringify(team));
+    else if (what === "repos") console.log(projectsOf(team).map(p => p.repo).join(", "));
   }
 }
