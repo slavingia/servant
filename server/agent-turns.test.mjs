@@ -190,6 +190,35 @@ test('a steer the agent never read runs next, and nothing to steer leaves it que
   } finally { finish.resolve(); await worker.whenIdle(); worker.close(); }
 });
 
+test("one person's message never joins a reply that runs as someone else", async t => {
+  const file = fixture(t), ran = [], started = [deferred(), deferred()], finish = [deferred(), deferred()], offered = [];
+  const worker = createAgentTurns({ file, execute: async (turn, hooks) => {
+    const n = ran.push(turn.user_id) - 1;
+    if (n > 1) return {};
+    hooks.steerable(true); started[n].resolve(); await finish[n].promise;
+    offered.push(hooks.controls().steers.map(s => s.id));
+    return {};
+  } });
+  const from = (who, requestId, text) => worker.enqueue({ ...input(), user: { id: who }, requestId, text });
+  try {
+    const pats = from('pat', 'request_p1', "Pat's question"); const first = worker.processNext(); await started[0].promise;
+    const jos = from('jo', 'request_j1', "Jo's question");
+    assert.throws(() => worker.requestSteer(jos.id), { code: 'steer_unsupported' });
+    assert.equal(worker.get(jos.id).status, 'queued');
+    // Pat asks to join Pat's own reply, which ends before reading it. Jo's reply runs next and must not be handed it.
+    const more = from('pat', 'request_p2', 'And one more thing'); worker.requestSteer(more.id);
+    const db = new DatabaseSync(file); db.prepare("UPDATE private_turns SET status='completed' WHERE id=?").run(pats.id); db.close();
+    const second = worker.processNext(); await started[1].promise;
+    assert.deepEqual(ran, ['pat', 'jo']);
+    assert.equal(worker.markSteered(more.id, jos.id), null, 'not even when asked to directly');
+    finish[1].resolve(); await second;
+    assert.deepEqual(offered[0], [], "Jo's reply is offered nothing of Pat's");
+    finish[0].resolve(); await first;
+    await worker.processNext();
+    assert.deepEqual(ran, ['pat', 'jo', 'pat'], "it runs next, as Pat's own");
+  } finally { finish.forEach(f => f.resolve()); await worker.whenIdle(); worker.close(); }
+});
+
 test('messages with files cannot steer; they wait their turn', async t => {
   const file = fixture(t), started = deferred(), finish = deferred();
   const worker = createAgentTurns({ file, execute: async (_t, hooks) => { hooks.steerable(true); started.resolve(); await finish.promise; return {}; } });
