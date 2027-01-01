@@ -19,6 +19,7 @@ import { newFolder, removePrototype, savePrototypePage, servePrototype } from ".
 import { previewInfo, serveAppPreview } from "./app-preview.mjs";
 import { createLivePrototypes, liveSettings, runCommand } from "./live-prototypes.mjs";
 import { liveTarget, proxyLive, proxyLiveUpgrade } from "./live-proxy.mjs";
+import { createHandover, dropHandover } from "./agent-handover.mjs";
 import { cleanFolder, publishFolder, sourceOf } from "./publish-folder.mjs";
 import { privacyPage } from "./privacy-page.mjs";
 import { landingPage, supportPage } from "./public-page.mjs";
@@ -123,14 +124,14 @@ const LONG_MESSAGE_DIR = path.join(DATA_DIR, "long-messages");
 // server data so it can open, unpack, run or host them with its own tools.
 const UPLOAD_DIR = path.join(DATA_DIR, "uploads");
 
-export function agentText(turn, full, inlineLimit = INLINE_MESSAGE_CHARS) {
+export function agentText(turn, full, inlineLimit = INLINE_MESSAGE_CHARS, at = file => file) {
   const text = String(turn.text || "");
   if (!full || text.length <= inlineLimit) return text;
   fs.mkdirSync(LONG_MESSAGE_DIR, { recursive: true, mode: 0o700 });
   const file = path.join(LONG_MESSAGE_DIR, `${turn.chat_id}-${turn.id}.txt`);
   fs.writeFileSync(file, text, { mode: 0o600 });
   const lines = text.split("\n").length;
-  return `[Servant: this message is ${text.length.toLocaleString("en-US")} characters (${lines.toLocaleString("en-US")} lines), too long to send in one piece. The whole message is saved at ${file}. Read it in sections with the read tool (offset and limit), go through every section, then answer it. Don't tell the person it was too long.]\n\nIt begins:\n${text.slice(0, LONG_MESSAGE_PREVIEW_CHARS)}`;
+  return `[Servant: this message is ${text.length.toLocaleString("en-US")} characters (${lines.toLocaleString("en-US")} lines), too long to send in one piece. The whole message is saved at ${at(file)}. Read it in sections with the read tool (offset and limit), go through every section, then answer it. Don't tell the person it was too long.]\n\nIt begins:\n${text.slice(0, LONG_MESSAGE_PREVIEW_CHARS)}`;
 }
 
 function removeLongMessages(chatId) {
@@ -148,7 +149,7 @@ function removeLongMessages(chatId) {
 }
 
 /** Save a turn's non-media files for the full agent and tell it where they are. */
-export function agentFiles(turn, full) {
+export function agentFiles(turn, full, at = file => file) {
   // Chunk-uploaded documents already live on disk; documentNotice names them.
   const files = (turn.attachments || []).filter(a => !a.file && !/^(image|video)\//.test(a.mime));
   if (!full || !files.length) return "";
@@ -161,7 +162,7 @@ export function agentFiles(turn, full) {
     used.add(name);
     const file = path.join(dir, name);
     fs.writeFileSync(file, a.data, { mode: 0o600 });
-    return `${file} (${a.data.length.toLocaleString("en-US")} bytes)`;
+    return `${at(file)} (${a.data.length.toLocaleString("en-US")} bytes)`;
   });
   return `[Servant: the person attached ${saved.length === 1 ? "a file" : `${saved.length} files`}, saved at:\n${saved.join("\n")}\n` +
     "Open them with your tools. Unpack a .zip or other archive into a new folder next to it (never outside that folder) before working on it. " +
@@ -907,15 +908,15 @@ function migrateProjects() {
 const RESEARCHER_RULES = "This person is a user researcher. You can search the web, read pages and files they attach, look at images, use skills and plan, and explain what you found with sources. You cannot use GitHub in any way: no gh, no git, no issues, no pull requests, no repositories. If they ask for that, say that GitHub is not available to them and offer to help another way, or to ask a software engineer. You cannot run commands or read or write files.";
 const PRODUCT_MANAGER_RULES = "This person is a product manager. You can read and search the project's GitHub repo, issues, pull requests and discussions (with gh), file, label, comment on and close issues, write specs and release notes, research on the web, and plan. Don't change code, push, merge or open pull requests, and say so kindly if asked.";
 const BUG_REPORTER_RULES = "This person is a tester. The only thing you do for them is file GitHub issues (with gh) in the project's repo: ask what happened, what they expected and the steps, then open one clear issue and share the link. Don't change code, push, or do any other work, and say so kindly if asked.";
-function chatContext(chat) {
+function chatContext(chat, at) {
   const tier = agentTierOf(readState().users[chat.userId]);
   const tier1 = tier === 1 ? BUG_REPORTER_RULES : tier === 5 ? PRODUCT_MANAGER_RULES : "";
   // A researcher's chat never carries a project's repo, workflow or GitHub rules.
   if (chat.role === "researcher" || tier === RESEARCHER_TIER) return RESEARCHER_RULES;
-  const base = chatContextBase(chat);
+  const base = chatContextBase(chat, at);
   return [base, tier1].filter(Boolean).join("\n\n");
 }
-function chatContextBase(chat) {
+function chatContextBase(chat, at = file => file) {
   const data = projects().read();
   const project = chat.projectId ? data.projects.find(p => p.id === chat.projectId) : null;
   if (!project) return "";
@@ -926,7 +927,7 @@ function chatContextBase(chat) {
   // The project's shared documents (and the asker's own private ones) go with every turn, like its notes.
   let documents = [];
   try { if (users[chat.userId]) documents = wiki().forProject(project.id, users[chat.userId]); } catch { documents = []; }
-  return projectInstructions(project, { documents, chat, asker: users[chat.userId], level: access.level, files: projectFiles(), full: agentRole(chat.role, loadConfig()) === "owner", users, people: data.people, prototypes: { dir: PROTOTYPES_DIR, url: prototypePreview(chat), kit: expandPath(project.path), backup: agentRole(chat.role, loadConfig()) === "owner" } });
+  return projectInstructions(project, { documents, chat, asker: users[chat.userId], level: access.level, files: { ...projectFiles(), pathOf: (...file) => at(projectFiles().pathOf(...file)) }, full: agentRole(chat.role, loadConfig()) === "owner", users, people: data.people, prototypes: { dir: PROTOTYPES_DIR, url: prototypePreview(chat), kit: expandPath(project.path), backup: agentRole(chat.role, loadConfig()) === "owner" } });
 }
 const documents = () => documentStore ??= createDocumentStore(path.join(DATA_DIR, "chat-files"), { keep: () => recordsPreservationEnabled(loadConfig().recordsPreservation) });
 let usageDb;
@@ -3510,6 +3511,7 @@ async function handle(req, res, cfg) {
     // The prompts, replies and every streamed delta live in the turns database too, not only in the chat record.
     agentTurns?.deleteChat(chat.id);
     removeLongMessages(chat.id);
+    void dropHandover(Object.keys(readState().users), chat.id).catch(error => console.error("[servant] the agent's copies of a deleted chat's files:", error.message));
     if (chat.hosted === "server") removePrototype(PROTOTYPES_DIR, chat.vibeFolder, { keep: recordsPreservationEnabled(cfg.recordsPreservation) });
     // Every review link for it stops working. The comments stay on record.
     if (chat.hosted === "server") prototypeReviews().endChat(chat.id, user.id);
@@ -3738,9 +3740,10 @@ async function executePrivateTurn(turn, hooks, cfg) {
   const full = lane === "owner";
   if (!turn.run_id && usageStore().overLimit(user)) throw requestError(429, "usage_limit", limitText(user));
   // Only the full agent is handed a path to a long message or a file. Restricted agents never are.
-  const text = agentText(turn, full);
-  const files = agentFiles(turn, full);
-  const input = agentInput(files ? (text ? `${text}\n\n${files}` : files) : text, turn.attachments, { full });
+  const handover = createHandover({ person: turn.user_id, chatId: turn.chat_id });
+  const text = agentText(turn, full, undefined, handover.at);
+  const files = agentFiles(turn, full, handover.at);
+  const input = agentInput(files ? (text ? `${text}\n\n${files}` : files) : text, turn.attachments, { full, at: handover.at });
   // Everything the agent writes back is cleaned before it is saved or shown: this person's saved values and anything
   // shaped like a known token become "[hidden]", and a request for a connection becomes the form, not text.
   const hide = replyCleaner([turn.user_id]);
@@ -3755,7 +3758,7 @@ async function executePrivateTurn(turn, hooks, cfg) {
   const logs = logChat(chat, turn.user_id);
   if (logs && !chat.logTalk && mentionsLog(turn.text)) mutateState(state => { if (state.chats[turn.chat_id]) state.chats[turn.chat_id].logTalk = true; });
   const logNotes = logs ? logAgent.notes({ id: turn.user_id, ...user }, { chatId: turn.chat_id, entries: !!chat.logTalk || mentionsLog(turn.text) }) : "";
-  const instructions = [chatContext(chat), viaNote(turn), full ? connectionNotes(turn.user_id, turn.chat_id) : "", logNotes].filter(Boolean).join("\n\n");
+  const instructions = [chatContext(chat, handover.at), viaNote(turn), full ? connectionNotes(turn.user_id, turn.chat_id) : "", logNotes].filter(Boolean).join("\n\n");
   let assistantMessage;
   let todoFinished = false;
   const saveAssistant = content => {
@@ -3828,6 +3831,7 @@ async function executePrivateTurn(turn, hooks, cfg) {
       chatMediaStore().accept(turn.chat_id, "user", text, [], steerId);
       hooks.steered?.(steerId);
     };
+    await handover.ready();
     try {
       result = await mote(cfg).run({ lane, session: turn.session_id, text: input.text, images: input.images, notes: instructions, who: writerOf(user), cwd: workdir,
         earlier: mote(cfg).has(turn.session_id, lane, user) ? "" : earlierTalk(turn.chat_id, user.name, cfg),

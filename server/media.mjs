@@ -95,11 +95,11 @@ export function validateUploads(input = [], { imagesOnly = false, mediaOnly = fa
 // What the agent is sent for one message: the words, and the pictures as data URLs. Documents never become pictures,
 // whatever their type: the model rejects big images, and the bytes stay on disk for the agent's tools. A video's
 // bytes are not sent either; the agent is told it was shared.
-export function agentInput(text, attachments = [], { full = false } = {}) {
+export function agentInput(text, attachments = [], { full = false, at } = {}) {
   const documents = attachments.filter(a => a.file);
   const images = attachments.filter(a => !a.file && a.mime.startsWith("image/"));
   const videos = attachments.filter(a => !a.file && a.mime.startsWith("video/"));
-  const docNotice = documentNotice(documents, { full });
+  const docNotice = documentNotice(documents, { full, at });
   const notice = videos.length ? `[Servant shared video attachments: ${videos.map(a => `${JSON.stringify(a.name)} (${a.mime}, ${a.data.length} bytes, SHA-256 ${crypto.createHash("sha256").update(a.data).digest("hex")})`).join("; ")}]. The videos are available to people in this conversation. You have not received the video bytes and cannot inspect or describe their contents. Ask for a description or still frames if needed.` : "";
   return {
     text: [text, notice, docNotice].filter(Boolean).join("\n\n"),

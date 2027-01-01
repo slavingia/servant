@@ -122,6 +122,7 @@ What this does **not** do:
 - **The agents can use the model**, as much as your limits allow.
 - **`/l/` addresses pass the load balancer without a name.** A preview's page runs in a sandbox that sends no cookies. The address holds a random token that Servant gives to someone signed in; it ends after 30 minutes without use, 12 hours at most, or when they lose the chat. Anyone they give it to in that time sees the preview.
 - **Whoever manages the AWS account** can read everything here.
+- **Files given to the agent.** A document someone attaches, a message too long to send and a project's reference files are kept with the messages, where no agent can look. Before a reply starts, Servant puts copies in the folder of the person it is for, under `files/<chat>/`, and tells the agent that path. Deleting the chat deletes the copies (`server/agent-handover.mjs`).
 
 ## Size and cost
 
