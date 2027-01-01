@@ -110,6 +110,7 @@ Agents run code from the repository, and code its packages bring, so what they m
 | --- | --- |
 | One person's agent from another's | Each person has a user of the computer, made the first time they use the agent ([as-person](../deploy/aws/bin/as-person)). Their code, previews, and the agent's memory and sessions are in a folder only they and Servant can open. They don't see each other's processes. The firewall closes each person's preview ports to the others |
 | Agents from Servant's data | The messages, keys and settings belong to another user. An agent can't gain rights: `sudo` does nothing for it. A file it names is sent only if it is really in that person's folder |
+| Files meant for the agent | Attached documents, messages too long to send and a project's reference files are kept with the messages. Before a reply starts, Servant puts copies in that person's own folder, under `files/<chat>/`, and the agent is told that path. Deleting the chat deletes the copies |
 | Agents from the instance's role | The firewall lets only root and the broker ask for the role's credentials. IMDSv2 is required and answers go no further than the instance |
 | Agents from the keys | They ask the broker on localhost. It allows one model, one repository, and pushes only to `live/...` branches. Nobody can push to main from here |
 | Agents from your network | The instance has a network to itself, and agents can't reach private addresses at all |
@@ -122,7 +123,6 @@ What this does **not** do:
 - **The agents can use the model**, as much as your limits allow.
 - **`/l/` addresses pass the load balancer without a name.** A preview's page runs in a sandbox that sends no cookies. The address holds a random token that Servant gives to someone signed in; it ends after 30 minutes without use, 12 hours at most, or when they lose the chat. Anyone they give it to in that time sees the preview.
 - **Whoever manages the AWS account** can read everything here.
-- **Files given to the agent.** A document someone attaches, a message too long to send and a project's reference files are kept with the messages, where no agent can look. Before a reply starts, Servant puts copies in the folder of the person it is for, under `files/<chat>/`, and tells the agent that path. Deleting the chat deletes the copies (`server/agent-handover.mjs`).
 
 ## Size and cost
 
