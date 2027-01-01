@@ -112,7 +112,7 @@ Resources:
       CallbackURLs: [!Sub "https://${DomainName}/oauth2/idpresponse"]
       SupportedIdentityProviders: [COGNITO]
       PreventUserExistenceErrors: ENABLED
-  Fn::ForEach::People:
+  Fn::ForEach::SignIns:
     - Person
     - !Ref People
     - Person&{Person}:
