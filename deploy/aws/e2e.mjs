@@ -7,7 +7,7 @@
 //
 // It installs system services and writes to /srv, /opt and /etc. Never run it on a computer you use.
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -28,7 +28,8 @@ const github = await fakeGithub(dir, { token: SECRETS.github, files: { "app.txt"
 const near = port => `http://127.0.0.1:${port}`, url = near(door.port);
 const team = { ...JSON.parse(fs.readFileSync(path.join(REPO, "deploy/aws/team.example.json"), "utf8")), people: ["pat.tester@example.gov", "jo.park@example.gov"], previews: 3 };
 team.project.live = { install: ["node", "-e", "require('fs').writeFileSync('installed.txt','yes')"], command: ["node", "dev.mjs", "--port", "{port}"] };
-const install = () => { const r = spawnSync("/opt/servant/src/deploy/aws/install.sh", { stdio: "inherit" }); assert.equal(r.status, 0, "install.sh"); };
+// Not waited for in place: the stand-in for GitHub, which it copies from, is in this process.
+const install = async () => assert.equal(await new Promise(resolve => spawn("/opt/servant/src/deploy/aws/install.sh", { stdio: "inherit" }).on("exit", resolve)), 0, "install.sh");
 
 // One person, in a browser: what they ask for goes through the load balancer as them.
 function person(email) {
@@ -71,7 +72,7 @@ try {
   sh("git", "clone", "--quiet", REPO, "/opt/servant/src");
   fs.writeFileSync("/etc/servant/settings.json", JSON.stringify({ team, loadBalancer: LB, region: "us-east-1", suffix: "amazonaws.com",
     test: { publicUrl: url, metadata: near(metadata.port), bedrock: near(bedrock.port), github: near(github.port), githubApi: `${near(github.port)}/api`, githubToken: SECRETS.github, keys: near(door.keysPort) } }));
-  install();
+  await install();
   step("install.sh sets up a new computer");
 
   // 1. Who gets in.
@@ -137,7 +138,7 @@ try {
   // 6. A new computer with the old disk: its users are gone, and their files have only numbers for owners.
   sh("systemctl", "stop", "servant"); const before = [uidOf(pat), uidOf(jo)];
   for (const uid of before) sh("userdel", `person-${uid}`); fs.rmSync("/etc/servant/person", { recursive: true });
-  install();
+  await install();
   assert.match(await jo.say(joChat, "RUN: id -u"), new RegExp(`Output: ${uidOf(jo)}`)); assert.deepEqual([uidOf(pat), uidOf(jo)], before);
   step("installing again, with users to make again, gives each person back their own files");
 
