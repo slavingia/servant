@@ -186,10 +186,10 @@ async function ask(who, id, text) {
   for (let i = 0; i < 300; i++) { if (await replies() > had && !((await api(who, "GET", `chats/${id}/turns`)).body.turns || []).some(t => t.canStop)) return; await sleep(50); }
   assert.fail("the agent never finished");
 }
-async function started(who, projectId) {
+async function started(who, projectId, { open = true } = {}) {
   const made = await api(who, "POST", "chats", { projectId, mode: "live" });
   assert.equal(made.status, 201, JSON.stringify(made.body));
-  await opened(who, made.body.chat.id);
+  if (open) await opened(who, made.body.chat.id);
   return made.body.chat.id;
 }
 async function settled(who, id) {
@@ -309,4 +309,26 @@ test("someone taken off the project gets no more work from the agent there, and 
   assert.equal((await api("lee", "POST", `chats/${id}/live/open`)).status, 404);
   const gone = await api("ana", "POST", `chats/${id}/live/discard`);
   assert.equal(gone.status, 200, JSON.stringify(gone.body)); assert.equal(fs.existsSync(worktree), false);
+});
+
+test("a first message needs no running preview; when the app's copy can't be made it is kept, and says why at once", async () => {
+  // No preview was opened: the agent's copy is made for the message itself.
+  const id = await started("ana", "example-app", { open: false });
+  await ask("ana", id, "Make the heading say Pay early");
+  assert.equal(fs.readFileSync(path.join(root, `live-${liveShort(id)}`, "app.txt"), "utf8"), "Pay early\n");
+  assert.equal((await api("ana", "POST", `chats/${id}/live/discard`)).status, 200);
+  const broken = await started("ana", "example-app", { open: false }), moved = `${checkout}.away`, replies = agent.sent().length;
+  fs.renameSync(checkout, moved);
+  try {
+    const began = Date.now();
+    await ask("ana", broken, "Make the heading say Pay late").catch(() => {});
+    assert.ok(Date.now() - began < 20_000, "not after three minutes");
+  } finally { fs.renameSync(moved, checkout); }
+  assert.equal(agent.sent().length, replies);
+  assert.equal((await api("ana", "GET", `chats/${broken}/messages`)).body.messages.at(-1).text, "Make the heading say Pay late");
+  const [turn] = (await api("ana", "GET", `chats/${broken}/turns`)).body.turns;
+  assert.equal(turn.status, "failed"); assert.match(turn.problem, /^The agent couldn't start, because the app's copy isn't ready\. Example app's checkout was not found/);
+  assert.equal((await api("ana", "POST", `chats/${broken}/turns/${turn.id}/retry`)).status, 202);
+  for (let i = 0; i < 300 && agent.sent().length === replies; i++) await sleep(50);
+  assert.match(agent.sent().at(-1).text, /Make the heading say Pay late/);
 });

@@ -124,8 +124,9 @@ are ordinary messages.
 ## API and verification
 
 `POST /v1/chats/:id/messages` answers with SSE events: `turn`, `sent`, `status`,
-`step`, `delta`, `message`, `error` and `done`. `sent` is emitted only once mote
-has started for this reply and the local message is durable. Every event has a cursor.
+`step`, `delta`, `message`, `error` and `done`. `sent` is emitted once the
+message is saved, before the agent starts, so a reply that fails never takes the
+message with it. Every event has a cursor.
 `GET /v1/chats/:id/turns/:turnId/events?after=N` catches up from that cursor.
 `GET /v1/chats/:id/turns` lists recent state; chat lists and message reads include
 `latestTurn`. Partial messages have `pending`/`interrupted` and `turnId` fields.
@@ -142,6 +143,10 @@ chat on a limited agent and 409 when there is nothing to join: `steer_files`
 (the message has files), `steer_unsupported` (this reply cannot take one),
 `nothing_to_steer` (the reply already ended) or `steer_unavailable` (the message
 is no longer waiting). In each case the message keeps its place and runs next.
+A failed turn carries `problem`, the reason in words when Servant knows it.
+`POST .../turns/:turnId/retry` answers the same message again, with its files,
+without adding a second copy (202, or 409 `retry_unavailable` when that reply
+can't be asked for again).
 All endpoints use the existing authenticated encrypted transport.
 
 `server/agent-turns.test.mjs` verifies atomic deduplication, interrupted

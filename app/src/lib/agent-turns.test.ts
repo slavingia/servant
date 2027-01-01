@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { activeAgentTurn, inOrder, joinsReply, liveAgentLine, patientLine, queuedBelow, parseAgentTurn, readableSteps, replyTime, splitTurns, shortDuration, spokenDuration, withRead, workByMessage, workedFor, workingFor, type AgentTurn } from './agent-turns.ts';
+import { activeAgentTurn, agentTurnLabel, canRetry, inOrder, joinsReply, liveAgentLine, patientLine, queuedBelow, parseAgentTurn, readableSteps, replyTime, splitTurns, shortDuration, spokenDuration, withRead, workByMessage, workedFor, workingFor, type AgentTurn } from './agent-turns.ts';
 import { createAgentEventDecoder, type StreamEvent } from './agent-events.ts';
 
 const turn = { id: 'turn_1', chatId: 'chat_1', status: 'running', accepted: true, text: 'Prepare notes', assistantText: 'Ready', canStop: true, createdAt: 10, updatedAt: 20 };
@@ -248,4 +248,13 @@ test('the steps read like a retelling: what it worked on every time, a bare line
     { label: 'Thinking', at: 3 }, { label: 'Running a command', detail: 'git diff', at: 4 }, { label: 'Writing', at: 5 }];
   assert.deepEqual(readableSteps(owner).map(s => s.detail ?? s.label), ['Check the repo first', 'git status', 'git diff', 'Writing']);
   assert.deepEqual(readableSteps([]), []);
+});
+
+test('a failed reply says why when the server can, and can be asked again once its message is in the chat', () => {
+  const failed = parseAgentTurn({ ...turn, status: 'failed', problem: "The app's copy isn't ready" })!;
+  assert.equal(agentTurnLabel(failed), "The app's copy isn't ready");
+  assert.equal(agentTurnLabel(parseAgentTurn({ ...turn, status: 'failed' })!), "The agent couldn't finish");
+  assert.deepEqual(['failed', 'interrupted', 'cancelled', 'completed', 'running'].filter(status => canRetry(parseAgentTurn({ ...turn, status }))), ['failed', 'interrupted']);
+  assert.equal(canRetry(parseAgentTurn({ ...turn, status: 'failed', accepted: false })), false, 'an older server that lost the message');
+  assert.equal(canRetry(null), false);
 });

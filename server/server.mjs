@@ -1598,8 +1598,9 @@ function turnEnv(cfg, userId, scope) {
  */
 const checkedTools = (cfg, user) => (capabilitiesOn(cfg) && !ownerUnchecked(cfg, user) ? "bash,mcp" : undefined);
 // What was said in a chat before mote kept it (a chat begun on an earlier agent): the last of it, in plain lines.
-function earlierTalk(chatId, personName, cfg, limit = 12000) {
-  const lines = chatMediaStore().history(chatId).filter(m => m.text).map(m => `${m.role === "assistant" ? cfg.agentName || "Agent" : personName || "Person"}: ${m.text}`);
+// `asking` is the message being answered, which the agent is sent in its own right.
+function earlierTalk(chatId, personName, cfg, asking, limit = 12000) {
+  const lines = chatMediaStore().history(chatId).filter(m => m.text && m.id !== asking).map(m => `${m.role === "assistant" ? cfg.agentName || "Agent" : personName || "Person"}: ${m.text}`);
   let kept = [], size = 0;
   for (const line of lines.reverse()) { if (size + line.length > limit) break; kept.unshift(line); size += line.length; }
   return kept.join("\n\n");
@@ -3596,6 +3597,16 @@ async function handle(req, res, cfg) {
       ownTurn(parts[4]);
       return send(res, 200, { turn: agentTurns.requestStop(parts[4]) });
     }
+    // Ask again for a reply that failed or was cut off: the same message, its files included.
+    if (method === "POST" && parts[5] === "retry" && parts.length === 6) {
+      await readAuthorizedBody(req);
+      const { user: asker, device: from } = ownTurn(parts[4]);
+      requireLiveProject(readState().chats[chat.id], asker);
+      if (usageStore().overLimit(asker)) return fail(res, 429, "usage_limit", limitText(asker));
+      const turn = agentTurns.retry(parts[4], { device: from, attachments: chatMediaStore().resendable(agentTurns.messageOf(parts[4])) });
+      if (privateTimer) void agentTurns.processNext();
+      return send(res, 202, { turn });
+    }
     if (method === "POST" && parts[5] === "steer" && parts.length === 6) {
       await readAuthorizedBody(req);
       ownTurn(parts[4]);
@@ -3734,9 +3745,14 @@ function streamPrivateTurn(req, res, turnId, authorize, after = 0) {
 
 /**
  * The folder a live prototype's agent works in. A new chat's worktree takes a few seconds to make, so a first message
- * waits for it. A reply never starts anywhere else: with no worktree, the turn fails and says so.
+ * waits for it. A reply never starts anywhere else: with no worktree, the turn fails and says so. It needs no running
+ * preview, so this process makes it itself; a separate worker waits for the server's.
  */
 async function liveWorkdir(chat, cfg, { waitMs = 180_000 } = {}) {
+  if (privateTimer && !live(cfg).ready(chat.id)) {
+    try { await live(cfg).makeWorktree(chat.id, projectFor(readState().users[chat.userId], chat.projectId) || projects().byId(chat.projectId)); }
+    catch (error) { throw requestError(409, "agent_error", `The agent couldn't start, because the app's copy isn't ready. ${String(error.message).slice(0, 300)}`); }
+  }
   const until = Date.now() + waitMs;
   while (!live(cfg).ready(chat.id)) {
     if (Date.now() > until) throw requestError(409, "agent_error", "The app's copy isn't ready yet. Open the chat, wait for the preview to start, then send this again");
@@ -3752,6 +3768,9 @@ async function executePrivateTurn(turn, hooks, cfg) {
   if (!user || !device || (chat.role === "owner" && user.role !== "owner")) throw requestError(403, "forbidden", "Access changed before this turn started");
   // Someone moved to Researcher can't keep using an older chat that runs on the full or member agent.
   if (user.role !== "owner" && agentTierOf(user) === RESEARCHER_TIER && chat.role !== "researcher") throw requestError(403, "forbidden", "Your access changed. Start a new chat");
+  // Kept from here on: whatever stops the reply, what the person said stays in the chat, and they can ask again.
+  const message = chatMediaStore().accept(turn.chat_id, "user", turn.text, turn.attachments, turn.retry_of || turn.id), asking = message.id;
+  hooks.emit("sent", { message });
   requireLiveProject(chat, user);
   const lane = agentFor({ role: turn.role }, cfg);
   if (!lane) throw requestError(502, "agent_error", "The agent is unavailable");
@@ -3813,8 +3832,6 @@ async function executePrivateTurn(turn, hooks, cfg) {
     const latest = readState();
     requireChatParticipant(latest, turn.user_id, turn.chat_id);
     if (!Object.values(latest.devices).some(d => d.id === turn.device_id && d.userId === turn.user_id && !d.revokedAt)) throw requestError(401, "unauthorized", "Device removed");
-    const message = chatMediaStore().accept(turn.chat_id, "user", turn.text, turn.attachments, turn.id);
-    hooks.emit("sent", { message });
   };
   // One live line for what the agent is doing right now. Only changes are
   // journaled, so a long reply doesn't write a status per token.
@@ -3852,7 +3869,7 @@ async function executePrivateTurn(turn, hooks, cfg) {
     await handover.ready();
     try {
       result = await mote(cfg).run({ lane, session: turn.session_id, text: input.text, images: input.images, notes: instructions, who: writerOf(user), cwd: workdir,
-        earlier: mote(cfg).has(turn.session_id, lane, user) ? "" : earlierTalk(turn.chat_id, user.name, cfg),
+        earlier: mote(cfg).has(turn.session_id, lane, user) ? "" : earlierTalk(turn.chat_id, user.name, cfg, asking),
         env: full ? turnEnv(cfg, turn.user_id, turn.chat_id) : {}, tools: full ? checkedTools(cfg, user) : undefined, onAccepted, onEvent, checkpoint: hooks.checkpoint, controls: hooks.controls, steered });
     } catch (error) {
       // A reply that broke off keeps every word that arrived, the ones still held for cleaning included.

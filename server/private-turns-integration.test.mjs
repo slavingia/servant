@@ -430,3 +430,24 @@ test('A heart can be put on an agent chat reply and taken back', { timeout: 1500
   assert.equal((await f.api(`/v1/chats/chat/messages/${reply.id}/reactions`, 'POST', { emoji: '🍕', active: true })).status, 400);
   assert.equal((await f.api('/v1/chats/chat/messages/msg_nope/reactions', 'POST', { emoji: '❤️', active: true })).status, 404);
 });
+
+test('a message stays in the chat when its reply fails, and Retry asks it again once, with its files', { timeout: 20000 }, async t => {
+  const f = await fixture(t);
+  const sent = await f.api('/v1/chats/chat/messages', 'POST', { text: 'Write the cover letter', attachments: [{ name: 'notes.txt', data: Buffer.from('keep this').toString('base64') }], requestId: 'request_letter' }); await sent.body.cancel();
+  f.agent.crash(await f.run(0));
+  const failed = await until(async () => { const turn = await f.latest(); return turn.status === 'failed' && turn; });
+  assert.equal(failed.accepted, true); assert.equal(failed.problem, "The agent didn't answer. Try again", 'the reason is still there after the stream has ended');
+  const said = async () => (await (await f.api('/v1/chats/chat/messages')).json()).messages.filter(m => m.role === 'user').map(m => [m.text, m.attachments.length]);
+  assert.deepEqual(await said(), [['Write the cover letter', 1]]);
+  const retry = (id, user) => f.api(`/v1/chats/chat/turns/${id}/retry`, 'POST', {}, user);
+  assert.equal((await retry(failed.id, 'stranger')).status, 403);
+  assert.equal((await retry(failed.id)).status, 202);
+  assert.equal((await retry(failed.id)).status, 409, 'pressed twice, it is asked once');
+  const again = await f.run(1);
+  assert.match(again.said, /^Write the cover letter/); assert.match(again.said, /notes\.txt/);
+  assert.equal(again.text.split('Write the cover letter').length, 2, 'the agent is not also told it as something said earlier');
+  f.finish(again, 'Here it is');
+  await until(async () => (await f.latest()).status === 'completed');
+  assert.deepEqual(await said(), [['Write the cover letter', 1]], 'the message is not repeated');
+  assert.equal((await retry(failed.id)).status, 409, 'the chat has moved on');
+});

@@ -127,7 +127,7 @@ test("image-only private sends acknowledge stable media and the agent's images s
   assert.equal((await api("GET", `/v1/attachments/${accepted.attachments[0].id}`, token)).status, 404);
 });
 
-test("rejected uploads and an agent that cannot start never acknowledge; accepted images remain durable if the agent then fails", async () => {
+test("a rejected upload is never acknowledged; a message and its picture are kept when the agent cannot start or fails", async () => {
   const token = await pair("Delivery states"), c = await chat(token), route = `/v1/chats/${c.id}`;
   const before = turns().length;
   assert.equal((await api("POST", route + "/messages", token, { attachments: [{ name: "pretend.png", data: "not base64!" }] })).status, 400);
@@ -136,14 +136,14 @@ test("rejected uploads and an agent that cannot start never acknowledge; accepte
     setMode("cannot-start");
     const rejected = events((await api("POST", route + "/messages", token, { attachments: [upload] })).text);
     assert.ok(rejected.some(e => e.event === "error"));
-    assert.ok(!rejected.some(e => e.event === "sent"));
-    assert.deepEqual((await api("GET", route + "/messages", token)).json.messages, []);
+    const waiting = rejected.find(e => e.event === "sent").data.message;
+    assert.deepEqual((await api("GET", route + "/messages", token)).json.messages, [waiting]);
     assert.equal(turns().length, before);
     setMode("fail-after-accept");
     const failed = events((await api("POST", route + "/messages", token, { attachments: [upload] })).text);
     const accepted = failed.find(e => e.event === "sent").data.message;
     assert.ok(failed.some(e => e.event === "error"));
-    assert.deepEqual((await api("GET", route + "/messages", token)).json.messages, [accepted]);
+    assert.deepEqual((await api("GET", route + "/messages", token)).json.messages, [waiting, accepted]);
     assert.equal((await api("GET", `/v1/attachments/${accepted.attachments[0].id}`, token)).json.data, png);
   } finally { setMode("normal"); }
 });

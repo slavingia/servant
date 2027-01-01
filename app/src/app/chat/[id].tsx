@@ -31,7 +31,7 @@ import { mediaEmbeds } from "../../lib/media-embed";
 import { tweetIds } from "../../lib/tweet-embed";
 import { MessageConnectCard } from "../../components/ConnectionCard";
 import { refusedByServer } from "../../lib/send-refusal";
-import { activeAgentTurn, agentTurnLabel, inOrder, joinsReply, liveAgentLine, queuedBelow, splitTurns, withRead, workByMessage, workedFor, type AgentStep, type AgentTurn } from "../../lib/agent-turns";
+import { activeAgentTurn, agentTurnLabel, canRetry, inOrder, joinsReply, liveAgentLine, queuedBelow, splitTurns, withRead, workByMessage, workedFor, type AgentStep, type AgentTurn } from "../../lib/agent-turns";
 import { reuseEqual, sameEntries } from "../../lib/reuse-equal";
 import { useStableCallback } from "../../lib/stable-callback";
 import { AgentProgress, AgentWorked } from "../../components/AgentSteps";
@@ -960,7 +960,8 @@ function ChatConversation({ account }: { account: Account }) {
           else if (e.type === "status") setStatus(e.text);
           else if (e.type === "error") {
             failed = true;
-            setSendError(e.message);
+            // The message is in the chat: what went wrong is said on the line under it, beside Try again.
+            if (!accepted) setSendError(e.message);
             update((r) => ({ ...r, pending: false, failed: true }));
           }
           else if (e.type === "done") { update((r) => ({ ...r, pending: false })); setTimeout(refreshUsage, 1500); }
@@ -1019,6 +1020,14 @@ function ChatConversation({ account }: { account: Account }) {
     setWaiting(w => w.filter(t => t.id !== target.id));
     try { await api.stopAgent(account, String(id), target.id); } catch { /* refresh restores it */ }
     void refreshTurns();
+  };
+
+  const retry = async () => {
+    if (!turn || actionBusy) return;
+    setActionBusy(true); setActionError(null); setSendError(null);
+    try { await api.retryAgent(account, String(id), turn.id); await refreshTurns(); }
+    catch (e) { if (mounted.current) setActionError(e instanceof Error ? e.message : "Couldn't ask again. Check your connection and try again."); }
+    finally { if (mounted.current) setActionBusy(false); }
   };
 
   const stop = async () => {
@@ -1225,7 +1234,7 @@ function ChatConversation({ account }: { account: Account }) {
         {forwarding ? <ForwardSheet target={forwarding} onClose={() => setForwarding(null)} /> : null}
         {chatUsage?.total ? <Text accessibilityLabel={`This conversation has used ${formatTokens(chatUsage.total)} tokens, about ${formatCost(estimateCost(chatUsage.input, chatUsage.output))} estimated`} style={styles.usageLine}>{formatTokens(chatUsage.total)} tokens · about {formatCost(estimateCost(chatUsage.input, chatUsage.output))}</Text> : null}
         {sendError ? <Text accessibilityRole="alert" style={styles.sendError}>{sendError}</Text> : null}
-        {turn && ['cancelled', 'interrupted', 'failed'].includes(turn.status) ? <View style={styles.turnStatus}><Text accessibilityLiveRegion="polite" style={styles.turnLabel}>{agentTurnLabel(turn)}</Text></View> : null}
+        {turn && ['cancelled', 'interrupted', 'failed'].includes(turn.status) ? <View style={styles.turnStatus}><Text accessibilityLiveRegion="polite" style={[styles.turnLabel, styles.turnCopy]}>{agentTurnLabel(turn)}</Text>{canRetry(turn) && !waiting.length && !busy ? <Button compact kind="secondary" label="Try again" accessibilityLabel="Ask the agent again" busy={actionBusy} onPress={() => void retry()} /> : null}</View> : null}
         {actionError ? <Text accessibilityRole="alert" style={styles.sendError}>{actionError}</Text> : null}
         {commandNote ? <Text accessibilityLiveRegion="polite" selectable style={styles.commandNote} onPress={() => setCommandNote(null)}>{commandNote}</Text> : null}
         {pendingForward && messages !== null && !loadError ? <View testID="forward-draft" style={styles.forwardDraft}>
