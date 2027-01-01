@@ -83,6 +83,8 @@ The page is served with the same `sandbox` policy as prototypes and app previews
 
 The development server itself listens on `127.0.0.1` only.
 
+**An app with cookies.** A page with no origin sends no cookies, so an app that signs people in with them can't work in the sandbox by itself. For a project with `"cookies": true`, Servant keeps the app's cookies in its own memory, apart for each person and each preview, and adds them to what it asks the development server. The browser is never given them, Servant's own cookies and headers still never reach the app, and they are gone when Servant restarts. Whoever has the preview's address in the time it works has the sign-in too, as with everything else the preview shows, so use made-up accounts only.
+
 ## Limits
 
 - At most `livePrototypes.max` development servers run at once (2 unless set). Starting one more stops the one that has gone longest without use if nobody has it open and its agent is not working; otherwise the new one waits and the chat says so.
@@ -116,6 +118,7 @@ In `projects.json`, a project with a `path` gets a `live` block:
 - `install` and `command` run in that folder. `{port}` is replaced with the port the server picked. Both have the defaults shown.
 - `env` is added to the development server's environment. Use it to make the app run on sample data: a live preview must never sign in to real accounts. The server also sets `EXPO_NO_TELEMETRY=1`, `EXPO_NO_DOTENV=1` (a `.env` on the server is not read) and `BROWSER=none`, passes none of its own `SERVANT_` variables, and removes `CI`: with `CI` set, Expo does not watch files and nothing would update.
 - `"frame": "desktop"` is for an app made for a wide screen, such as a website: its preview opens filling the panel (up to 1,440 wide) instead of held to a phone's outline. Without it the app opens at phone size. Either way **Full width** / **Phone size** above the preview switches, so a responsive app can be looked at both ways; the choice lasts until the panel is closed.
+- `"cookies": true` is for an app that answers with whole pages and signs people in with cookies, such as a Rails one. See [Isolation](#isolation). Without it the app's cookies are dropped.
 - `checks` run, in order, before a merge to main. Each has a `command` and an optional `name` and `cwd` (a folder inside the repository; the app's folder unless set).
 
 The server's own settings, in `config.json`, all optional:

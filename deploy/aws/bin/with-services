@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Runs a command with a PostgreSQL and a Redis of its own (docs/aws.md):   with-services <command> [arguments]
+#
+# They belong to whoever runs it and to the folder it is run in: one preview's data is never another's. They listen on
+# sockets in a folder only that person can open, and on no port. The data stays from one start to the next; both end with
+# the command. The command finds them by PGHOST and PGUSER, and REDIS_SOCKET.
+set -euo pipefail
+[[ $# -gt 0 ]] || { echo "with-services: say what to run" >&2; exit 2; }
+for d in /opt/servant/ruby/bin /usr/lib/postgresql/*/bin; do [[ ! -d "$d" ]] || PATH="$d:$PATH"; done
+export GEM_HOME="$HOME/gems"; export PATH="$GEM_HOME/bin:$PATH"
+at="$HOME/services/$(printf %s "$PWD" | openssl dgst -sha256 -r | cut -c1-12)"
+umask 077; mkdir -p "$at/run"; chmod 700 "$HOME/services" "$at"
+export PGHOST="$at/run" PGUSER=app PGDATABASE=postgres REDIS_SOCKET="$at/run/redis.sock"
+mine=()
+stop() { trap - EXIT; for p in "${mine[@]}"; do kill -INT "$p" 2>/dev/null || true; done; for p in "${mine[@]}"; do wait "$p" 2>/dev/null || true; done; }
+trap stop EXIT; trap 'exit 143' TERM INT
+# Already there when something else in this folder started them, such as the preview while tests run.
+if ! pg_isready -q; then
+  [[ -f "$at/postgres/PG_VERSION" ]] || { rm -rf "$at/postgres"; initdb -D "$at/postgres" -U app --auth=trust --encoding=UTF8 --no-sync >/dev/null; }
+  postgres -D "$at/postgres" -k "$at/run" -c listen_addresses= -c shared_buffers=64MB -c max_connections=60 -c fsync=off >"$at/postgres.log" 2>&1 & mine+=($!)
+fi
+if ! redis-cli -s "$REDIS_SOCKET" ping >/dev/null 2>&1; then
+  redis-server --port 0 --unixsocket "$REDIS_SOCKET" --dir "$at" --save '' --appendonly no >"$at/redis.log" 2>&1 & mine+=($!)
+fi
+for _ in $(seq 100); do pg_isready -q && redis-cli -s "$REDIS_SOCKET" ping >/dev/null 2>&1 && break; sleep 0.2; done
+pg_isready -q || { tail -n 20 "$at/postgres.log" >&2; echo "with-services: PostgreSQL did not start" >&2; exit 1; }
+umask 027
+"$@" & child=$!
+trap 'kill -TERM "$child" 2>/dev/null; wait "$child" 2>/dev/null; exit 143' TERM INT
+code=0; wait "$child" || code=$?
+exit "$code"

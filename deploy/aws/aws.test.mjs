@@ -116,6 +116,7 @@ test("a team can have several projects, and each is set up, checked and named", 
   assert.match(problems({ ...example, projects: [{ ...other, repo: "nowhere" }] }).join(), /project.repo/); assert.match(problems({ ...example, projects: [{ ...other, token: "x" }] }).join(), /"token" doesn't belong/);
   assert.match(problems({ ...example, projects: [{ ...other, id: example.project.id }] }).join(), /same "id"/); assert.match(problems({ ...example, projects: {} }).join(), /a list/); assert.match(problems({ ...example, projects: [null] }).join(), /an object/);
   assert.match(agentHome(team).soul, /Example app and Other app/);
+  assert.deepEqual(problems({ ...team, ruby: "3.4.10" }), []); for (const ruby of ["3.4", "latest", "3.4.10; reboot", 3]) assert.match(problems({ ...team, ruby }).join(), /a whole version/);
   const data = fs.mkdtempSync(path.join(os.tmpdir(), "projects-")); t.after(() => fs.rmSync(data, { recursive: true }));
   configure({ team, publicUrl: "https://servant.example.gov", data, memoryGb: 16 }); configure({ team, publicUrl: "https://servant.example.gov", data, memoryGb: 16 });
   const made = JSON.parse(fs.readFileSync(path.join(data, "projects.json"), "utf8")).projects;

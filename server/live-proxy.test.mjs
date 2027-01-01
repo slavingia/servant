@@ -7,7 +7,7 @@ import path from "node:path";
 import net from "node:net";
 import { spawn } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
-import { LIVE_QUIET_EXTENSIONS, LIVE_SHIM, liveHtml, liveTarget, proxyLive, proxyLiveUpgrade } from "./live-proxy.mjs";
+import { LIVE_QUIET_EXTENSIONS, LIVE_SHIM, keepCookies, liveHtml, liveTarget, proxyLive, proxyLiveUpgrade } from "./live-proxy.mjs";
 import { FAKE_DEV_SERVER } from "./live-fixture.mjs";
 
 const TOKEN = "0123456789abcdef0123456789abcdef";
@@ -156,6 +156,31 @@ test("the hot reload socket goes through, both ways, without the person's cookie
   assert.equal(closers.size, 0);
   const refused = new WebSocket(`${origin.replace("http", "ws")}/hot`);
   await new Promise(resolve => { refused.onerror = resolve; refused.onopen = () => assert.fail("a socket with no token was let in"); });
+});
+
+test("an app that signs people in with cookies has them kept here, and the browser never gets them", async t => {
+  const jars = { pat: new Map(), jo: new Map() };
+  const app = http.createServer((req, res) => {
+    const at = `http://localhost:${app.address().port}`, who = /session=(\w+)/.exec(req.headers.cookie || "")?.[1];
+    if (req.method === "POST" && req.url === "/sign-in") { assert.equal(req.headers.origin, at); res.writeHead(302, { "Set-Cookie": ["session=pat; path=/; HttpOnly", "seen=1"], Location: `${at}/account` }); return res.end(); }
+    if (req.url === "/sign-out") { res.writeHead(302, { "Set-Cookie": "session=; Max-Age=0", Location: `${at}` }); return res.end(); }
+    res.writeHead(200, { "Content-Type": "text/html" }); res.end(`<html><head></head><body>${who ? `Hello ${who}` : "Sign in"}<form action="/sign-in" method="post"></form><a href="${at}/help?a=1">Help</a><a href="https://example.gov:${app.address().port}/">Out</a>${req.method}</body></html>`);
+  });
+  const front = http.createServer((req, res) => proxyLive(req, res, { port: app.address().port, path: liveTarget(req.url).path, token: TOKEN, cookies: jars[req.headers["x-person"]] ?? null }));
+  for (const s of [app, front]) { await new Promise(r => s.listen(0, "127.0.0.1", r)); t.after(() => s.close()); }
+  const ask = (person, route, options = {}) => fetch(`http://127.0.0.1:${front.address().port}/l/${TOKEN}${route}`, { redirect: "manual", ...options, headers: { "X-Person": person, Cookie: "servant=secret", ...options.headers } });
+  const first = await (await ask("pat", "/")).text();
+  assert.match(first, /Sign in/); assert.match(first, new RegExp(`action="/l/${TOKEN}/sign-in"`)); assert.match(first, new RegExp(`href="/l/${TOKEN}/help\\?a=1"`), "its own whole address is put under the prefix"); assert.match(first, /href="https:\/\/example\.gov:/);
+  const signedIn = await ask("pat", "/sign-in", { method: "POST", body: "a=1", headers: { Origin: "null" } });
+  assert.equal(signedIn.headers.get("location"), `/l/${TOKEN}/account`); assert.equal(signedIn.headers.get("set-cookie"), null);
+  assert.match(await (await ask("pat", "/account")).text(), /Hello pat/);
+  assert.match(await (await ask("jo", "/account")).text(), /Sign in/, "someone else with the same preview open is not signed in");
+  assert.match(await (await ask("none", "/account")).text(), /Sign in/, "a project that didn't ask has no cookies kept");
+  assert.equal((await ask("pat", "/account", { method: "PUT" })).status, 200); assert.equal((await ask("none", "/account", { method: "PUT" })).status, 405);
+  assert.equal((await ask("pat", "/sign-out")).headers.get("location"), `/l/${TOKEN}/`);
+  assert.deepEqual([...jars.pat], [["seen", "1"]]);
+  keepCookies(jars.jo, ["a=b=c; Expires=Thu, 01 Jan 1970 00:00:00 GMT", "noname", "=x", "ok=b=c; Expires=Fri, 01 Jan 2100 00:00:00 GMT"]); assert.deepEqual([...jars.jo], [["ok", "b=c"]]);
+  keepCookies(jars.jo, Array.from({ length: 200 }, (_, i) => `n${i}=1`)); assert.equal(jars.jo.size, 60);
 });
 
 test("a development server that is not there is a 502 in words", async t => {

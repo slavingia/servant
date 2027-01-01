@@ -3,6 +3,7 @@
 //   node settings.mjs check|get|line team.json    on your computer, for deploy.sh
 //   node settings.mjs fetch                       on the server, as root: the stack's settings into /etc/servant
 //   node settings.mjs projects                    on the server: each project's id and repository, one a line
+//   node settings.mjs ruby                        on the server: the version of Ruby the team's projects need, if any
 //   node settings.mjs write                       on the server, as "servant": Servant's own settings from them
 // Running it again changes what the team file names and leaves the rest, such as people added in the app.
 import fs from "node:fs";
@@ -38,6 +39,7 @@ export function problems(team) {
     need(/^[\w.-]+\/[\w.-]+$/.test(project.repo || ""), '"project.repo": owner/name on GitHub');
     need(!project.workflow || project.workflow === "pr", '"project.workflow": only "pr" here. The server can open pull requests and can\'t push to main');
   }
+  need(team.ruby === undefined || /^\d{1,2}\.\d{1,2}\.\d{1,2}$/.test(team.ruby), '"ruby": a whole version, such as "3.4.10"');
   for (const key of ["id", "repo"]) need(new Set(projects.map(p => String(p?.[key]).toLowerCase())).size === projects.length, `"projects": two have the same "${key}"`);
   for (const key of ["key", "token", "secret", "password"]) need(!(key in team) && !projects.some(p => p && typeof p === "object" && key in p), `"${key}" doesn't belong in this file (docs/aws.md)`);
   need(JSON.stringify(team).length < 3200, "it is too long: 3200 characters at most");
@@ -95,6 +97,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     write(path.join(ETC, "settings.json"), { ...JSON.parse(got.Parameter.Value), region, suffix }, 0o644);
   } else if (what === "projects") {
     for (const p of projectsOf(read(path.join(ETC, "settings.json")).team)) console.log(`${p.id} ${p.repo}`);
+  } else if (what === "ruby") {
+    console.log(read(path.join(ETC, "settings.json")).team.ruby || "");
   } else if (what === "home") {
     const { team } = read(path.join(ETC, "settings.json")), { config, soul } = agentHome(team);
     fs.mkdirSync(path.join(ETC, "person"), { recursive: true, mode: 0o755 });

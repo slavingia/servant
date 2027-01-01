@@ -48,6 +48,10 @@ function mend(n){if(!n||n.nodeType!==1)return;var t=n.tagName;
 if(t==="STYLE"){var c=n.textContent,d=css(c);if(d!==c)n.textContent=d;return}
 if(t!=="A"){["src","poster"].concat(t==="LINK"?["href"]:[]).forEach(function(k){var v=n.getAttribute(k);if(v&&fix(v)!==v)sa.call(n,k,fix(v))})}
 var s=n.getAttribute("style");if(s&&css(s)!==s)sa.call(n,"style",css(s))}
+function form(n,b){try{var at=b&&b.getAttribute("formaction"),t=at!=null?b:n,k=at!=null?"formaction":"action",v=at!=null?at:n.getAttribute("action");
+if(!v){var x=new URL(location.href);x.searchParams.delete("__l");v=x.pathname+x.search}var to=fix(v);if(to!==t.getAttribute(k))sa.call(t,k,to)}catch(e){}}
+document.addEventListener("submit",function(e){form(e.target,e.submitter)},true);
+if(window.HTMLFormElement){var fs=HTMLFormElement.prototype.submit;HTMLFormElement.prototype.submit=function(){form(this);return fs.call(this)}}
 new MutationObserver(function(l){l.forEach(function(m){if(m.type==="attributes")mend(m.target);else if(m.type==="characterData")mend(m.target.parentNode);else [].forEach.call(m.addedNodes,function(n){if(n.nodeType===3)return mend(n.parentNode);mend(n);if(n.querySelectorAll)[].forEach.call(n.querySelectorAll("[src],[style],link[href],style"),mend)})})}).observe(document.documentElement,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:["src","href","style","poster"]});
 })()`;
 
@@ -75,11 +79,32 @@ export function liveTarget(rawUrl) {
   return { token, path: url.pathname + url.search, page: true, bare: false };
 }
 
+// An app that answers with whole pages, such as a Rails one, signs people in with cookies, and a sandboxed page sends
+// none. For a project that says so (`cookies` in its live block) they are kept here, in memory, for each person and
+// preview: the app's own cookies go to the app and nowhere else, and the page never has them (docs/live-prototyping.md).
+const COOKIES_MAX = 60, COOKIE_MAX = 8192;
+export function keepCookies(jar, lines, now = Date.now()) {
+  for (const line of [lines || []].flat()) {
+    const [pair, ...rest] = String(line).split(";"), at = pair.indexOf("="), name = pair.slice(0, at).trim();
+    if (at < 1 || pair.length > COOKIE_MAX || /[\x00-\x1f\x7f]/.test(pair)) continue;
+    const said = key => rest.map(r => r.trim()).find(r => r.toLowerCase().startsWith(`${key}=`))?.slice(key.length + 1);
+    const age = said("max-age"), until = said("expires");
+    jar.delete(name);
+    if (age !== undefined ? !(Number(age) > 0) : until && Date.parse(until) <= now) continue;
+    jar.set(name, pair.slice(at + 1).trim());
+    if (jar.size > COOKIES_MAX) jar.delete(jar.keys().next().value);
+  }
+}
+
+/** An address of the development server's own, as a path; anything else as it is. */
+const ownPath = (address, port) => { const own = new RegExp(`^https?://(?:localhost|127\\.0\\.0\\.1):${Number(port)}(?=[/?#]|$)`, "i"); return own.test(address) ? address.replace(own, "").replace(/^(?!\/)/, "/") : address; };
+
 /** A page from the development server, made to work under /l/<token>/: root addresses in its tags, then our scripts first. */
-export function liveHtml(text, token) {
+export function liveHtml(text, token, port = 0) {
   const prefix = `/l/${token}`;
   const fixed = String(text)
-    .replace(/(\s(?:src|href|poster)=["'])\/(?!\/)/gi, (whole, start) => `${start}${prefix}/`)
+    .replace(/(\s(?:src|href|action|formaction)=["'])(https?:\/\/[^"'\s>]+)/gi, (whole, start, address) => port ? start + ownPath(address, port) : whole)
+    .replace(/(\s(?:src|href|poster|action|formaction)=["'])\/(?!\/)/gi, (whole, start) => `${start}${prefix}/`)
     .replace(/url\((["']?|&quot;|&#x27;)\/(?!\/)/g, (whole, quote) => `url(${quote}${prefix}/`);
   const first = `${STORAGE}<script data-servant-live data-prefix="${prefix}">${LIVE_SHIM}</script><script data-servant-quiet>${LIVE_QUIET_EXTENSIONS}</script>`;
   const bridge = BRIDGE.replace("<script data-servant-bridge>", `<script data-servant-bridge data-base="">`);
@@ -112,19 +137,22 @@ const plain = (req, res, status, body, headers = {}) => {
 };
 
 /** Pass one request to the development server on `port`. `path` is what to ask it for (liveTarget). */
-export function proxyLive(req, res, { port, path, token }) {
-  const method = req.method || "GET";
+export function proxyLive(req, res, { port, path, token, cookies = null }) {
+  const method = req.method || "GET", methods = ["GET", "HEAD", "POST", ...(cookies ? ["PUT", "PATCH", "DELETE"] : [])], allowed = [...methods, "OPTIONS"].join(", ");
   if (method === "OPTIONS") {
-    res.writeHead(204, { ...OURS, "Access-Control-Allow-Methods": "GET, HEAD, POST, OPTIONS", "Access-Control-Allow-Headers": req.headers["access-control-request-headers"] || "*", "Access-Control-Max-Age": "600", "Cache-Control": "no-store" });
+    res.writeHead(204, { ...OURS, "Access-Control-Allow-Methods": allowed, "Access-Control-Allow-Headers": req.headers["access-control-request-headers"] || "*", "Access-Control-Max-Age": "600", "Cache-Control": "no-store" });
     return res.end();
   }
-  if (!["GET", "HEAD", "POST"].includes(method)) return plain(req, res, 405, "Method not allowed", { Allow: "GET, HEAD, POST, OPTIONS" });
+  if (!methods.includes(method)) return plain(req, res, 405, "Method not allowed", { Allow: allowed });
   const headers = upstreamHeaders(req, port);
+  if (cookies?.size) headers.cookie = [...cookies].map(([name, value]) => `${name}=${value}`).join("; ");
   // Pages are changed on the way back, so they are asked for as they are, not compressed.
   headers["accept-encoding"] = "identity";
   const upstream = http.request({ host: "127.0.0.1", port, method, path, headers, agent: false }, incoming => {
     const kept = {};
     for (const [name, value] of Object.entries(incoming.headers)) if (!NOT_KEPT(name)) kept[name] = value;
+    if (cookies) keepCookies(cookies, incoming.headers["set-cookie"]);
+    if (typeof kept.location === "string") kept.location = ownPath(kept.location, port);
     // A redirect to a root path stays in the preview.
     if (typeof kept.location === "string" && /^\/(?!\/)/.test(kept.location)) kept.location = `/l/${token}${kept.location}`;
     const html = /^text\/html\b/i.test(incoming.headers["content-type"] || "");
@@ -141,7 +169,7 @@ export function proxyLive(req, res, { port, path, token }) {
     incoming.on("error", () => { if (!res.headersSent) plain(req, res, 502, "The app's development server stopped answering"); else res.destroy(); });
     incoming.on("end", () => {
       if (res.headersSent) return;
-      const body = Buffer.from(liveHtml(Buffer.concat(chunks).toString("utf8"), token));
+      const body = Buffer.from(liveHtml(Buffer.concat(chunks).toString("utf8"), token, port));
       delete kept["content-length"]; delete kept["content-encoding"]; delete kept.etag; delete kept["last-modified"];
       res.writeHead(incoming.statusCode || 200, { ...kept, "content-length": String(body.length), "cache-control": "no-store", ...OURS, "Content-Security-Policy": SANDBOX });
       res.end(body);
