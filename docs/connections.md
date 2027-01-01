@@ -4,6 +4,8 @@ A connection is a person's own login for a tool their agent works with: a GitHub
 
 Without connections, every person's agent works with whatever the server's own account is signed in to: one GitHub login for everyone. Whatever that login can reach, anyone's agent can reach, and the tool's own history says the server did it. A connection closes that gap one person at a time. Nothing changes for someone who has not connected a tool.
 
+**On AWS** ([aws.md](aws.md#one-agent-for-the-team)) the team's agent is one user of the computer, and one person's reply could read what another's was given. So no connection is used there, and the screen says so. What was saved before stays until its person removes it.
+
 ## What a person sees
 
 When the agent needs a tool the person has not connected, its reply carries a form:

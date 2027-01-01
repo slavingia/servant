@@ -15,6 +15,21 @@ export const personDir = person => {
   return path.join(process.env.SERVANT_PEOPLE || "/srv/servant/people", person);
 };
 
+/**
+ * Whose user the agent works as when it answers `person`. Where SERVANT_AGENT_USER names one, the team has one agent: one
+ * user, one memory and one set of files for everyone, and mote's `--user` says who is writing. Without it each person's
+ * agent is their own. A folder that is already someone's (`at`: a prototype begun before the team had one agent) is
+ * worked in as its owner, because nobody else can write there.
+ */
+export const agentUser = (person, at) => {
+  personDir(person); // no person, no agent
+  const inside = at ? path.relative(process.env.SERVANT_PEOPLE || "/srv/servant/people", at).split(path.sep)[0] : "";
+  if (/^[A-Za-z0-9_-]{1,64}$/.test(inside)) return inside;
+  return process.env.SERVANT_AGENT_USER || person;
+};
+/** Whether everyone's replies run as one user, so that what one is given another can read. */
+export const sharedAgent = () => separate() && !!process.env.SERVANT_AGENT_USER;
+
 /** spawn(), as `person` where people are kept apart; plain spawn() elsewhere. Throws rather than run as the server. */
 export function spawnAs(person, command, args, { cwd, env = process.env, ...options } = {}) {
   if (!separate()) return spawn(command, args, { cwd, env, ...options });

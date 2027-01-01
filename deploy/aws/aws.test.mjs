@@ -106,6 +106,8 @@ test("the team file is checked in plain words, and becomes Servant's settings wi
   fs.writeFileSync(path.join(data, "config.json"), JSON.stringify({ ...read("config.json"), banner: "Hello" }));
   run({ ...example, name: "New name" }); assert.equal(read("config.json").banner, "Hello"); assert.equal(read("config.json").name, "New name"); assert.deepEqual(read("projects.json").projects.map(p => p.id), ["example-app", "theirs"]); assert.deepEqual(read("projects.json").projects[0].owners, ["usr_pat"]);
   assert.equal(agentHome(example).config.model, example.model);
+  assert.match(agentHome(example).soul, /one agent everyone[\s\S]*users\/[\s\S]*A chat can be private/);
+  assert.match(fs.readFileSync(new URL("./units/servant.service", import.meta.url), "utf8"), /^Environment=SERVANT_AGENT_USER=team$/m);
 });
 
 // A stand-in for the aws command: what deploy.sh asks for, and nothing that exists.

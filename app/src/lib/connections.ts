@@ -7,15 +7,19 @@ export type ConnectField = { key: string; label: string; placeholder: string; pa
 export type ConnectTool = { id: string; name: string; heading: string; help: string; createUrl: string; hosts: string[]; fields: ConnectField[] };
 /** Where a person stands on a tool: nothing when not connected. Never the value. */
 export type ConnectionStanding = { type: string; last4: string; account?: string; savedAt: number; usedAt?: number };
-/** "full": the agent runs commands and can use a connection. "restricted" and "none": it can't, so there is nothing to save. */
-export type ConnectionAgent = "full" | "restricted" | "none";
+/** "full": the agent runs commands and can use a connection. "restricted" and "none": it can't, so there is nothing to save. "shared": the team has one agent, which uses nobody's own. */
+export type ConnectionAgent = "full" | "restricted" | "none" | "shared";
 export type ConnectionsPage = { tools: (ConnectTool & { mine: ConnectionStanding | null })[]; agent: ConnectionAgent };
 /** The form the agent asked for, as a part of its message. `mine` is false for someone else reading the chat. */
 export type ConnectPart = { requestId: string; mine: boolean; status: "open" | "saved" | "declined" | "removed"; last4?: string; account?: string; agent?: ConnectionAgent; tool: ConnectTool };
 
 export const KEPT_OUT_LINE = "Kept out of chat. Only your agent's commands can use it.";
 export const RESTRICTED_LINE = "Your agent can't run commands, so it can't use this yet. Ask an owner to give you the full agent first.";
+export const SHARED_LINE = "Your team shares one agent here, so it doesn't use anyone's own logins. Your teammates' replies could read them.";
 export const NO_AGENT_LINE = "You don't have an agent yet, so nothing could use this. Ask an owner to give you the full agent first.";
+
+/** Why a connection can't be used, for an agent that isn't "full". */
+export const unusableLine = (agent?: ConnectionAgent) => agent === "none" ? NO_AGENT_LINE : agent === "shared" ? SHARED_LINE : RESTRICTED_LINE;
 
 const text = (value: unknown, max: number) => typeof value === "string" ? value.slice(0, max) : "";
 
@@ -43,7 +47,7 @@ export function parseConnectParts(raw: unknown): ConnectPart[] {
     if (!p || !tool || typeof p.requestId !== "string" || !["open", "saved", "declined", "removed"].includes(p.status as string)) return [];
     return [{ requestId: p.requestId, mine: p.mine === true, status: p.status as ConnectPart["status"], tool,
       ...(typeof p.last4 === "string" ? { last4: p.last4.slice(-4) } : {}), ...(typeof p.account === "string" ? { account: p.account.slice(0, 100) } : {}),
-      ...(p.agent === "full" || p.agent === "restricted" || p.agent === "none" ? { agent: p.agent } : {}) }];
+      ...(p.agent === "full" || p.agent === "restricted" || p.agent === "none" || p.agent === "shared" ? { agent: p.agent } : {}) }];
   });
 }
 

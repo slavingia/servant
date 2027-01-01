@@ -15,7 +15,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { personDir, separate, spawnAs } from './run-as.mjs';
+import { agentUser, personDir, separate, spawnAs } from './run-as.mjs';
 import { createMediaDeltaFilter } from './media.mjs';
 import { createCloseMarkerFilter, stripCloseMarker } from './close-marker.mjs';
 
@@ -34,7 +34,8 @@ const MEDIA_PATH = String.raw`(?:~/|/)(?:[\w.\-]+/)*[\w.\-]+\.(?:png|jpe?g|gif|w
 const MEDIA_RE = new RegExp(String.raw`(?:MEDIA:\s*)?!?\[[^\]\n]*\]\(<?(${MEDIA_PATH})>?\)|MEDIA:\s*(${MEDIA_PATH})|(?<![/:\w.])(${MEDIA_PATH})`, 'gi');
 const MEDIA_MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm' };
 export const PRIVATE_DIRS = /(^|\/)(\.ssh|\.gnupg|\.aws|\.config|\.kube|\.docker|Keychains|\.mote|\.env)(\/|$)/;
-// Where each person's agent is a user of its own (run-as.mjs), a file it names must really be in that person's folder.
+// Where the agent is a user of its own (run-as.mjs), a file it names must really be in the folder of the agent that
+// answered: the team's, or the person's where each has one.
 // Servant can read more than that user can, so a link to Servant's data, or to someone else's, would otherwise be sent.
 export const agentMayName = (real, person) => !separate() || (!!person && real.startsWith(`${fs.realpathSync(personDir(person))}/`));
 export function inlineMedia(text, { home = separate() ? '/nowhere' : os.homedir(), person } = {}) {
@@ -106,13 +107,10 @@ export function createMote({ command = 'mote', args: before = [], home, dataDir,
     CREATE TABLE IF NOT EXISTS sessions (key TEXT NOT NULL, lane TEXT NOT NULL, mote TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', PRIMARY KEY (key, lane))`);
   const found = (key, lane) => db.prepare('SELECT mote, notes FROM sessions WHERE key=? AND lane=?').get(String(key), lane);
 
-  // Where people are kept apart, each has a home of their own with the full agent: what it was told and what it remembers
-  // is theirs alone. as-person puts the settings there. So a conversation several people write in has a session for each.
-  const laneFor = (lane, who) => {
-    if (lane !== 'owner' || !separate()) return lane;
-    personDir(who?.id); // no person, no full agent
-    return `owner:${who.id}`;
-  };
+  // Where the agent is its own user of the computer, its home is that user's: the team's one agent, or each person's own
+  // (run-as.mjs, agentUser). as-person puts the settings there. With one for the team, a conversation several people
+  // write in has one session, and `--user` tells mote who is writing.
+  const laneFor = (lane, who, workdir) => (lane !== 'owner' || !separate() ? lane : `owner:${agentUser(who?.id, workdir)}`);
   const isFull = lane => lane === 'owner' || lane.startsWith('owner:');
   const homeOf = lane => (lane === 'owner' ? home : isFull(lane) ? path.join(personDir(lane.slice(6)), 'mote') : path.join(dataDir, lane));
   // A restricted home is written before every start, so a change of model in the full home reaches it, and nothing
@@ -155,8 +153,8 @@ export function createMote({ command = 'mote', args: before = [], home, dataDir,
     return fs.existsSync(dir) ? dir : os.homedir();
   };
   const start = (lane, who, args, workdir, env) => {
-    const options = { cwd: startIn(lane, workdir), env: childEnv(laneFor(lane, who), env), stdio: ['pipe', 'pipe', 'pipe'], detached: true };
-    return lane === 'owner' ? spawnAs(who?.id, command, args, options) : spawn(command, args, options);
+    const options = { cwd: startIn(lane, workdir), env: childEnv(laneFor(lane, who, workdir), env), stdio: ['pipe', 'pipe', 'pipe'], detached: true };
+    return lane === 'owner' ? spawnAs(separate() ? agentUser(who?.id, workdir) : who?.id, command, args, options) : spawn(command, args, options);
   };
 
   /**
@@ -172,7 +170,7 @@ export function createMote({ command = 'mote', args: before = [], home, dataDir,
    */
   async function run({ lane = 'owner', session, text = '', images = [], notes = '', earlier = '', env = {}, tools, who, cwd: workdir,
     onEvent = () => {}, onAccepted = () => {}, checkpoint = () => {}, controls = () => ({}), steered = () => {}, pollMs = 200, stopGraceMs = 10000 }) {
-    const slot = laneFor(lane, who), known = session ? found(session, slot) : null;
+    const slot = laneFor(lane, who, workdir), known = session ? found(session, slot) : null;
     let prompt = text;
     notes = [accountLine(who), notes].filter(Boolean).join('\n\n');
     // Only a fingerprint of the notes is kept: enough to tell that they changed, and nothing to read.
@@ -284,7 +282,7 @@ export function createMote({ command = 'mote', args: before = [], home, dataDir,
       // still has what it said before.
       let answer = stripCloseMarker([...messages.values()].pop() || '');
       if (!answer && idle.stop === 'refusal') answer = 'The model declined this request.';
-      if (lane === 'owner') answer = inlineMedia(answer, { person: who?.id });
+      if (lane === 'owner') answer = inlineMedia(answer, { person: slot.slice(6) });
       onEvent('assistant.completed', { content: answer });
       // A message mote left unread was never part of this reply: it keeps its place and runs next.
       return { answer, status: 'completed', usage, unreadSteers: unread.filter(id => sent.has(id)), stop: idle.stop };

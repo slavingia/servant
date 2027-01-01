@@ -1,11 +1,11 @@
-// Where each person's agent is its own user of the computer (run-as.mjs), it can't open anything in Servant's data
+// Where the agent is its own user of the computer (run-as.mjs), it can't open anything in Servant's data
 // folder: not the document someone attached, a message too long to send, or a project's reference files. So a copy of
-// each is put in that person's own folder before the reply starts, and the agent is told where that one is. It is made
-// as the person, from bytes Servant reads, so nobody is given a way into Servant's folder. Elsewhere nothing is copied.
+// each is put in the agent's folder before the reply starts, and the agent is told where that one is. It is made
+// as that user, from bytes Servant reads, so nobody is given a way into Servant's folder. Elsewhere nothing is copied.
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { personDir, separate, spawnAs } from "./run-as.mjs";
+import { agentUser, personDir, separate, spawnAs } from "./run-as.mjs";
 
 const folderOf = (person, chatId) => {
   if (!/^[A-Za-z0-9_-]{1,100}$/.test(chatId || "")) throw new Error("There is no chat to keep these files for");
@@ -28,8 +28,12 @@ async function copy(person, source, to) {
   return ended;
 }
 
-/** For one reply: `at(file)` is the path to tell the agent, and `ready()` waits until everything told is there. */
-export function createHandover({ person, chatId, log = console }) {
+/**
+ * For one reply: `at(file)` is the path to tell the agent, and `ready()` waits until everything told is there.
+ * `workdir` is the folder the reply works in, when it has one: whose that is decides who the agent is (run-as.mjs).
+ */
+export function createHandover({ person: asker, chatId, workdir, log = console }) {
+  const person = separate() ? agentUser(asker, workdir) : asker;
   const asked = new Map();
   return {
     at(source) {
@@ -51,7 +55,7 @@ export function createHandover({ person, chatId, log = console }) {
 /** The chat was deleted: the copies go with it. Servant's own are kept or removed by the rules for those. */
 export async function dropHandover(people, chatId, log = console) {
   if (!separate()) return;
-  for (const person of people) {
+  for (const person of new Set([...people, ...people.map(one => agentUser(one))])) {
     const folder = folderOf(person, chatId);
     if (!fs.existsSync(folder)) continue;
     const problem = await done(spawnAs(person, "rm", ["-rf", "--", folder], { stdio: ["ignore", "ignore", "pipe"] }));

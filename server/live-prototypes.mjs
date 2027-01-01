@@ -13,7 +13,7 @@ import os from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { expandPath } from "./projects.mjs";
-import { personDir, portsOf, separate, spawnAs } from "./run-as.mjs";
+import { agentUser, personDir, portsOf, separate, spawnAs } from "./run-as.mjs";
 
 export const DEFAULT_MAX = 2;
 export const DEFAULT_IDLE_MS = 30 * 60_000;
@@ -93,7 +93,7 @@ process.once("exit", killAll);
 /**
  * root       where worktrees go (~/wt)
  * marks      where the notes of what is ready and installed go (beside the worktrees)
- * personOf   chatId => whose chat it is: its code runs as that person where people are kept apart (run-as.mjs)
+ * personOf   chatId => whose chat it is: its code runs as their agent's user, where that isn't the server's (run-as.mjs)
  * max        development servers running at once
  * idleMs     how long one runs with no preview request and no agent turn
  * busy       chatId => whether the agent is working in that chat right now
@@ -110,11 +110,16 @@ export function createLivePrototypes({ root = path.join(os.homedir(), "wt"), mar
   const owners = new Map();
   const personFor = chatId => {
     if (!separate()) return "";
-    const person = owners.get(chatId) || (chatId.startsWith("main:") ? `project_${chatId.slice(5)}` : personOf(chatId)) || "";
+    const known = owners.get(chatId);
+    if (known) return known;
+    if (chatId.startsWith("main:")) return `project_${chatId.slice(5)}`;
+    // One begun before the team had one agent stays with the person whose files it is, until it is merged or discarded.
+    const own = personOf(chatId), theirs = own && path.join(personDir(own), "wt", `live-${liveShort(chatId)}`);
+    const person = own ? agentUser(own, fs.existsSync(theirs) ? theirs : undefined) : "";
     if (person) owners.set(chatId, person);
     return person;
   };
-  // Where people are kept apart each has a clone of their own, which borrows the project's checkout and never writes to it.
+  // Where the agent is another user it has a clone of its own, which borrows the project's checkout and never writes to it.
   const repoOf = (chatId, project) => separate() && project ? path.join(personDir(personFor(chatId)), "repos", project.id) : expandPath(project?.path || "");
   const rootOf = chatId => separate() ? path.join(personDir(personFor(chatId)), "wt") : root;
   const paths = chatId => { const short = liveShort(chatId); return { short, worktree: path.join(rootOf(chatId), `live-${short}`), branch: `live/${short}`, ready: path.join(marks, `.live-${short}.ready`), installed: path.join(marks, `.live-${short}.installed`) }; };
@@ -125,7 +130,7 @@ export function createLivePrototypes({ root = path.join(os.homedir(), "wt"), mar
     const run = (command, ...args) => runCommand(command, args, { timeoutMs: 300_000, env: liveEnv(), person });
     await run("rm", "-rf", repo);
     const made = await run("git", "clone", "--quiet", "--shared", "--no-checkout", from, repo);
-    if (made.code !== 0) throw new Error(`${project.name} could not be copied for this person: ${said(made.out)}`);
+    if (made.code !== 0) throw new Error(`${project.name} could not be copied for the agent: ${said(made.out)}`);
     const origin = await run("git", "-C", from, "config", "--get", "remote.origin.url");
     if (origin.code === 0) await run("git", "-C", repo, "remote", "set-url", "origin", origin.out);
     await run("touch", done);
@@ -133,7 +138,7 @@ export function createLivePrototypes({ root = path.join(os.homedir(), "wt"), mar
 
   /** The names a chat's live prototype will have. Decided before anything exists, so the chat can be saved at once. */
   function plan(chatId, project, person) {
-    if (person) owners.set(chatId, person); // the chat isn't saved yet
+    if (person && separate()) owners.set(chatId, agentUser(person)); // the chat isn't saved yet
     const settings = liveSettings(project);
     if (!settings) return null;
     const p = paths(chatId);

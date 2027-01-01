@@ -187,3 +187,24 @@ test('where people are kept apart, each has a home and a session of their own, a
   for (const until = Date.now() + 5000; kept('usr_pat') + kept('usr_jo') && Date.now() < until;) await new Promise(resolve => setTimeout(resolve, 50));
   assert.deepEqual([kept('usr_pat'), kept('usr_jo')], [0, 0]);
 });
+
+test('with one agent for the team, everyone writes to one session and one memory, and mote is told who is writing', async t => {
+  const { mote, dir } = fixture(t, `export default ({ history }) => 'seen ' + history.filter(m => m.role === 'user').length`);
+  const as = fakeAsPerson(t, dir, { agent: 'team' }), pat = { id: 'usr_pat', name: 'Pat Tester', role: 'owner' }, jo = { id: 'usr_jo', name: 'Jo Park', role: 'member' };
+  assert.equal((await mote.run({ session: 'chat', text: 'the fee is 55', who: pat })).answer, 'seen 0');
+  assert.equal((await mote.run({ session: 'chat', text: 'what is the fee?', who: jo })).answer, 'seen 1', "Jo's message goes to the agent that heard Pat's");
+  assert.equal(mote.has('chat', 'owner', jo), true); assert.equal(mote.has('chat', 'owner', pat), true);
+  const ran = as.ran();
+  assert.ok(ran.length === 2 && ran.every(line => line.startsWith('team ')), ran.join('\n'));
+  assert.match(ran[0], /--user usr_pat$/); assert.match(ran[1], /--user usr_jo$/);
+  await assert.rejects(async () => mote.run({ session: 'chat', text: 'who am I' }), /no person/);
+  // A folder that is already someone's is worked in as them, with the session they had: nobody else can write there.
+  const old = path.join(as.people, 'usr_pat', 'wt', 'live-old'); fs.mkdirSync(old, { recursive: true });
+  await mote.run({ session: 'old', text: 'go on', who: jo, cwd: old });
+  assert.match(as.ran().at(-1), /^usr_pat .*--user usr_jo$/);
+  assert.equal(fs.readdirSync(path.join(as.people, 'team', 'mote', 'sessions')).filter(f => f.endsWith('.jsonl')).length, 1);
+  mote.forget('chat');
+  const left = () => fs.readdirSync(path.join(as.people, 'team', 'mote', 'sessions')).length;
+  for (const until = Date.now() + 5000; left() && Date.now() < until;) await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal(left(), 0);
+});

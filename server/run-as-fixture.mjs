@@ -3,7 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-export function fakeAsPerson(t, dir) {
+export function fakeAsPerson(t, dir, { agent } = {}) {
   const people = path.join(dir, "people"), log = path.join(dir, "ran-as"), script = path.join(dir, "as-person.mjs");
   fs.mkdirSync(people, { recursive: true }); fs.writeFileSync(log, "");
   fs.writeFileSync(script, `import fs from "node:fs"; import path from "node:path"; import { spawn } from "node:child_process";
@@ -15,7 +15,7 @@ if (env.MOTE_HOME) env.MOTE_HOME = path.join(${JSON.stringify(people)}, person, 
 const child = spawn(command, args, { cwd, env, stdio: "inherit" });
 child.on("error", error => { console.error(error.message); process.exit(127); }); child.on("exit", code => process.exit(code ?? 1));
 `);
-  Object.assign(process.env, { SERVANT_RUN_AS: `${process.execPath} ${script}`, SERVANT_PEOPLE: people, SERVANT_RUN_AS_DIR: dir, SERVANT_RUN_AS_ANY_PORT: "1" });
-  t.after(() => { for (const name of ["SERVANT_RUN_AS", "SERVANT_PEOPLE", "SERVANT_RUN_AS_DIR", "SERVANT_RUN_AS_ANY_PORT"]) delete process.env[name]; });
+  Object.assign(process.env, { SERVANT_RUN_AS: `${process.execPath} ${script}`, SERVANT_PEOPLE: people, SERVANT_RUN_AS_DIR: dir, SERVANT_RUN_AS_ANY_PORT: "1", ...(agent ? { SERVANT_AGENT_USER: agent } : {}) });
+  t.after(() => { for (const name of ["SERVANT_RUN_AS", "SERVANT_PEOPLE", "SERVANT_RUN_AS_DIR", "SERVANT_RUN_AS_ANY_PORT", "SERVANT_AGENT_USER"]) delete process.env[name]; });
   return { people, ran: () => fs.readFileSync(log, "utf8").trim().split("\n").filter(Boolean) };
 }

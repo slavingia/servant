@@ -50,3 +50,13 @@ test("deleting a chat removes the copies made for it, for everyone, and no other
   await dropHandover(["pat", "jo", "ana"], "cht_1", log);
   assert.deepEqual(said, []); assert.deepEqual(Object.values(at).map(p => fs.existsSync(p)), [false, false, true]);
 });
+
+test("with one agent for the team, its copies are in the team's folder, and deleting the chat removes them", async t => {
+  const { dir, file, log, said } = setup(t), { people } = fakeAsPerson(t, dir, { agent: "team" }), plan = file("plan.pdf", "%PDF");
+  const given = createHandover({ person: "pat", chatId: "cht_1", log }), to = given.at(plan); await given.ready();
+  assert.ok(to.startsWith(path.join(people, "team", "files", "cht_1") + path.sep)); assert.ok(fs.existsSync(to));
+  const old = createHandover({ person: "jo", chatId: "cht_1", workdir: path.join(people, "pat", "wt", "live-1"), log }), at = old.at(plan); await old.ready();
+  assert.ok(at.startsWith(path.join(people, "pat", "files")), "a prototype that is still Pat's gets its copy where Pat's agent can read it");
+  await dropHandover(["pat", "jo"], "cht_1", log);
+  assert.deepEqual([fs.existsSync(to), fs.existsSync(at), said], [false, false, []]);
+});
