@@ -8,5 +8,5 @@ test("the switch is on only when the server says exactly true; an older server s
 });
 
 test("deep work explains what it hides", () => {
-  assert.match(DEEP_WORK_HINT, /^Hides channels, direct messages, the secure inbox and People\./);
+  assert.match(DEEP_WORK_HINT, /^Hides channels, direct messages and People\./);
 });

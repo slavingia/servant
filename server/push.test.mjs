@@ -337,27 +337,6 @@ test('an entitlement alert routes to the Entitlements page and passes only that 
   assert.deepEqual(quiet.data, n.data, 'with previews off the tap still opens Entitlements');
 });
 
-// A visitor's message to the secure inbox alerts like a direct message and routes by the case's own id.
-test('a case alert reads like a direct message, routes by case id and passes only that id to the provider', () => {
-  const alert = { kind: 'dm', caseId: 'inbox_abc-123', title: 'Ana Ruiz · CASE-000001', body: 'Is my example account open?' };
-  assert.ok(wantsNotification(alert, defaults), 'the default setting alerts for it, as for a direct message');
-  assert.equal(wantsNotification(alert, { ...defaults, mode: 'none' }), false);
-  assert.equal(wantsNotification(alert, { ...defaults, pausedUntil: Date.now() + 60000 }), false);
-  const n = notificationPayload(alert, user, 'd_1');
-  assert.equal(n.title, 'Ana Ruiz · CASE-000001'); assert.equal(n.body, 'Is my example account open?');
-  assert.equal(n.group, 'inbox_abc-123');
-  assert.deepEqual(n.data, { userId: user.id, deviceId: 'd_1', caseId: 'inbox_abc-123' });
-  const apns = apnsPayload({ ...n, data: { ...n.data, email: 'ana@example.gov', subject: 'A private question' } });
-  assert.deepEqual(apns.body, { userId: user.id, deviceId: 'd_1', caseId: 'inbox_abc-123' }, 'nothing else about the case leaves the server');
-  assert.equal(apns.aps['thread-id'], 'inbox_abc-123');
-  const fcm = fcmMessage('t'.repeat(30), n);
-  assert.deepEqual(JSON.parse(fcm.message.data.body), { userId: user.id, deviceId: 'd_1', caseId: 'inbox_abc-123' });
-  assert.equal(fcm.message.android.notification.tag, 'inbox_abc-123');
-  const quiet = notificationPayload(alert, { ...user, notifications: { contentPreviews: false } }, 'd_1');
-  assert.equal(quiet.title, 'Servant'); assert.equal(quiet.body, 'You have a new message');
-  assert.equal(notificationPayload(alert, user, 'd_1', { plain: true }).body, 'Confirm it\'s you in Servant to see new messages');
-});
-
 test('a push with no real unread count leaves the app icon alone instead of setting it to 1', () => {
   assert.equal(notificationPayload({ ...info, badge: 0 }, user, 'd_1').badge, null);
   assert.equal(notificationPayload({ ...info, badge: undefined }, user, 'd_1').badge, null);

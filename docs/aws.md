@@ -77,7 +77,7 @@ If the account requires a permissions boundary on roles, or approved images: `BO
 
 Use the browser. The phone and Mac apps can't pass the load balancer's sign-in.
 
-The app is projects and agent chats. Channels, direct messages and the secure inbox are off; an owner can turn one on with `features` in Servant's `config.json`, and an update leaves it on.
+The app is projects and agent chats. Channels and direct messages are off; an owner can turn one on with `features` in Servant's `config.json`, and an update leaves it on.
 
 After 12 hours the sign-in ends. The app then says so, and loading the page again signs in.
 

@@ -2,7 +2,7 @@
 
 The iOS and Android apps register their native device token with the authenticated server. The server sends directly through APNs and FCM HTTP v1. Expo's push relay is not used. A browser can be alerted too, through its own push service: see [Browsers (web push)](#browsers-web-push).
 
-The default is direct messages, mentions (`@name`, `@channel`, `@here`), replies in threads you participate in, agent replies, and messages from visitors to the [secure inbox](secure-inbox.md) (Cases). Settings → Notifications also offers all messages, no notifications, and timed pauses. Archived channels do not notify. The conversation currently open on a device is silenced using a short presence lease. Tapping a notification opens the conversation or thread after validating the current user and registered device.
+The default is direct messages, mentions (`@name`, `@channel`, `@here`), replies in threads you participate in, and agent replies. Settings → Notifications also offers all messages, no notifications, and timed pauses. Archived channels do not notify. The conversation currently open on a device is silenced using a short presence lease. Tapping a notification opens the conversation or thread after validating the current user and registered device.
 
 ## Browsers (web push)
 
@@ -54,7 +54,6 @@ Alerts show who sent the message and what they said (owner's decision, 11/2):
 - Agent chat: **Agent · <chat title>** / the reply
 - Someone added you to an agent chat: **<chat title>** / Pat Tester added you to this chat. Someone @mentioned you in one: **Pat Tester in <chat title>** / the message. Only to the people named, and only while they can open the chat; the routing value is its `chatId`
 - Build notes: **Build N is out** / the notes
-- Case (a visitor wrote to the secure inbox): **Ana Ruiz · CASE-000001** / the message
 - A comment on a prototype you shared ([prototype-reviews.md](prototype-reviews.md)), only to you: **Comment on Refund tracker** / jo.park@example.gov: This should say Pay in full. Its only routing value is that prototype chat's id (`chatId`), so a tap opens the chat, where the comment is waiting. The title is **Agent is working on a comment on Refund tracker** when you had the agent start on that reviewer's comments by itself
 - Entitlements ([entitlements.md](entitlements.md)), only to the people named: a request to the person's manager (**Entitlement request** / Pat Tester asked for Tax data API), or, for a built-in entitlement the agent asked for by trying, **Entitlement request** / Pat Tester's agent needs GitHub write (what the agent was about to do is shown in the app only, never in the alert), the decision to the person (**Entitlements** / You now have Tax data API), a new report to their manager (**Entitlements** / You now decide Pat Tester's entitlement requests), and a refused host to the person or the owners (**Agent · access needed** / The agent couldn't reach api.example.gov. Ask for Tax data API in Entitlements). These carry a person's name, an entitlement's name and a host name, never the request's note. Their only routing value is `page: "entitlements"`, so a tap opens the Entitlements screen
 
@@ -84,18 +83,6 @@ Two ways to watch your agent without opening a chat:
 The Agent home screen widget (4 × 2) shows the same headline and up to four of your newest agent chats, each with what its reply is doing. Tapping a chat opens it; tapping the headline opens Agent. Like the iPhone widget, it refreshes whenever the app reads your chats, not while the app is closed, and signing out leaves only "Open Servant to sign in". Android has no Live Activities, so there is no Lock Screen part and no Lock Screen toggle.
 
 **Building:** the layout is `app/widgets/AgentsWidget.android.tsx` (Jetpack Compose components from `@expo/ui`), pushed by `app/src/lib/glance.android.ts`. Android widgets have no links, so each tappable part is a button with a target `open:<path>`; `app/plugins/with-widget-open-app.js` rewrites the generated widget provider so those taps open `servant:///<path>` and every other target goes to expo-widgets as before. The widget is drawn with fixed colors for the light or dark mode of the moment. On a mode change it redraws right away if Servant is running, and otherwise within 30 minutes (the widget's update period, the shortest Android allows). The plugin also gives the widget picker a preview (`res/layout/agents_widget_preview.xml`, Android 12 and later) with light and dark colors.
-
-## When a visitor writes to the secure inbox
-
-A visitor's message, including the first one that opens a case, alerts the team the way a direct message does. If the case is assigned, only the assignee is alerted; if it is not, or the assignee has left the team, every owner and member is. It follows the same rules as a direct message: nothing in **No notifications**, during a pause or in Deep work, nothing on a device that has the case open, and nothing for a message already read. A message the visitor's browser sends twice alerts once. A teammate's reply, a team note and a follow-up do not alert anyone. Tapping the alert opens the case.
-
-With **Show sender and message** on, the alert carries the visitor's name, the case reference and up to 240 characters of the message, so Apple or Google receives them as it does for a direct message. The visitor's email address, the subject, file names and team notes never leave the server. Turn the switch off to get **Servant — You have a new message** instead. Anyone can write to the public page, so the secure inbox's own limits on new conversations and messages also bound how many alerts it can cause.
-
-The Mac app does not alert for cases yet: it shows the unread count in Cases.
-
-## Email to a visitor of the secure inbox
-
-Someone writing to the team through the public page has no app and gets no push notification. If the owner has set up a mailer and the visitor has confirmed an address, the server emails them when the team replies. That email carries the team's name and the visitor's private return link, and nothing from the conversation: no message text, subject, file name, teammate's name or case reference. The mailer and whoever can read the mailbox see the address and the link. See [Reply emails](secure-inbox.md#reply-emails).
 
 ## Verification
 

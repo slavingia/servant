@@ -42,9 +42,7 @@ by someone with direct access to the file is **detectable**.
 
 ## For the records officer
 
-Secure case messages, team notes, attached file bytes, task wording, and case activity remain in `inbox.db`. The case workspace has no edit or delete path for authored content. Task status, assignment and due-date changes append a full before/after record in the same transaction as the change; if that record cannot be written, the change is refused. SQL triggers reject changing or removing the original notes, files, task wording and activity records. This applies with preservation on or off. Disabling `secureInbox` hides these records without deleting them.
-
-These originals and activity records are kept in the live inbox database, separate from the hash-chained `records_archive` export in `messages.db`; the case activity log is not claimed to be hash-chained. Include `inbox.db`, `inbox-key` and the rest of the private server data in backups. This adds no records schedule, retention policy or disposition action.
+Cases, the public inbox, was removed. What it kept stays in `inbox.db`, unchanged: visitors' conversations, team notes, files, tasks and activity, with SQL triggers that still refuse changing or removing them. Nothing in the app opens it any more, so keep `inbox.db` and `inbox-key` in backups and read them with a SQLite tool when a request needs them.
 
 Saved-task work notes and original completion times stay in `saved_message_completions` in `messages.db`. Reopening records a separate time; removing a saved reference or deleting its source message leaves this work log intact. SQL triggers reject rewriting the authored notes or original times and reject deleting completion entries. This applies with preservation on or off. Because there is no path to edit or delete the notes, their original content stays in the live database rather than being copied into `records_archive`. Backups of `messages.db` include both. The personal **Work log → Copy to clipboard** action exports only that person's selected completion history and currently accessible source information.
 

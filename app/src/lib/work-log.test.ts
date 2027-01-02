@@ -19,7 +19,7 @@ const todo: Extract<WorkLogEntry, { kind: "todo" }> = {
   kind: "todo", id: "todo:completion_2", at: 5000, todoId: "10", createdAt: 1000, reopenedAt: null, originKind: null,
   completedBy: { kind: "agent" }, source: { text: "Check the links", projectId: "p_1", projectName: "example-app", releaseId: null, releaseName: null, channelId: "ch_example", channelName: "example-app" },
 };
-const allFeatures = { channels: true, directMessages: true, secureInbox: true, people: true, home: true };
+const allFeatures = { channels: true, directMessages: true, people: true, home: true };
 
 test("counts completion events, distinct tasks, voice memos and Agent work separately", () => {
   const again = { ...saved, id: "saved:completion_3", completion: { ...saved.completion, id: "completion_3", reopenedAt: 3500 } };
@@ -78,7 +78,7 @@ test("live source changes revalidate affected history, including bookmarks alrea
 test("projection and counting leave supplied history unchanged", () => {
   const entries = Object.freeze([saved, recording, todo]);
   const before = JSON.stringify(entries);
-  visibleWorkLog(entries, { channels: false, directMessages: false, secureInbox: false, people: false, home: false });
+  visibleWorkLog(entries, { channels: false, directMessages: false, people: false, home: false });
   workLogCounts(entries);
   assert.equal(JSON.stringify(entries), before);
 });

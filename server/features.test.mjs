@@ -17,7 +17,7 @@ process.env.SERVANT_DATA_DIR = directory;
 const tokens = { owner: 'features-owner-device', member: 'features-member-device' };
 let server, base, state;
 
-const ALL_ON = { channels: true, directMessages: true, secureInbox: true };
+const ALL_ON = { channels: true, directMessages: true, secureInbox: false };
 const ALL_OFF = { channels: false, directMessages: false, secureInbox: false };
 function configure(features) {
   // The agent is a command that exists and is never started: only agent routes that never call it are exercised.
@@ -75,7 +75,7 @@ test('normalizeFeatures: every flag is on unless its value is exactly false', ()
   assert.deepEqual(normalizeFeatures(undefined), ALL_ON);
   assert.deepEqual(normalizeFeatures(null), ALL_ON);
   assert.deepEqual(normalizeFeatures([]), ALL_ON);
-  assert.deepEqual(normalizeFeatures({ channels: 'false', directMessages: 0, secureInbox: null }), ALL_ON);
+  assert.deepEqual(normalizeFeatures({ channels: 'false', directMessages: 0 }), ALL_ON);
   assert.deepEqual(normalizeFeatures({ channels: false }), { ...ALL_ON, channels: false });
   assert.deepEqual(normalizeFeatures({ ...ALL_OFF, extra: false }), ALL_OFF);
   assert.equal(featureForKind('channel'), 'channels');
@@ -143,10 +143,12 @@ test('all flags off: the gated routes refuse clearly and everything else still w
 });
 
 test('a removed part says so to an app from before it was removed, whatever config.json says', async () => {
-  configure({ social: true });
+  configure({ social: true, secureInbox: true });
   assert.deepEqual(await me(), ALL_ON);
   for (const [route, options] of [['/v1/social'], ['/v1/social/posts'], ['/v1/social/replies', { method: 'POST', body: { text: 'Hello' } }]]) await refused(route, 'social media', options);
-  for (const [address, name] of [['file-drop', 'file drop'], ['feedback', 'feedback'], ['code-requests', 'code requests']]) await refused(`/v1/${address}`, name);
+  for (const [address, name] of [['file-drop', 'file drop'], ['feedback', 'feedback'], ['code-requests', 'code requests'], ['inbox', 'Cases']]) await refused(`/v1/${address}`, name);
+  const contact = await fetch(base + '/contact');
+  assert.equal(contact.status, 410); assert.match(await contact.text(), /This page is closed/, 'a visitor with a saved link is told in words');
   assert.equal((await request('/v1/social', { who: 'nobody' })).status, 401, 'only people on the server are answered');
 });
 
