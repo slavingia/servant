@@ -14,9 +14,9 @@ test("the app's page is marked as the Mac app's, and its skeleton makes room for
   const marked = desktopPage(page);
   assert.equal(marked.match(/<html data-servant-desktop lang=/g)?.length, 1, 'one mark, on the page itself');
   assert.equal(marked.replace('<html data-servant-desktop', '<html'), page, 'nothing else changes');
-  // Sidebar.tsx: 38 points for the window controls in the Mac app, 12 above the workspace in a browser.
+  // Sidebar.tsx: 38 points for the window controls in the Mac app, 4 above the workspace in a browser.
   assert.match(page, /html\[data-servant-desktop\] #launch \.top \{ height: 38px; \}/);
-  assert.match(page, /#launch \.top \{ height: 12px; \}/);
+  assert.match(page, /#launch \.top \{ height: 4px; \}/);
   assert.equal(desktopPage('<htmlx><html>'), '<htmlx><html data-servant-desktop>');
 });
 
