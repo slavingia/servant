@@ -1,5 +1,5 @@
 # Releases the Mac app when its version changes on main (desktop/README.md, "Publish a release"). Builds both kinds of
-# Mac, checks the files, and publishes the download and the update feed. A version that is out is never published again.
+# Mac, checks the files, and publishes the release. Installed apps update from a copy that another repository makes. A version that is out is never published again.
 # It does nothing until the repository has a SERVANT_BUNDLE_ID variable, so forks stay quiet.
 name: Mac release
 
@@ -84,5 +84,4 @@ jobs:
           path: desktop/dist
       - env:
           GH_TOKEN: ${{ github.token }}
-          FEED_TOKEN: ${{ secrets.SERVANT_DESKTOP_RELEASES_TOKEN }}
         run: node desktop/release.mjs publish
