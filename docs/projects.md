@@ -35,10 +35,9 @@ Reference files added in the app are stored under `project-files/<project id>/` 
 
 - `people` maps GitHub logins to Servant people, by display name or user id. A login that isn't mapped still counts for the rules and shows in the app as "GitHub: login"; it just isn't anyone's Servant account.
 - `id` is a lowercase slug (letters, digits, dashes); the app makes one from the name. It is what chats point at, so don't rename ids casually.
-- `repo` is `owner/name` on GitHub. `path` is where the agent works, on the Mac that runs the server. `pages` is an optional published site; prototyping no longer needs it (see below).
+- `repo` is `owner/name` on GitHub. `path` is where the agent works, on the Mac that runs the server. `pages` is an optional published site.
 - `workflow` is `"main"` (straight to main: commit and push to main, no branches or pull requests) or `"pr"` (pull requests: branch, open a PR, merge after checks and review).
 - `rules` are free-text lines everyone in the project sees and the agent follows in every chat in the project.
-- `outsideReviewers` (optional) names business owners and subject matter experts who are not on the server: `[{ "email": "jo.park@example.gov", "label": "Product owner" }]`, up to ten. Naming someone sends nothing; sharing a prototype offers the ones on the Prototypes project with one press ([prototype-reviews.md](prototype-reviews.md#outside-reviewers)).
 - `live` (optional) says how to run the project's app from its checkout, which is what makes **Prototype the app** available in the project: `{ "app", "install", "command", "env", "checks" }`. See [live-prototyping.md](live-prototyping.md#setting-a-project-up).
 - `owners` can edit everything about the project and can merge. Servant admins (the owner role) can also see and edit every project, listed or not.
 - `access` lists who can `read`, `write` or `merge`. Each level includes the ones before it. Entries are GitHub logins, Servant user ids or Servant display names; `"*"` is everyone on the server, now and later. Nobody else sees the project.
@@ -73,13 +72,20 @@ Every turn of a chat in a project starts with the project's instructions (they a
 
 A project without a repo or path (notes and files only) skips the workflow and access lines. If the person who started a chat is no longer in its project, the chat carries no project context.
 
-Prototyping chats (called vibe coding before 11/6) always belong to the prototypes project, and need its `path`. Which project that is comes from `"prototypesProject"` in `config.json` (a project id, default `"prototypes"`): the checkout's `components/` and `assets/` are the design kit. Each chat builds its prototype as plain files in `<data dir>/prototypes/<random folder>/`, and the server itself serves them at `<publicUrl>/p/<folder>/` (so through the same Cloudflare tunnel as everything else: no git, no GitHub, no Pages). The kit is served beside them at `/p/components/` and `/p/assets/`, so the starter page's relative links work. Anyone with a link can view a prototype; folder names are 18 random hex characters and nothing lists them. Pages are served with a `sandbox` Content-Security-Policy, so a prototype can't reach the server's API or storage. Also: search engines are told not to index `/p/` (robots.txt and `X-Robots-Tag`), forms and `<base>` can only point at the page itself, each visitor is limited to 600 requests a minute (far more than a person opening pages uses), files over 25 MB aren't served, and deleting a chat deletes its prototype files. The person who built a prototype can send it to a business owner for comments from the chat's ••• menu ([prototype-reviews.md](prototype-reviews.md)). The agent gets a prototyping brief (build only in the chat's own folder, plain HTML/CSS/JS, end with the `PREVIEW:` link, never use git for it) plus the project's rules, but no access line. Chats made before this keep their old GitHub Pages link (`pages`). The New chat picker hides **Prototyping** when the project isn't set up.
-
 ## Moving from folders
 
 The first time a server with folders starts on this version, each folder becomes a project: the person who made it is its owner (and can merge), its members can write, and its notes and files come along. Chats move with them (`folderId` becomes `projectId`, `folderShared` becomes `projectShared`), and older chats that carried one of the hard-coded project ids keep it when the file has a project with that id, or move to the project the file's `legacy` map names for it. Folders are appended to a `projects.json` written by hand beforehand, so set the file up first if you want.
 
 For one release the old `/v1/folders` routes answer as projects under the old names (`folder`, `folders`, `members`, `role`, `owner`), and chats report `folderId` / `folderShared` beside `projectId` / `projectShared`, so phones on the previous build keep working.
+
+## Prototypes, before they were removed
+
+A **Prototyping** chat built a page of its own as plain files, which the server showed to anyone with the link (`/p/<folder>/`). The page could be sent to a business owner by email for comments (`/review/<link>`), and a project could show an exported copy of its app the same way (`/a/<project>/`). All of it was removed: **Prototype the app** ([live-prototyping.md](live-prototyping.md)) shows the project's real app, to the team only.
+
+- Those addresses answer 404, for everyone who was sent one.
+- The chats stay, and can be continued as ordinary chats in their project.
+- The files stay in `<data dir>/prototypes/`, and go when the chat is deleted (with records preservation on, they are set aside instead). What reviewers wrote stays in `prototype-reviews.db`. Nothing reads either one.
+- `prototypesProject` in `config.json` and `outsideReviewers` in `projects.json` are no longer read.
 
 ## Releases and issues, before they were removed
 
@@ -91,8 +97,8 @@ Servant had a Documents section (earlier Wiki): written pages for the workspace 
 
 ## API
 
-- Agent tiers: 0 no agent (where new people start; `defaultAgentTier` in config.json), 1 tester (files GitHub issues only), 2 business owner (prototypes only), 3 software engineer (everything; owners), 4 researcher (web and skills, no GitHub), 5 product manager (GitHub issues, specs and research; never changes code). Owners set one with `PATCH /v1/people/<id>` `{ agentTier }`. Daily token limits scale with the tier (`TIER_TOKEN_LIMITS` in usage.mjs). An owner's `GET /v1/people` also carries `tierTokenLimits` and `tierCosts`: for each tier, the model the agent runs when `agent.model` names it, its prices (`usdPerMillion`, a built-in list price for a model usage-cost.mjs knows, or Claude Sonnet 5.5's when nothing is set) and a blended dollars per million tokens, which the person sheet turns into "about $… a day" (usage-cost.mjs). People who joined before tiers keep what they had: vibe coders are tier 2, everyone else tier 1.
-- `GET /v1/projects` lists the projects you can see, plus `vibeCoder` and `vibe` (whether prototyping is set up).
+- Agent tiers: 0 no agent (where new people start; `defaultAgentTier` in config.json), 1 tester (files GitHub issues only), 2 business owner (questions, research and writing; told not to change code, except in a live preview a teammate shares with them), 3 software engineer (everything; owners), 4 researcher (web and skills, no GitHub), 5 product manager (GitHub issues, specs and research; never changes code). Owners set one with `PATCH /v1/people/<id>` `{ agentTier }`. Daily token limits scale with the tier (`TIER_TOKEN_LIMITS` in usage.mjs). An owner's `GET /v1/people` also carries `tierTokenLimits` and `tierCosts`: for each tier, the model the agent runs when `agent.model` names it, its prices (`usdPerMillion`, a built-in list price for a model usage-cost.mjs knows, or Claude Sonnet 5.5's when nothing is set) and a blended dollars per million tokens, which the person sheet turns into "about $… a day" (usage-cost.mjs). People who joined before tiers keep what they had: people marked for prototyping are tier 2, everyone else tier 1.
+- `GET /v1/projects` lists the projects you can see, plus `vibeCoder: false` and `vibe: false`, so that app builds from before prototypes were removed stop offering them.
 - `POST /v1/projects` `{ name, description?, notes?, repo?, path?, workflow?, rules? }` makes one you own.
 - `GET /v1/projects/<id>` returns the project and `sharedChats` (teammates' chats shared with it).
 - `PATCH /v1/projects/<id>`: `notes` with write access; the rest as an owner. `everyone` (`read`, `write`, `merge` or `null`) opens the project to everyone on the server at that level, or only to the people listed.

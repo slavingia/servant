@@ -9,7 +9,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { safeName } from "./media.mjs";
-import { emailAllowed, normalizeEmail } from "./email-verify.mjs";
 
 export const MAX_PROJECTS = 100;
 export const MAX_PROJECT_FILES = 25;
@@ -20,16 +19,6 @@ export const MAX_PEOPLE = 100;
 // Each level includes the ones before it: merge ⊃ write ⊃ read.
 export const LEVELS = ["read", "write", "merge"];
 export const WORKFLOWS = ["main", "pr"];
-// Prototyping chats build in this project: its checkout's components/ and assets/ are the design kit the server serves
-// beside every prototype (it needs "path"; "pages" is only for chats made before prototypes moved onto the server).
-// Its id is config.json's prototypesProject (default "prototypes"); server.mjs applies it with configureProjects.
-export const DEFAULT_PROTOTYPES_PROJECT = "prototypes";
-export let VIBE_PROJECT = DEFAULT_PROTOTYPES_PROJECT;
-/** Applies config: { prototypesProject } sets VIBE_PROJECT when it is a valid project id, else the default. */
-export function configureProjects({ prototypesProject } = {}) {
-  VIBE_PROJECT = validProjectId(prototypesProject) ? prototypesProject : DEFAULT_PROTOTYPES_PROJECT;
-  return VIBE_PROJECT;
-}
 // Text files up to this much are inlined for restricted (member) agents, which never get file paths.
 const INLINE_TEXT_TOTAL = 24000;
 const TEXT = /\.(txt|md|markdown|csv|json|html?|css|js|ts|tsx|yml|yaml)$/i;
@@ -83,38 +72,11 @@ export function cleanLogin(value) {
   return login;
 }
 
-/**
- * A project's outside reviewers (docs/prototype-reviews.md): business owners and subject matter experts who are not
- * on the server, named once so sharing a prototype or the app preview with them is one press. Each is a work email
- * and a few words on what they are there for ("Product owner"). Naming someone sends nothing and opens nothing:
- * they still get a link only when someone shares with them, and confirm a code each time.
- */
-export const MAX_OUTSIDE_REVIEWERS = 10;
-export function cleanOutsideReviewers(value, domains) {
-  if (!Array.isArray(value)) throw fault(400, "bad_request", "Outside reviewers are a list of work emails, each with a few words on their role");
-  const out = [];
-  for (const entry of value) {
-    const given = typeof entry === "string" ? { email: entry } : entry && typeof entry === "object" ? entry : {};
-    const email = normalizeEmail(given.email);
-    if (!email) throw fault(400, "email_invalid", `${JSON.stringify(String(given.email ?? "").slice(0, 80))} isn't an email address`);
-    if (domains && !emailAllowed(email, domains)) throw fault(403, "email_not_allowed", `${email} can't be a reviewer here. Use an email that ends in ${domains.map(d => (d.includes(".") ? "@" + d : "." + d)).join(" or ")}`);
-    if (out.some(r => r.email === email)) continue;
-    out.push({ email, label: text(given.label, 60) });
-  }
-  if (out.length > MAX_OUTSIDE_REVIEWERS) throw fault(413, "bad_request", `Keep it to ${MAX_OUTSIDE_REVIEWERS} outside reviewers`);
-  return out;
-}
-/** A project's outside reviewers as stored, with anything malformed in a hand-edited file left out. */
-export const outsideReviewers = project => (Array.isArray(project?.outsideReviewers) ? project.outsideReviewers : [])
-  .map(r => ({ email: normalizeEmail(r?.email), label: text(r?.label, 60) })).filter(r => r.email).slice(0, MAX_OUTSIDE_REVIEWERS);
 /** A readable id from the name: "Refund tracker" → "refund-tracker", numbered when taken. */
 export function slugId(name, taken = new Set()) {
   const base = lower(name).replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "project";
-  // The prototypes project (VIBE_PROJECT) serves its `path` folder to the public under /p/ and steers every business owner's chats,
-  // so a typed name can never become it: it exists only when the server owner puts it in projects.json.
-  const unavailable = id => taken.has(id) || id === VIBE_PROJECT;
   let id = base;
-  for (let n = 2; unavailable(id); n++) id = `${base}-${n}`;
+  for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
   return id;
 }
 
@@ -254,7 +216,6 @@ export function projectView(project, access, viewer, users, people, chats = []) 
   const owner = list.find(p => p.owner && p.id) || null;
   return { id: project.id, name: project.name, description: project.description || "", notes: project.notes, repo: project.repo || "", path: project.path || "",
     pages: project.pages || "", workflow: project.workflow, rules: project.rules, files: project.files.map(({ id, name, size }) => ({ id, name, size })),
-    outsideReviewers: outsideReviewers(project),
     people: list.map(({ key, id, name, github, level, owner: isOwner }) => ({ key, ...(id ? { id } : {}), name, ...(github ? { github } : {}), level, owner: isOwner })),
     everyone: everyoneLevel(project), access: access.level, canEdit: access.canEdit, canWrite: access.canWrite,
     // Whether "Prototype the app" is offered (docs/live-prototyping.md): the project says how to run its app.
@@ -311,42 +272,7 @@ export function createProjectFiles(directory, { keep = () => false } = {}) {
 // ---------- what the agent is told ----------
 
 export const expandPath = p => p ? p.replace(/^~(?=$|\/)/, HOME) : "";
-const previewUrl = (project, folder) => `${project.pages.replace(/\/?$/, "/")}${folder}/`;
-export const vibePreview = (project, chat) => project?.pages && chat.vibeFolder ? previewUrl(project, chat.vibeFolder) : "";
 
-/** A short folder name for a new vibe-coding prototype. */
-export function vibeFolder(chatId) {
-  return `vibe-${chatId.replace(/^cht_/, "").replace(/[^A-Za-z0-9]/g, "").slice(0, 8).toLowerCase()}`;
-}
-
-function vibeLines(project, chat, prototypes) {
-  const folder = chat.vibeFolder;
-  // Prototyping on this server: plain files in the chat's own folder, served by the server itself.
-  if (chat.hosted === "server" && prototypes?.dir) {
-    const mine = `${prototypes.dir}/${folder}`;
-    return [
-      "This chat is a prototyping session for someone who isn't a programmer. They describe what they want; you build it as a clickable web page.",
-      `Build only inside ${mine}/ (create it if it doesn't exist). Start from ${prototypes.kit}/components/starter.html when you can: copy it to ${mine}/index.html and edit it. The design kit is served beside every prototype, so keep its relative links (../components/components.css, ../assets/...) exactly as they are in the starter. Use plain HTML, CSS and JavaScript only: no build step, no npm install, no servers.`,
-      "The server hosts the folder by itself the moment you save a file. There is nothing to commit, push or publish: don't use git or GitHub for this, and don't touch any other folder or any repository.",
-      prototypes.url ? `End every reply that changed the prototype with the preview link on its own line, exactly: PREVIEW: ${prototypes.url}` : "There is no public address for this server yet, so no preview link: tell them to ask the server owner.",
-      // GitHub Pages is the backup copy, for agents that can push: the same folder, published from the project's repository.
-      ...(prototypes.backup && project.pages && project.repo && project.path ? [
-        `Backup: after the preview works, copy ${mine}/ to ${expandPath(project.path)}/${folder}/ (the git repository for GitHub: ${project.repo}), then \`git pull --rebase\`, commit only that folder and push to main. This is the only git you do here. If the push fails, say the backup didn't update; the preview still works.`,
-        `Put the backup link on its own line just above the preview line (the preview line stays last), exactly: BACKUP: ${previewUrl(project, folder)}`,
-      ] : []),
-      "Use plain words. No code, file paths, commands or git terms in your replies unless they ask. Keep replies short: what changed and what they might try next.",
-      "Use public information and made-up sample data only. Never touch other folders or other people's prototypes.",
-    ];
-  }
-  return [
-    "This chat is a prototyping session for someone who isn't a programmer. They describe what they want; you build it.",
-    `Work only in the git repository at ${expandPath(project.path)} (GitHub: ${project.repo}), inside the folder ${folder}/. Create it from components/starter.html if it doesn't exist yet. Follow the repository's AGENTS.md.`,
-    "Each time they ask for something: make the change, keep the folder's README current, run `git pull --rebase` then commit and push to main (only the files in your folder plus regenerated catalog files), then wait for the page to publish.",
-    `End every reply that changed the prototype with the preview link on its own line, exactly: PREVIEW: ${previewUrl(project, folder)}`,
-    "Use plain words. No code, file paths, commands or git terms in your replies unless they ask. Keep replies short: what changed and what they might try next.",
-    "Use public information and made-up sample data only. Never touch other folders or other people's prototypes.",
-  ];
-}
 // A live prototype (docs/live-prototyping.md): the agent works in the chat's own worktree, the app is already running
 // from it beside the chat, and landing the work is the person's Merge button, not the agent's.
 function liveLines(project, chat) {
@@ -378,19 +304,18 @@ export function accessText(name, level) {
  * transcript): where the code is, how the team works, the rules, what the
  * person asking may do, then the shared notes and files.
  */
-export function projectInstructions(project, { chat, asker, level, files, full, prototypes }) {
+export function projectInstructions(project, { chat, asker, level, files, full }) {
   if (!project) return "";
   const live = chat?.mode === "live" && chat.live?.status === "open" && !!chat.live.worktree;
-  const vibe = chat?.mode === "vibe" || live;
   const repo = project.repo || project.path;
-  const lines = live ? liveLines(project, chat) : vibe ? vibeLines(project, chat, prototypes) : [
+  const lines = live ? liveLines(project, chat) : [
     `This chat belongs to the project "${project.name}"${project.description ? ` (${project.description})` : ""}. Everyone's chats in this project share the context below.`
     + (repo ? ` Work in ${expandPath(project.path) || "its checkout"}${project.repo ? ` (GitHub: ${project.repo})` : ""} unless asked otherwise, and follow its AGENTS.md if it has one.` : ""),
   ];
   // A live prototype is landed by the Merge button: the agent is not told to push or open a pull request.
   if (repo && !live) lines.push(WORKFLOW_TEXT[project.workflow]);
   if (project.rules.length) lines.push(`Rules for this project, for you and for the people in it:\n${project.rules.map(r => `- ${r}`).join("\n")}`);
-  if (repo && !vibe) lines.push(accessText(asker?.name || "The person asking", level));
+  if (repo && !live) lines.push(accessText(asker?.name || "The person asking", level));
   if (project.notes.trim()) lines.push(`Instructions for this project, from the team:\n${project.notes.trim()}`);
   const list = project.files;
   if (list.length && full) {

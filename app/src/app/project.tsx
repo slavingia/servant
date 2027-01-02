@@ -34,7 +34,7 @@ export default function ProjectScreen() {
   const { id, tab } = useLocalSearchParams<{ id: string; tab?: string }>();
   const known = useProjects()?.list.find(p => p.id === id);
   // What's loaded is tagged with its project id, so moving to another project (the sidebar) starts clean.
-  const [page, setPage] = useState<{ id: string; project: Project; hasPreview: boolean } | null>(null);
+  const [page, setPage] = useState<{ id: string; project: Project } | null>(null);
   const [failed, setFailed] = useState<{ id: string; message: string } | null>(null);
   const loaded = page?.id === id ? page : null, project = loaded?.project ?? known;
   const error = failed?.id === id ? failed.message : null;
@@ -44,7 +44,7 @@ export default function ProjectScreen() {
     if (!account || !id) return;
     try {
       const detail = await api.project(account, id);
-      setPage({ id, project: detail.project, hasPreview: !!detail.appPreview });
+      setPage({ id, project: detail.project });
       rememberProject(detail.project, account);
       setFailed(null);
     } catch (e) { setFailed({ id, message: e instanceof ServerError ? e.message : "Couldn't load this project" }); }
@@ -62,10 +62,8 @@ export default function ProjectScreen() {
   </View>;
 
   const preview = tab === "preview";
-  const hasApp = !!project.live || !!loaded?.hasPreview;
-  const seeApp = () => project.live ? router.setParams({ tab: "preview" }) : router.push({ pathname: "/app-preview", params: { id: project.id } });
   const header = preview ? <Button testID="project-chats" label="Show chats" kind="secondary" compact onPress={() => router.setParams({ tab: undefined })} />
-    : hasApp ? <Button testID="project-app" label="See the app" kind="secondary" compact onPress={seeApp} /> : null;
+    : project.live ? <Button testID="project-app" label="See the app" kind="secondary" compact onPress={() => router.setParams({ tab: "preview" })} /> : null;
   const chats = lists && projectChats(lists.mine, lists.others, project.id);
   const open = (chat: Chat) => {
     openingChat(account, chat.id);

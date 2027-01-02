@@ -28,7 +28,7 @@ export function shellSetup(address: string | null, token: string): string {
   return [`$env:SERVANT_TOKEN = "${token}"`, `$Servant = "${address ?? "https://your-server/api/v1"}"`, `$Headers = @{ Authorization = "Bearer $env:SERVANT_TOKEN" }`, `Invoke-RestMethod "$Servant/me" -Headers $Headers`].join("\n");
 }
 export const OFF_LINE = "This server doesn't use access tokens yet. An owner can turn them on in the server's config.json.";
-export const WHAT_LINE = "A token lets a script or a shell act as you, without the app: see prototypes, send one for review, and message your agent. It can't read channels, direct messages or cases. Keep it like a password.";
+export const WHAT_LINE = "A token lets a script or a shell act as you, without the app: message your agent and read its replies. It can't read other people's chats or change settings. Keep it like a password.";
 
 /** The switch on the new-token form: on unless the person turns it off, whenever the server can send it. */
 export const emailSetupLabel = (email: SetupEmail | undefined) => email?.ready && email.to ? `Email the setup to ${email.to}` : "Email the setup to me";

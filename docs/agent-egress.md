@@ -46,7 +46,7 @@ HTTPS stays encrypted from the agent to the site: the proxy sees the host name a
 
    ```sh
    export SERVANT_SANDBOX_DENY_PATHS="/Users/you/servant/server/data:/Users/you/.config/servant"
-   export SERVANT_SANDBOX_ALLOW_PATHS="/Users/you/servant/server/data/agent:/Users/you/servant/server/data/chat-files:/Users/you/servant/server/data/project-files:/Users/you/servant/server/data/prototypes:/Users/you/servant/server/data/long-messages"
+   export SERVANT_SANDBOX_ALLOW_PATHS="/Users/you/servant/server/data/agent:/Users/you/servant/server/data/chat-files:/Users/you/servant/server/data/project-files:/Users/you/servant/server/data/long-messages"
    ```
 
    A closed path can't be read, written, listed, moved, copied or linked to by the agent or anything it starts, and a file that doesn't exist yet is closed for when it does. Paths must be absolute; the wrapper refuses to start if one can't be resolved. On Linux the wrapper refuses these two settings rather than ignore them. The agent is a process the worker starts, not a unit of its own, so there is no unit to put `InaccessiblePaths=` in: closing the server's files to the agent is Mac only for now. `agent/sessions.db`, inside the opened folder, holds which session belongs to which chat and nothing that was said.

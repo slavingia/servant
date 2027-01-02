@@ -121,13 +121,13 @@ export default function PersonPage() {
       setError(e instanceof ServerError ? e.message : "Couldn't open the conversation. Try again");
     } finally { setOpening(false); }
   };
-  // Owners choose what each person's agent may do: none, file bug reports, build prototypes, or everything.
+  // Owners choose what each person's agent may do: none, file bug reports, answer and write, or everything.
   const setTier = async (tier: number) => {
     if (saving || (person.agentTier ?? 0) === tier) return;
     setSaving(true); setError(null);
     try {
       const { person: updated } = await api.setAgentTier(account, person.id, tier);
-      update({ agentTier: updated.agentTier, vibeCoder: updated.vibeCoder });
+      update({ agentTier: updated.agentTier });
     } catch (e) {
       setError(e instanceof ServerError ? e.message : "Couldn't change what their agent can do. Try again");
     } finally { setSaving(false); }

@@ -2,7 +2,7 @@
 import { pathToFileURL } from 'node:url';
 
 export const EXACT = ['/health', '/join', '/welcome', '/privacy', '/terms', '/support', '/robots.txt'];
-export const TREES = ['/v1', '/ota', '/p', '/a', '/review', '/contact'];
+export const TREES = ['/v1', '/ota', '/l', '/contact'];
 
 export function vercelJson(origin) {
   const base = String(origin || '').replace(/\/+$/, '');

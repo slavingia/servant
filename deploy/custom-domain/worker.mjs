@@ -1,5 +1,5 @@
 const ROUTES = [/^\/health$/, /^\/join\/?$/, /^\/welcome$/, /^\/privacy$/, /^\/terms$/, /^\/support$/, /^\/robots\.txt$/,
-  /^\/v1\//, /^\/ota\//, /^\/p\//, /^\/a\//, /^\/review\//, /^\/contact\//];
+  /^\/v1\//, /^\/ota\//, /^\/l\//, /^\/contact\//];
 
 export default {
   async fetch(request, env) {

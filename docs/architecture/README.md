@@ -16,7 +16,7 @@ For the security-review diagrams and their known gaps, see [security architectur
 
 ![Current Servant system](01-current-system.png)
 
-Apps and automation use the encrypted `/v1/` API. Public review and preview pages are separate HTTPS surfaces. The server owns live updates, the durable push queue, agent governance and the data directory. When the network gate is on, the sandboxed agent (mote, one process for each reply) reaches the model and approved hosts only through the localhost proxy.
+Apps and automation use the encrypted `/v1/` API. Live previews are a separate HTTPS surface, each behind a token of its own. The server owns live updates, the durable push queue, agent governance and the data directory. When the network gate is on, the sandboxed agent (mote, one process for each reply) reaches the model and approved hosts only through the localhost proxy.
 
 ### Trust boundaries
 
@@ -32,7 +32,7 @@ Each boundary in the diagram, the control that enforces it, and what it denies. 
 | Agent to the network | The gate on localhost plus the OS sandbox ([agent egress](../agent-egress.md)), entitlements per person ([entitlements](../entitlements.md)) | Hosts the person holds no entitlement for; another person's grants; a forged or altered gate token; private and loopback addresses | `trust-boundaries.test.mjs` "agent to network"; `egress.test.mjs`; `entitlements-http.test.mjs`; `sandbox.test.mjs` |
 | Agent to files and GitHub | Built-in entitlements: a checked reply has a shell and none of the agent's own file tools, and the shell sends each command to the server before it runs; the sandbox closes the server's keys and databases | A command the person's manager hasn't allowed; a command when Servant can't be asked; a question whose turn Servant can't identify (403) | `entitlements-http.test.mjs` "built-in entitlements"; `agent-guard.test.mjs`; `agent-capabilities.test.mjs`; `mote-contract.test.mjs`; `trust-boundaries.test.mjs`; `sandbox.test.mjs` |
 | Agent tier | Tier 0 has no agent; the researcher runs only in its own home, with connectors and no shell | A turn from someone with no agent; the full agent standing in for the researcher's | `server.test.mjs` "agent tiers", "researcher (tier 4)…"; `mote.test.mjs` |
-| Public pages (review, prototypes, app preview) | Each page serves only its own folder or share; reviewer and visitor codes | Files outside the folder, dot files, other projects | `app-preview.test.mjs`; `server.test.mjs` "prototypes are served by the server itself…"; `prototype-reviews-http.test.mjs` |
+| Live preview (`/l/<token>/`) | A short-lived token given only to someone who can read the chat and see its project; a sandboxed page; the development server on loopback ([live prototyping](../live-prototyping.md)) | An unknown or expired token; the page reading Servant's session or calling its API; the person's cookies reaching the app | `live-proxy.test.mjs`; `live-prototypes.test.mjs` |
 | Server to push providers | Allowlisted payload ([notifications](../notifications.md)) | Anything beyond the title, body and opaque routing ids | `push.test.mjs` "transport passes only title, body and opaque routing fields" |
 
 What these boundaries do not cover: with `agentAccess` at its default of `full` and the gate and checks off, the agent boundaries above are not in force (see [security/review-response.md](security/review-response.md)). Commands still run as one user on one computer, so the gate token keeps a command honest about whose it is but is not a wall between people ([agent egress, Limits](../agent-egress.md#limits)).
@@ -43,7 +43,7 @@ What these boundaries do not cover: with `agentAccess` at its default of `full` 
 
 The main architectural changes are:
 
-- **New review surfaces:** [app preview](../app-preview.md) and [prototype reviews](../prototype-reviews.md).
+- **New review surfaces:** app preview and prototype reviews. Both were removed in January 2027; [live previews](../live-prototyping.md) took their place.
 - **Stronger agent controls:** built-in [entitlements](../entitlements.md), an append-only action log, recorded gate connections and sandbox protection for server files ([agent egress](../agent-egress.md)). The sandbox is the operating system's (`sandbox-exec` on a Mac, a systemd scope on Linux); what it isolates, what it does not, and the test that tries it from the inside are in [What the sandbox isolates](../agent-egress.md#what-the-sandbox-isolates).
 - **Alert delivery:** push credentials for more than one app, visible unrouted alerts ([notifications](../notifications.md)).
 - **Smaller product surface:** meetings, guest meetings, Loops, Agent feed, Surveys and unused WebRTC/call code were removed. Voice memo recordings remain.
@@ -54,8 +54,6 @@ This diagram is a summary of what was merged in that window, not a screen in the
 
 | Box | Commit | Code |
 | --- | --- | --- |
-| App preview | `83c1426` | `server/app-preview.mjs`, `app/src/app/app-preview.tsx`, `app/src/lib/app-preview.ts` |
-| Prototype reviews | `40bc8d8`, `fb6286c`, `f3bcd41` | `server/prototype-reviews.mjs`, `server/prototype-review-page.mjs`, `app/src/components/PrototypeReviewSheet.tsx` |
 | Built-in entitlements | `62a2abf` | `server/entitlements.mjs`, `agentUse` in `server/server.mjs`, `app/src/app/entitlements.tsx` |
 | Append-only agent action log and recorded gate connections | `0337c3f`, `6387981` | `actions` table and `logAction` in `server/entitlements.mjs`; `reached` table in `server/egress.mjs` |
 | Sandbox closes server keys and databases | `2eabedd` | `SERVANT_SANDBOX_DENY_PATHS` in `scripts/run-agent-sandboxed.sh` |
@@ -74,11 +72,11 @@ This diagram is a summary of what was merged in that window, not a screen in the
 
 File and GitHub actions require the matching built-in entitlement or a manager decision. Allowed and refused decisions are logged. Network traffic is limited to the always list or hosts covered by the person's entitlements; allowed connections are recorded before they are made.
 
-## 4. App preview and prototype review
+## 4. Live preview
 
-![App preview and prototype review](04-preview-and-review.png)
+![Live preview](04-live-preview.png)
 
-Preview builds run sandboxed with sample data and report interactions to the surrounding Servant screen. A prototype reviewer confirms an emailed code before commenting; comments become to-dos and appear as pins in the builder's preview.
+Each **Prototype the app** chat has a copy of the code and a development server of its own, which listens on loopback. People who can read the chat reach it through Servant with a short-lived token, in a sandboxed frame. What they point at or change becomes a message in the chat ([live prototyping](../live-prototyping.md)).
 
 ## Re-render
 

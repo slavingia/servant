@@ -7,7 +7,7 @@ It is a kind of agent chat, **Prototype the app**, offered in a project that say
 | Step | What happens |
 | --- | --- |
 | Start | The server makes a git worktree of the project's checkout on a branch of its own, installs its dependencies there, and starts the app's development server |
-| Iterate | The chat shows the running app beside the conversation at phone size. Ask the agent for a change and watch it land. **Use**, **Comment** and **Edit** above the app work as they do in [App preview](app-preview.md), and what they produce is a message in this chat |
+| Iterate | The chat shows the running app beside the conversation at phone size. Ask the agent for a change and watch it land. Press **Comment** and click anything to ask about it, or **Edit** to change words and styles right on the screen: each becomes a message in this chat |
 | Merge | Runs the project's checks, then pushes to main or opens a pull request, as the project's workflow says. **Discard** throws the work away. Either one stops the development server and removes the worktree |
 
 This page starts with what was tried to get a development server to work through Servant, because the rest of the design follows from it.
@@ -79,7 +79,7 @@ A live preview is the app's source code, running. Unlike an exported preview (`/
 
 ## Isolation
 
-The page is served with the same `sandbox` policy as prototypes and app previews: it has no origin, so it cannot read Servant's storage or session or call its API as anyone. Serving it without the sandbox would have made the shim smaller (cookies would work, and so would the app's own storage) and would have put a development build of someone's code on Servant's own origin, where it could read the signed-in person's session. The sandbox is the safer choice and the one taken; the in-memory storage script app previews use is added so the app still starts.
+The page is served with a `sandbox` policy: it has no origin, so it cannot read Servant's storage or session or call its API as anyone. Serving it without the sandbox would have made the shim smaller (cookies would work, and so would the app's own storage) and would have put a development build of someone's code on Servant's own origin, where it could read the signed-in person's session. The sandbox is the safer choice and the one taken; a small script that keeps storage in memory is added (`server/preview-bridge.mjs`) so the app still starts.
 
 The development server itself listens on `127.0.0.1` only.
 
@@ -161,7 +161,7 @@ The reply's commands start in the worktree (the app's folder in it), not in the 
 - A development server that stopped for lack of use says after how long, with this server's own number, and shows **Start again**. An open panel does not restart it by itself, so a chat left open overnight does not hold one of the places.
 - Someone else's chat that a person can read shows them the app to use; Comment and Edit are the chat's owner's.
 
-The frame and its three modes are the ones App preview uses (`components/AppFrame.tsx`). On iOS and Android the panel is a web view pointed at the same address.
+The frame and its three modes are in `components/AppFrame.tsx`. On iOS and Android the panel is a web view pointed at the same address.
 
 `node scripts/live-prototyping-e2e.mjs` walks all of it in a browser against a stand-in app and a stand-in agent, and saves screenshots.
 

@@ -6,15 +6,7 @@ const ref = name => ({ $ref: `#/components/schemas/${name}` });
 const json = schema => ({ content: { "application/json": { schema } } });
 const ok = (description, schema) => ({ description, ...json(schema) });
 const errors = { 400: { $ref: "#/components/responses/Error" }, 401: { $ref: "#/components/responses/Error" }, 404: { $ref: "#/components/responses/Error" }, 429: { $ref: "#/components/responses/Error" } };
-const q = { name: "q", in: "query", required: false, schema: { type: "string" }, description: "Words to search for" };
 const id = (name, description) => ({ name, in: "path", required: true, schema: { type: "string" }, description });
-const shareBody = { type: "object", properties: {
-  emails: { type: "array", items: { type: "string", format: "email" }, minItems: 1, maxItems: 10 },
-  people: { type: "array", items: { type: "object", required: ["email"], properties: { name: { type: "string" }, email: { type: "string", format: "email" } } }, minItems: 1, maxItems: 10 },
-} };
-const shareAnswer = { type: "object", properties: { results: { type: "array", items: { type: "object", required: ["email", "sent"], properties: {
-  email: { type: "string" }, name: { type: "string" }, sent: { type: "boolean" }, link: { type: "string" }, message: { type: "string" }, error: { type: "string" }, invited: { type: "boolean" }, alreadyMember: { type: "boolean" },
-} } } }, additionalProperties: true };
 
 export function apiSchema({ origin, name = "Servant" }) {
   const base = `${String(origin).replace(/\/+$/, "")}/api/v1`;
@@ -26,14 +18,6 @@ export function apiSchema({ origin, name = "Servant" }) {
     paths: {
       "/openapi.json": { get: { summary: "This document. No token needed", security: [], responses: { 200: ok("An OpenAPI 3.1 document", { type: "object" }) } } },
       "/me": { get: { summary: "Who the token acts as", responses: { 200: ok("The account", { type: "object", required: ["name", "role", "server"], properties: { name: { type: "string" }, role: { type: "string" }, server: { type: "string" } } }), ...errors } } },
-      "/prototypes": { get: { summary: "Prototypes you can see", parameters: [q], responses: { 200: ok("Prototypes", { type: "object", properties: { prototypes: { type: "array", items: ref("Work") } } }), ...errors } } },
-      "/prototypes/{id}/shares": { post: { summary: "Send a prototype for review", parameters: [id("id", "A prototype's id")], requestBody: { required: true, ...json(shareBody) }, responses: { 201: ok("At least one was sent", shareAnswer), ...errors } } },
-      "/work": {
-        get: { summary: "Everything you are working on with the agent", parameters: [q], responses: { 200: ok("Work", { type: "object", properties: { work: { type: "array", items: ref("Work") } } }), ...errors } },
-        post: { summary: "Publish one folder of a project as a prototype", requestBody: { required: true, ...json({ type: "object", required: ["project", "folder"], properties: { project: { type: "string" }, folder: { type: "string" }, title: { type: "string" } } }) },
-          responses: { 200: ok("Replaced the earlier copy", { type: "object", additionalProperties: true }), 201: ok("Published", { type: "object", additionalProperties: true }), ...errors } },
-      },
-      "/work/{id}/shares": { post: { summary: "Send work for review", parameters: [id("id", "The id from GET /work")], requestBody: { required: true, ...json(shareBody) }, responses: { 201: ok("At least one was sent", shareAnswer), ...errors } } },
       "/agent": {
         get: { summary: "Your 20 most recent agent chats", responses: { 200: ok("Chats, newest first", { type: "object", properties: { chats: { type: "array", items: { type: "object", properties: { chatId: { type: "string" }, title: { type: "string" }, updatedAt: { type: "integer" }, working: { type: "boolean" }, read: { type: "string" } } } } } }), ...errors } },
         post: {
@@ -60,7 +44,6 @@ export function apiSchema({ origin, name = "Servant" }) {
       securitySchemes: { token: { type: "http", scheme: "bearer", description: "A personal access token, svt_…" } },
       responses: { Error: ok("An error", { type: "object", required: ["error"], properties: { error: { type: "object", required: ["code", "message"], properties: { code: { type: "string" }, message: { type: "string" } } } } }) },
       schemas: {
-        Work: { type: "object", required: ["id", "title"], properties: { kind: { type: "string", enum: ["prototype", "app", "chat"] }, id: { type: "string" }, title: { type: "string" }, by: { type: "string" }, url: { type: "string" }, canShare: { type: "boolean" }, why: { type: "string" } }, additionalProperties: true },
         AgentChat: { type: "object", required: ["chatId", "working", "turns"], properties: {
           chatId: { type: "string" }, title: { type: "string" }, working: { type: "boolean" }, now: { type: "integer" }, lastActivityAt: { type: ["integer", "null"] },
           turns: { type: "array", items: ref("Turn") },

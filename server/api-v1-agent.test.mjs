@@ -189,7 +189,7 @@ test("GET /api/v1/openapi.json describes every route, with no token and naming n
   const rows = [...guide.matchAll(/^\| `(GET|POST) ([^`?\s]+)/gm)].map(([, m, p]) => `${m} ${p.replace(/<([^>]+)>/g, "{$1}")}`);
   const ops = Object.entries(doc.paths).flatMap(([p, item]) => Object.keys(item).map(m => `${m.toUpperCase()} ${p}`));
   const shape = op => op.replace(/\{[^}]+\}/g, "{}");
-  assert.ok(rows.length >= 10);
+  assert.ok(rows.length >= 5);
   for (const row of rows) assert.ok(ops.map(shape).includes(shape(row)), `${row} is in the schema`);
   for (const op of ops) {
     const [method, route] = op.split(" ");

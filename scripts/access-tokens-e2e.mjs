@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Access tokens in the real Expo web UI against a temporary server: a person makes a token on Settings → Access tokens,
-// the token is shown once, and it works from a shell: curl asks who it is, lists prototypes and sends one for
-// review, all over plain HTTP with nothing but the token. Revoking it in the app stops it. Saves captures to
+// the token is shown once, and it works from a shell: curl asks who it is and reads the
+// guide, all over plain HTTP with nothing but the token. Revoking it in the app stops it. Saves captures to
 // docs/shots/access-tokens with the token itself masked.
 // Run after npm ci --prefix app and npm ci --prefix desktop, then: cd desktop && npx playwright install chromium.
 //   node scripts/access-tokens-e2e.mjs
@@ -35,7 +35,6 @@ fs.mkdirSync(shots, { recursive: true });
 const mail = [], pageErrors = [];
 globalThis.__servantEmailSend = async message => { mail.push(message); };
 const freePort = () => new Promise((resolve, reject) => { const l = net.createServer(); l.on('error', reject); l.listen(0, '127.0.0.1', () => { const port = l.address().port; l.close(() => resolve(port)); }); });
-const FOLDER = 'proto-0123456789abcdef01';
 let browser, server, webServer, webOutput = '';
 try {
   const serverDir = path.join(path.dirname(appDir), 'server');
@@ -49,13 +48,10 @@ try {
     agent: { command: FAKE_MOTE, home: path.join(scratch, 'agent', 'home'), cwd: scratch }, emailVerification: { enabled: false, domains: ['example.gov'] }, accessTokens: { enabled: true } };
   fs.writeFileSync(path.join(scratch, 'config.json'), JSON.stringify(config));
   server = await mod.startServer(config);
-  fs.mkdirSync(path.join(scratch, 'prototypes', FOLDER), { recursive: true });
-  fs.writeFileSync(path.join(scratch, 'prototypes', FOLDER, 'index.html'), '<html><body><h1>Refund tracker</h1></body></html>');
   const pat = { id: 'usr_pat', name: 'Pat Tester', token: crypto.randomBytes(32).toString('base64url') };
   mod.mutateStateForTest(state => {
     state.users[pat.id] = { id: pat.id, name: pat.name, role: 'member', email: 'pat.tester@example.gov', emailVerifiedAt: Date.now(), createdAt: Date.now(), agentTier: 2, termsAcceptances: [{ version: TERMS_VERSION, items: TERMS_ITEMS, acceptedAt: Date.now(), deviceId: 'dev_pat' }] };
     state.devices[crypto.createHash('sha256').update(pat.token).digest('hex')] = { id: 'dev_pat', userId: pat.id, label: 'Browser E2E', createdAt: Date.now(), lastSeenAt: Date.now() };
-    state.chats.cht_proto = { id: 'cht_proto', userId: pat.id, title: 'Refund tracker', role: 'member', hermesSessionId: 'servant_usr_pat_cht_proto', mode: 'vibe', vibeFolder: FOLDER, hosted: 'server', createdAt: Date.now(), updatedAt: Date.now(), startedAt: Date.now() };
   });
   const webUrl = `http://127.0.0.1:${await freePort()}`;
   webServer = spawn(process.execPath, [path.join(appDir, 'node_modules/expo/bin/cli'), 'start', '--web', '--localhost', '--port', new URL(webUrl).port, ...(process.env.SERVANT_TOKENS_E2E_CLEAR === '1' ? ['--clear'] : [])], { cwd: appDir, env: { ...process.env, CI: '1', EXPO_NO_TELEMETRY: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -135,19 +131,13 @@ try {
     mail.length = 0;
     await page.screenshot({ path: path.join(shots, 'list-desktop.png'), animations: 'disabled' });
 
-    // From a shell, with nothing but the token: who am I, what prototypes are there, send one for review.
+    // From a shell, with nothing but the token: who am I, and the guide.
     const curl = async (...args) => JSON.parse((await run('curl', ['-s', '-H', `Authorization: Bearer ${token}`, ...args])).stdout);
     assert.deepEqual(await curl(`${base}/api/v1/me`), { name: 'Pat Tester', role: 'member', server: 'Example team' });
-    const found = await curl(`${base}/api/v1/prototypes?q=refund`);
-    assert.deepEqual(found.prototypes.map(p => [p.id, p.title, p.canShare]), [['cht_proto', 'Refund tracker', true]]);
-    const sent = await curl('-X', 'POST', '-H', 'Content-Type: application/json', '-d', JSON.stringify({ emails: ['jo.park@example.gov', 'sam.lee@example.gov'] }), `${base}/api/v1/prototypes/cht_proto/shares`);
-    assert.deepEqual(sent.results.map(r => [r.email, r.sent]), [['jo.park@example.gov', true], ['sam.lee@example.gov', true]]);
-    assert.deepEqual(mail.map(m => [m.to, m.subject]), [['jo.park@example.gov', 'Pat Tester shared a prototype with you: Refund tracker'], ['sam.lee@example.gov', 'Pat Tester shared a prototype with you: Refund tracker']]);
     const guide = (await run('curl', ['-s', `${base}/api/v1`])).stdout;
     assert.match(guide, /^# Example team: using Servant from a shell/);
     fs.writeFileSync(path.join(shots, 'shell.txt'), [`$ curl -s -H "Authorization: Bearer $SERVANT_TOKEN" ${'https://team.example.gov'}/api/v1/me`, JSON.stringify(await curl(`${base}/api/v1/me`)), '',
-      `$ curl -s -H "Authorization: Bearer $SERVANT_TOKEN" "https://team.example.gov/api/v1/prototypes?q=refund"`, JSON.stringify({ prototypes: found.prototypes.map(({ url, updatedAt, ...rest }) => rest) }), '',
-      `$ curl -s -X POST -H "Authorization: Bearer $SERVANT_TOKEN" -H "Content-Type: application/json" -d '{"emails":["jo.park@example.gov","sam.lee@example.gov"]}' https://team.example.gov/api/v1/prototypes/cht_proto/shares`, JSON.stringify(sent).replace(/http:\/\/127\.0\.0\.1:\d+/g, 'https://team.example.gov').replace(/\/review\/[A-Za-z0-9_-]+/g, '/review/<link>'), ''].join('\n'));
+      ''].join('\n'));
 
     // The app shows it was used; revoking it stops the shell at once.
     await page.reload();

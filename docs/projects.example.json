@@ -32,38 +32,6 @@
       }
     },
     {
-      "id": "prototypes",
-      "name": "Prototypes",
-      "description": "Clickable prototypes of the org's screens, published on GitHub Pages",
-      "repo": "example-org/prototypes",
-      "visibility": "private",
-      "path": "~/prototypes",
-      "pages": "https://example-org.github.io/prototypes/",
-      "workflow": "main",
-      "rules": [
-        "Work directly on main, each prototype in a clearly named folder. No branches or pull requests unless asked.",
-        "Public information and made-up sample data only.",
-        "Run the repo's checks before pushing.",
-        "Prototyping chats work only inside their own folder."
-      ],
-      "owners": [
-        "pat-example"
-      ],
-      "access": {
-        "merge": [
-          "pat-example",
-          "jo-park"
-        ],
-        "write": [
-          "ana-ruiz"
-        ],
-        "read": [
-          "qa-bot",
-          "docs-reader"
-        ]
-      }
-    },
-    {
       "id": "example-app",
       "name": "The example app",
       "description": "The org's app for iPhone and Android",

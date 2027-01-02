@@ -10,7 +10,6 @@ import { refreshProjects, useProjects, useProjectsAnswered } from "../lib/projec
 import { useChatLists } from "../lib/chats-store";
 import { chatMark, chatTitle, markWords, sidebarChats } from "../lib/sidebar-chats";
 import { openingChat } from "../lib/chat-cache";
-import { pickable } from "../lib/new-chat-choice";
 import { sortChannels, withPositions } from "../lib/channel-sort";
 import { useChannelSort } from "../lib/channel-sort-store";
 import { useSession } from "../lib/session";
@@ -136,8 +135,8 @@ export function Sidebar() {
           {/* One row holds the place of the first project, or of "New project", until the first word on the projects is
               in, as the launch screen draws it. With no row here the chats moved down when it arrived. */}
           {!projectsAnswered ? <SidebarRowsSkeleton label="Loading projects" count={1} /> : null}
-          {pickable(projects).map(p => <NavItem key={p.id} icon="project" label={p.name} selected={pathname === "/project" && params.id === p.id} onPress={() => go(pathname, { pathname: "/project", params: { id: p.id, tab: undefined, page: undefined } })} />)}
-          {projects && !pickable(projects).length ? <NavItem quiet icon="plus" label="New project" onPress={() => setNaming(true)} /> : null}
+          {projects?.list.map(p => <NavItem key={p.id} icon="project" label={p.name} selected={pathname === "/project" && params.id === p.id} onPress={() => go(pathname, { pathname: "/project", params: { id: p.id, tab: undefined, page: undefined } })} />)}
+          {projects && !projects.list.length ? <NavItem quiet icon="plus" label="New project" onPress={() => setNaming(true)} /> : null}
         </Section>
 
         <Section title="Chats" open={chatsOpen} onToggle={() => setChatsOpen(v => !v)}>

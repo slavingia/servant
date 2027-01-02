@@ -308,20 +308,20 @@ test('a message too long to send inline is saved for the agent to read in sectio
   assert.equal(fs.existsSync(file), false);
 });
 
-test('the full agent gets a ZIP saved where it can unpack and host it; deleting the chat removes it', { timeout: 15000 }, async t => {
+test('the full agent gets a ZIP saved where it can unpack it; deleting the chat removes it', { timeout: 15000 }, async t => {
   const f = await fixture(t);
   const zip = Buffer.concat([Buffer.from('PK\x03\x04', 'binary'), Buffer.alloc(6 * 1024 * 1024, 7)]);
-  const response = await f.api('/v1/chats/chat/messages', 'POST', { text: 'Host this prototype', attachments: [{ name: '../prototype.zip', data: zip.toString('base64') }], requestId: 'request_zip_upload' });
+  const response = await f.api('/v1/chats/chat/messages', 'POST', { text: 'Read this archive', attachments: [{ name: '../archive.zip', data: zip.toString('base64') }], requestId: 'request_zip_upload' });
   assert.equal(response.status, 200); await response.body.cancel();
   await until(async () => (await f.latest())?.accepted);
   const run = (await f.run(0));
   const sent = run.text;
-  assert.match(sent, /Host this prototype/);
-  assert.match(sent, /serve or publish it and reply with the link/);
-  const file = sent.match(/saved at:\n([^ ]+prototype\.zip)/)[1];
+  assert.match(sent, /Read this archive/);
+  assert.match(sent, /Unpack a \.zip or other archive into a new folder next to it/);
+  const file = sent.match(/saved at:\n([^ ]+archive\.zip)/)[1];
   assert.ok(file.startsWith(path.join(f.dir, 'uploads')));
   assert.ok(fs.readFileSync(file).equals(zip));
-  f.finish(run, 'Hosted');
+  f.finish(run, 'Read');
   await until(async () => (await f.latest()).status === 'completed');
   assert.equal((await (await f.api('/v1/chats/chat')).json()).chat.files, true);
   assert.equal((await f.api('/v1/chats/chat', 'DELETE')).status, 200);
