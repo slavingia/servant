@@ -24,9 +24,9 @@ One agent serves the whole team. It shares one memory, keeps a separate page of 
 
 ### Keep work in projects
 
-![A project page: a box to start a chat, and the project's chats below](docs/readme/project.png)
+![A project page: a box to start a chat with the project's chats below, and its instructions, files and people beside them](docs/readme/project.png)
 
-A project gives every chat in it the same notes, rules, reference files and code. You decide who can read it, change it and merge. [Projects](docs/projects.md)
+A project gives every chat in it the same instructions, files and code. You decide who can read it, change it and merge. [Projects](docs/projects.md)
 
 ### Prototype the real app
 

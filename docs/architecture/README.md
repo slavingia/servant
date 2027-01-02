@@ -4,11 +4,11 @@ This folder is the home for Servant's architecture, security, design and technic
 
 | Area | Location |
 | --- | --- |
-| System and recent changes | This page |
+| The system | This page |
 | Security architecture and review | [security/](security/README.md) |
 | New design or technical diagrams | A topic folder under `docs/architecture/` |
 
-These diagrams show Servant as of `origin/main` commit `9233c79`, including the changes merged between November 16, 2026 at 14:00 and November 17, 2026 at 14:00 Eastern time. Each diagram has an editable Mermaid source (`.mmd`) and rendered `.png` and `.svg` files.
+These diagrams show Servant as of January 2027. Each diagram has an editable Mermaid source (`.mmd`) and rendered `.png` and `.svg` files.
 
 For the security-review diagrams and their known gaps, see [security architecture](security/README.md). Where a diagram and a detailed document disagree, the detailed document and the code win.
 
@@ -37,42 +37,15 @@ Each boundary in the diagram, the control that enforces it, and what it denies. 
 
 What these boundaries do not cover: with `agentAccess` at its default of `full` and the gate and checks off, the agent boundaries above are not in force (see [security/review-response.md](security/review-response.md)). Commands still run as one user on one computer, so the gate token keeps a command honest about whose it is but is not a wall between people ([agent egress, Limits](../agent-egress.md#limits)).
 
-## 2. What changed in the last 24 hours
-
-![Changes in the last 24 hours](02-last-24-hours.png)
-
-The main architectural changes are:
-
-- **New review surfaces:** app preview and prototype reviews. Both were removed in January 2027; [live previews](../live-prototyping.md) took their place.
-- **Stronger agent controls:** built-in [entitlements](../entitlements.md), an append-only action log, recorded gate connections and sandbox protection for server files ([agent egress](../agent-egress.md)). The sandbox is the operating system's (`sandbox-exec` on a Mac, a systemd scope on Linux); what it isolates, what it does not, and the test that tries it from the inside are in [What the sandbox isolates](../agent-egress.md#what-the-sandbox-isolates).
-- **Alert delivery:** push credentials for more than one app, visible unrouted alerts ([notifications](../notifications.md)).
-- **Smaller product surface:** meetings, guest meetings, Loops, Agent feed, Surveys and unused WebRTC/call code were removed. Voice memo recordings remain.
-
-### Where each change lives
-
-This diagram is a summary of what was merged in that window, not a screen in the app. Each box, the commit that made it, and the code behind it:
-
-| Box | Commit | Code |
-| --- | --- | --- |
-| Built-in entitlements | `62a2abf` | `server/entitlements.mjs`, `agentUse` in `server/server.mjs`, `app/src/app/entitlements.tsx` |
-| Append-only agent action log and recorded gate connections | `0337c3f`, `6387981` | `actions` table and `logAction` in `server/entitlements.mjs`; `reached` table in `server/egress.mjs` |
-| Sandbox closes server keys and databases | `2eabedd` | `SERVANT_SANDBOX_DENY_PATHS` in `scripts/run-agent-sandboxed.sh` |
-| Multi-app push credentials | `adbb4f6` | `server/push.mjs`, `server/push-transport.mjs` |
-| Server listener retries | `982a7b5` | `listenWhenFree` in `server/egress.mjs` |
-| Unrouted alerts shown | `d948274` | `app/src/lib/notification-accounts.ts` |
-| Voice memos | `c9c82a9` | `server/recordings.mjs` |
-| Chat reliability and layout | `278abb8`, `acb8711`, `715dbaf`, `6eac462` | `app/src/lib/send-queue.ts`, `server/image-size.mjs`, `app/src/lib/unread-line.ts`, `server/chat-media.mjs` |
-| Removed meetings, Loops, Agent feed, Surveys, call leftovers | `c9c82a9`, `b4fad17`, `68df3fb` | (code deleted) |
-
-**What the agent did, as recorded.** The action log and the gate's connection record are the source of truth for what agents did, and they can't fall behind it: each is written *before* the action, and an action that can't be written is refused. A command the shell asks about is logged with its verdict, then allowed ("Servant couldn't record this, so it wasn't done" otherwise); a connection the gate lets through is counted, then made ("it could not record this connection, so it was not made" otherwise). SQL triggers refuse changes to and deletion of the log. `server/activity-record.test.mjs` breaks each write on purpose and shows the action is refused and the record still matches. The limits: only shell commands (with `agentCapabilities` on; the agent's own file tools are covered by the Filesystem write a reply needs to start, and are not logged one by one) and traffic through the gate (with `agentEgress` on and the sandbox wrapper) are recorded. What a command does inside an allowed host, or on files the person was allowed, is not ([agent egress, Limits](../agent-egress.md#limits)). Owners read the log at `GET /v1/entitlements/actions` and in the app under Entitlements.
-
-## 3. Agent governance and network gate
+## 2. Agent governance and network gate
 
 ![Agent governance and network gate](03-agent-governance.png)
 
 File and GitHub actions require the matching built-in entitlement or a manager decision. Allowed and refused decisions are logged. Network traffic is limited to the always list or hosts covered by the person's entitlements; allowed connections are recorded before they are made.
 
-## 4. Live preview
+**What the agent did, as recorded.** The action log and the gate's connection record are the source of truth for what agents did, and they can't fall behind it: each is written *before* the action, and an action that can't be written is refused. A command the shell asks about is logged with its verdict, then allowed ("Servant couldn't record this, so it wasn't done" otherwise); a connection the gate lets through is counted, then made ("it could not record this connection, so it was not made" otherwise). SQL triggers refuse changes to and deletion of the log. `server/activity-record.test.mjs` breaks each write on purpose and shows the action is refused and the record still matches. The limits: only shell commands (with `agentCapabilities` on; the agent's own file tools are covered by the Filesystem write a reply needs to start, and are not logged one by one) and traffic through the gate (with `agentEgress` on and the sandbox wrapper) are recorded. What a command does inside an allowed host, or on files the person was allowed, is not ([agent egress, Limits](../agent-egress.md#limits)). Owners read the log at `GET /v1/entitlements/actions` and in the app under Entitlements.
+
+## 3. Live preview
 
 ![Live preview](04-live-preview.png)
 

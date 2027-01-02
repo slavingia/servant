@@ -62,7 +62,7 @@ Each publish keeps the last eight updates per runtime version and removes files 
 2. It sends its platform and runtime version and asks for a signature.
 3. The server answers with the newest update for that runtime, or "no update", or "roll back".
 4. The phone checks the signature against the certificate inside the app, then checks each file's hash, then downloads what it doesn't have.
-5. The app switches to the new version without waiting for a second launch: right away if the update arrives in the first few seconds after opening, otherwise the next time you come back to the app. It never restarts during a call. It also checks again when you come back after an hour away. You → Help & updates → **Check for updates** still fetches it on demand and offers **Restart to update**.
+5. The app switches to the new version without waiting for a second launch: right away if the update arrives in the first few seconds after opening, otherwise the next time you come back to the app. It also checks again when you come back after an hour away.
 
 ## Which builds get an update
 
@@ -92,7 +92,7 @@ An update reaches every installed build whose **runtime version** matches. The r
 
 | What you see | Cause |
 | --- | --- |
-| Check for updates says "Up to date" but you published | The build's runtime version differs from the published one. `servant ota status` lists them; compare with `You → Servant 1.0.0` and `buildNumber` in `app.json`. |
+| A phone doesn't get what you published | The build's runtime version differs from the published one. `servant ota status` lists them; compare with `You → Servant 1.0.0` and `buildNumber` in `app.json`. |
 | "Your server doesn't offer app updates yet" | The server is older than this feature. Deploy it. |
 | "This update isn't signed by your server" | The build trusts a different certificate than the key that signed. Publish with the key that matches `app/certs/certificate.pem`. |
 | `503 This server has no update signing key` | No key at `~/.config/servant/ota-keys/private-key.pem`. Set `SERVANT_OTA_KEY_FILE` if it lives elsewhere. |
