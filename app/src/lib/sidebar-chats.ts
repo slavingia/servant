@@ -38,5 +38,5 @@ export function chatLine(chat: Chat): string {
   const last = chat.lastMessage;
   if (!last) return "";
   const said = last.text || (last.attachments ? `${last.attachments} attachment${last.attachments === 1 ? "" : "s"}` : "");
-  return said && `${last.role === "user" ? (chat.readOnly ? chat.author?.name ?? "Someone" : "You") : "Agent"}: ${said}`;
+  return said && `${last.role === "user" ? last.by?.name ?? (chat.readOnly && !last.mine ? chat.author?.name ?? "Someone" : "You") : "Agent"}: ${said}`;
 }

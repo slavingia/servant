@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { activeAgentTurn, agentTurnLabel, canRetry, inOrder, joinsReply, liveAgentLine, patientLine, queuedBelow, parseAgentTurn, readableSteps, replyTime, splitTurns, shortDuration, spokenDuration, withRead, workByMessage, workedFor, workingFor, type AgentTurn } from './agent-turns.ts';
+import { activeAgentTurn, agentTurnLabel, canRetry, inOrder, joinsReply, liveAgentLine, patientLine, queuedBelow, parseAgentTurn, readableSteps, replyTime, splitTurns, stopsByMessage, shortDuration, spokenDuration, withRead, workByMessage, workedFor, workingFor, type AgentTurn } from './agent-turns.ts';
 import { createAgentEventDecoder, type StreamEvent } from './agent-events.ts';
 
 const turn = { id: 'turn_1', chatId: 'chat_1', status: 'running', accepted: true, text: 'Prepare notes', assistantText: 'Ready', canStop: true, createdAt: 10, updatedAt: 20 };
@@ -257,4 +257,17 @@ test('a failed reply says why when the server can, and can be asked again once i
   assert.deepEqual(['failed', 'interrupted', 'cancelled', 'completed', 'running'].filter(status => canRetry(parseAgentTurn({ ...turn, status }))), ['failed', 'interrupted']);
   assert.equal(canRetry(parseAgentTurn({ ...turn, status: 'failed', accepted: false })), false, 'an older server that lost the message');
   assert.equal(canRetry(null), false);
+});
+
+test('in a chat with other people a turn says who it answers and who stopped it', () => {
+  const turn = parseAgentTurn({ id: 't', chatId: 'c', status: 'cancelled', createdAt: 1, updatedAt: 1, by: { id: 'usr_jo', name: 'Jo Park' }, stoppedBy: { id: 'usr_pat', name: 'Pat Tester' } });
+  assert.equal(turn?.by?.name, 'Jo Park');
+  assert.equal(agentTurnLabel(turn!), 'Stopped by Pat Tester');
+  assert.equal(parseAgentTurn({ id: 't', chatId: 'c', status: 'running', createdAt: 1, updatedAt: 1, by: 'Jo' })?.by, undefined);
+});
+
+test('a stopped reply says who stopped it, whatever the agent does next', () => {
+  const turn = (id: string, status: string, more = {}) => parseAgentTurn({ id, chatId: 'c', status, createdAt: 1, updatedAt: 1, ...more })!;
+  const stops = stopsByMessage([turn('next', 'running'), turn('a', 'cancelled', { stoppedBy: { id: 'usr_jo', name: 'Jo Park' } }), turn('b', 'cancelled'), turn('c', 'interrupted')]);
+  assert.deepEqual([...stops], [['draft_a', 'Stopped by Jo Park'], ['draft_b', 'Stopped']]);
 });

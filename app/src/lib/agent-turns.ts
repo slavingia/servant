@@ -1,3 +1,4 @@
+import { parsePoster } from "./message-poster.ts";
 // One thing the agent did. detail is what it worked on (a command, a search,
 // a file, its reasoning); the server only sends it to the owner.
 export type AgentStep = { label: string; detail?: string; at: number };
@@ -20,6 +21,8 @@ export type AgentTurn = {
   messageId?: string | null;
   // Why it failed, in words the server wrote for the person. Missing when it can't say, or is too old to.
   problem?: string;
+  // In a chat with other people: who this reply answers when it isn't you, and who stopped it when it wasn't them.
+  by?: { id: string; name: string }; stoppedBy?: { id: string; name: string };
   createdAt: number; updatedAt: number;
 };
 
@@ -29,7 +32,7 @@ export function activeAgentTurn(turn: AgentTurn | null | undefined) {
 }
 export function agentTurnLabel(turn: AgentTurn) {
   return turn.status === 'queued' ? 'Up next'
-    : turn.status === 'stopping' ? 'Stopping' : turn.status === 'cancelled' ? 'Stopped'
+    : turn.status === 'stopping' ? 'Stopping' : turn.status === 'cancelled' ? (turn.stoppedBy ? `Stopped by ${turn.stoppedBy.name}` : 'Stopped')
       : turn.status === 'interrupted' ? 'Cut off before it finished' : turn.status === 'failed' ? turn.problem || "The agent couldn't finish" : 'Working on it';
 }
 // The message is in the chat already, so it can be asked again without writing it a second time.
@@ -63,8 +66,10 @@ export function parseAgentTurn(value: unknown): AgentTurn | null {
     startedAt: typeof t.startedAt === 'number' ? t.startedAt : null, finishedAt: typeof t.finishedAt === 'number' ? t.finishedAt : null,
     ...(typeof t.usualMs === 'number' && t.usualMs > 0 ? { usualMs: t.usualMs, pausedMs: typeof t.pausedMs === 'number' && t.pausedMs > 0 ? t.pausedMs : 0 } : {}),
     ...(typeof t.problem === 'string' && t.problem ? { problem: t.problem.slice(0, 500) } : {}),
+    ...(person(t.by) ? { by: person(t.by) } : {}), ...(person(t.stoppedBy) ? { stoppedBy: person(t.stoppedBy) } : {}),
     messageId: typeof t.messageId === 'string' && t.messageId ? t.messageId : null, createdAt: t.createdAt, updatedAt: t.updatedAt };
 }
+const person = (value: unknown) => parsePoster(value);
 function parseSteps(value: unknown): AgentStep[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((s): AgentStep[] => !s || typeof s !== 'object' || typeof s.label !== 'string' || !s.label || typeof s.at !== 'number' ? []
@@ -156,6 +161,12 @@ export function readableSteps(steps: AgentStep[]) {
 // Finished replies by the message they wrote, so each one can say how long it took.
 export function workByMessage(turns: AgentTurn[]) {
   return new Map(turns.flatMap((t): [string, AgentTurn][] => t.messageId && workedFor(t) ? [[t.messageId, t]] : []));
+}
+
+// What a stopped reply had written stays in the chat as draft_<turn>. This says who stopped it, also once the
+// next reply has begun and the line above the message box is about that one.
+export function stopsByMessage(turns: AgentTurn[]) {
+  return new Map(turns.flatMap((t): [string, string][] => t.status === 'cancelled' ? [[`draft_${t.id}`, agentTurnLabel(t)]] : []));
 }
 
 // The server lists newest first. The reply in progress is the one turn that

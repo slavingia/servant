@@ -15,7 +15,7 @@ test("the chat draws no Stop or Steer button of its own", () => {
   assert.doesNotMatch(chat, /label="Steer"|Steer:/);
   assert.doesNotMatch(chat, /api\.steerAgent\([^)]*\)[^\n]*onPress/, "steering is never a tap");
   // The composer is told when a reply is running and how to stop it; /stop still works for a keyboard.
-  assert.match(chat, /holdToQueue=\{busy \|\| activeAgentTurn\(turn\)\}/);
+  assert.match(chat, /holdToQueue=\{answers && \(busy \|\| activeAgentTurn\(turn\)\)\}/);
   assert.match(chat, /onStop=\{stoppable \? \(\) => \{ void stop\(\); \} : undefined\}/);
   assert.match(chat, /case "stop":/);
 });
@@ -26,8 +26,8 @@ test("a message sent mid-reply joins it when it can, and otherwise waits with a 
   // A refusal is not an error to show: the message keeps its place.
   const joinReply = chat.slice(chat.indexOf("const joinReply = async"), chat.indexOf("const queue = async"));
   assert.doesNotMatch(joinReply, /setActionError|setSendError/);
-  assert.match(chat, /queued\.steerRequested \? "Adding this to the current reply…" : "Sends after the current reply"/);
-  assert.match(chat, /\{!queued\.steerRequested \? <IconButton icon="close" label="Remove waiting message"/, "only a message that is still waiting can be taken back");
+  assert.match(chat, /queued\.steerRequested \? "Adding this to the current reply…" : "Waits for the agent to finish"/);
+  assert.match(chat, /\{!queued\.steerRequested && !queued\.by \? <Pressable testID="take-back"/, "only your own message, while it is still waiting, can be taken back");
 });
 
 test("Send says what holding it does, and becomes Stop when there is nothing to send", () => {

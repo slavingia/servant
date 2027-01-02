@@ -69,7 +69,7 @@ test("an agent chat draws only the row that changed", () => {
   assert.match(row[0]!, /turn=\{working \? activeTurn : null\} status=\{working && !item\.agentWorking \? status : null\} uploadProgress=\{item\.uploads\?\.length && item\.pending \? uploadProgress : null\}/);
   assert.doesNotMatch(row[0]!, /=>/);
   // The look at the turns every few seconds keeps what did not change.
-  assert.match(conversation, /const turns = reuseEqual\(lastTurns\.current, await api\.agentTurns\(account, id\)\);/);
+  assert.match(conversation, /const turns = reuseEqual\(lastTurns\.current, now\.turns\);/);
   assert.match(conversation, /setWorked\(current => sameEntries\(current, workByMessage\(turns\)\)\)/);
   assert.match(conversation, /const showWaiting = \(\) => setWaiting\(current => reuseEqual\(current, queued\)\);/);
   assert.doesNotMatch(conversation, /setWaiting\(queued\)/);

@@ -13,7 +13,7 @@ test("a name in a list reads from the left, beside its avatar, in any script", (
   for (const [file, name] of [
     ["components/Messaging.tsx", "rowTitle"], ["components/Messaging.tsx", "preview"],   // Home, Chats, the sidebar
     ["app/(tabs)/members.tsx", "name"], ["app/new-message.tsx", "name"], ["app/channel-info.tsx", "personName"],
-    ["components/PeopleSheet.tsx", "name"], ["components/ForwardSheet.tsx", "rowText"], ["components/Omnibar.tsx", "resultTitle"],
+    ["components/SharePanel.tsx", "name"], ["components/ForwardSheet.tsx", "rowText"], ["components/Omnibar.tsx", "resultTitle"],
   ] as const) assert.match(style(file, name), /\.\.\.nameDirection\b/, `${file} ${name}`);
   // A message keeps the direction it was written in.
   assert.doesNotMatch(read("components/MessageText.tsx"), /nameDirection|writingDirection/);

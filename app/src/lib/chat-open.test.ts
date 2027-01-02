@@ -13,7 +13,7 @@ const screen = read("app/chat/[id].tsx");
 const cache = read("lib/chat-cache.ts");
 
 test("a chat's screen is not held back by asking whose chat it is", () => {
-  const opener = screen.slice(screen.indexOf("export default function ChatScreen()"), screen.indexOf("function SharedChatView()"));
+  const opener = screen.slice(screen.indexOf("export default function ChatScreen()"), screen.indexOf("// Long titles get cut off"));
   // The row says, or the last visit does; only then is the server asked.
   assert.match(opener, /const theirs = readOnly === "1" \? true : mine === "1" \? false : remembered \? !!remembered\.readOnly : answer\?\.key === key \? answer\.theirs : null;/);
   assert.match(opener, /if \(theirs !== null \|\| !account \|\| !id\) return;/, "nothing is asked when it is known");
@@ -26,22 +26,20 @@ test("a chat's screen is not held back by asking whose chat it is", () => {
 });
 
 test("everything a chat needs is asked for at once, and the screen's first load takes those requests", () => {
-  assert.match(cache, /const load = \{ info: api\.chat\(account, id\), messages: api\.messages\(account, id\), turns: readOnly \? Promise\.resolve\(\[\]\) : chatTurns\(account, id\) \};/);
+  assert.match(cache, /const load = \{ info: api\.chat\(account, id\), messages: api\.messages\(account, id\), turns: chatTurns\(account, id\) \};/);
   const conversation = screen.slice(screen.indexOf("function ChatConversation("));
   assert.match(conversation, /const first = takeChatLoad\(account, id\);\n\s+return chatMade\(account, id\)\.then\(\(\) => Promise\.all\(\[first\?\.messages \?\? api\.messages\(account, id\), first\?\.turns \?\? chatTurns\(account, id\)\]\)/);
   assert.match(conversation, /chatMade\(account, id\)\.then\(\(\) => peekChatLoad\(account, id\)\?\.info \?\? api\.chat\(account, id\)\)\.then\(/, "the chat's settings come from the same request");
-  const shared = screen.slice(screen.indexOf("function SharedChatView()"), screen.indexOf("function ChatConversation("));
-  assert.match(shared, /const first = takeChatLoad\(account, id\);/);
 });
 
 test("your own list opens a chat as yours and starts its requests at the press", () => {
   const tab = read("components/ChatList.tsx");
   const open = tab.slice(tab.indexOf("const openChat = "), tab.indexOf("const act = async"));
-  assert.ok(open.indexOf("openingChat(account, chat.id, chat.readOnly === true);") < open.indexOf("router.push("), "the requests leave before navigating");
+  assert.ok(open.indexOf("openingChat(account, chat.id);") < open.indexOf("router.push("), "the requests leave before navigating");
   // Yours unless the list itself says it is someone else's.
   assert.match(open, /\.\.\.\(chat\.readOnly \? \{ readOnly: "1", author: chat\.author\?\.name \?\? "" \} : \{ mine: "1" \}\)/);
-  // Someone else's chat is opened read-only, without asking for turns it has no right to.
-  assert.match(tab, /openingChat\(account, item\.id, true\);\n\s+router\.push\(\{ pathname: "\/chat\/\[id\]", params: \{ id: item\.id, title: item\.title, readOnly: "1"/);
+  // Someone else's chat says so too, and its turns are asked for like any other's: everyone there sees the agent work.
+  assert.match(tab, /openingChat\(account, item\.id\);\n\s+router\.push\(\{ pathname: "\/chat\/\[id\]", params: \{ id: item\.id, title: item\.title, readOnly: "1"/);
 });
 
 test("a chat that was open before starts from what it showed, never from a reply still being written", () => {
@@ -78,4 +76,9 @@ test("a new chat opens at once: the phone names it, shows it empty and the serve
   }
   const conversation = screen.slice(screen.indexOf("function ChatConversation("));
   assert.match(conversation, /await chatMade\(account, String\(id\)\);\n\s+const out: Upload\[\] = \[\];/, "files and messages wait for the chat to exist");
+});
+
+test("a chat you are no longer in leaves the sidebar at once, not at its next look", () => {
+  const source = fs.readFileSync(path.join(import.meta.dirname, "../app/chat/[id].tsx"), "utf8");
+  assert.match(source, /setGone\(true\); void loadChats\(account\)/);
 });
