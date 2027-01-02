@@ -11,6 +11,8 @@ export type PreviewChanges = { page: string; edits: PreviewEdit[]; styles: Previ
 export type PreviewMessage =
   | { type: "ready"; page: string }
   | { type: "page"; page: string }
+  /** Esc was pressed in the app: stop commenting or editing. */
+  | { type: "stop"; page: string }
   | ({ type: "at" } & PreviewSpot)
   | ({ type: "edits" } & PreviewChanges);
 
@@ -23,7 +25,7 @@ export function parsePreviewMessage(raw: unknown): PreviewMessage | null {
   try { d = typeof raw === "string" ? JSON.parse(raw) : raw; } catch { return null; }
   if (!d || typeof d !== "object" || d.servant !== "app-preview") return null;
   const page = text(d.page, 300) || "/";
-  if (d.type === "ready" || d.type === "page") return { type: d.type, page };
+  if (d.type === "ready" || d.type === "page" || d.type === "stop") return { type: d.type, page };
   if (d.type === "at") return { type: "at", page, x: num(d.x), y: num(d.y), w: num(d.w), h: num(d.h), anchor: text(d.anchor, 160), role: text(d.role, 30) };
   if (d.type === "edits") {
     const edits = (Array.isArray(d.edits) ? d.edits : []).slice(0, 50)
@@ -107,6 +109,9 @@ export function editsAsk({ projectName, url, changes, note, commit }: { projectN
   );
   return lines.join("\n");
 }
+
+/** A point the app reported, in its own window, as the point on the screen when the app is drawn at `scale`. */
+export const drawnAt = (spot: Pick<PreviewSpot, "x" | "y">, scale = 1) => ({ x: spot.x * scale, y: spot.y * scale });
 
 /** Where the comment box goes: below the point (or above it near the bottom), never past the frame's edges. */
 export function boxPlace(spot: Pick<PreviewSpot, "x" | "y">, frame: { width: number; height: number }, box = { width: 300, height: 200 }) {
