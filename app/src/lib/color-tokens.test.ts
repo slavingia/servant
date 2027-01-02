@@ -16,7 +16,7 @@ test("one scrim dims the page behind every dialog, sheet, menu and search", () =
   assert.equal(lightColors.scrim, "rgba(17,46,81,0.42)");
   assert.equal(darkColors.scrim, "rgba(0,0,0,0.6)", "black dims a dark page; navy would lighten it");
   const users = sources.filter(file => /backgroundColor: colors\.scrim\b/.test(read(file)));
-  assert.ok(users.length >= 20, `found ${users.length} scrims`);
+  assert.ok(users.length >= 8, `found ${users.length} scrims`);
   // A backdrop is the scrim, not a translucent black or navy of its own. The call and the photo viewer are dark
   // surfaces of their own and are not backdrops.
   const own = sources.filter(file => /\b(?:overlay|scrim|backdrop|menuOverlay|sheetOverlay)\w*: \{[^{}]*backgroundColor: ["']rgba\(/.test(read(file)));

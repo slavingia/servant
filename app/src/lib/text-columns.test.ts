@@ -27,7 +27,7 @@ test("a text style that flexes says it may be narrower than its longest word", (
     checked += 1;
     if (!/\bminWidth: 0\b/.test(body!)) missing.push(`${file}: ${name}`);
   }
-  assert.ok(checked >= 60, `found ${checked} flexing text styles; the pattern no longer matches how styles are written`);
+  assert.ok(checked >= 25, `found ${checked} flexing text styles; the pattern no longer matches how styles are written`);
   assert.deepEqual(missing, []);
 });
 

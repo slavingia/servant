@@ -26,7 +26,7 @@ test("a sheet or dialog fades in; none slides its dim layer up with it", () => {
     assert.notEqual(kind, "slide", file);
     assert.notEqual(kind, "unsaid", `${file}: say how it appears`);
   }
-  assert.ok((kinds.get("fade") ?? 0) >= 25, `found ${kinds.get("fade")} that fade; the pattern no longer matches how they are written`);
+  assert.ok((kinds.get("fade") ?? 0) >= 10, `found ${kinds.get("fade")} that fade; the pattern no longer matches how they are written`);
   // The two that appear at once: search, and the menu under a right click.
   assert.equal(kinds.get("none"), 2);
 });

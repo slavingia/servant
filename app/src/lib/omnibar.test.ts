@@ -3,12 +3,6 @@ import assert from "node:assert/strict";
 import { matchesQuery, omnibarShortcuts, searchExcerpt } from "./omnibar.ts";
 import { ALL_FEATURES, withDeepWork, type Features } from "./features.ts";
 
-test("secure inbox is discoverable with team messaging off and hidden by its own flag", () => {
-  const features = { ...ALL_FEATURES, channels: false, directMessages: false };
-  assert.equal(omnibarShortcuts("inbox", false, features)[0]?.path, "/inbox");
-  assert.equal(omnibarShortcuts("inbox", false, { ...features, secureInbox: false }).length, 0);
-});
-
 test("omnibar matches channel/person prefixes and ignores case and outer whitespace", () => {
   assert.equal(matchesQuery(" #Budget ", "budget-review", "FY planning"), true);
   assert.equal(matchesQuery("@maya", "Maya Chen"), true);
@@ -31,16 +25,9 @@ test("message excerpts include matches deep in long text and collapse whitespace
   assert.equal(searchExcerpt("Hello\n\nworld", "hello"), "Hello world");
 });
 
-test("saved messages are discoverable as a personal checklist even when conversation features are hidden", () => {
-  const off = { channels: false, directMessages: false, secureInbox: false };
-  for (const query of ["saved", "later", "bookmark", "todo", "checklist"]) {
-    assert.equal(omnibarShortcuts(query, false, off).find(item => item.id === "saved")?.path, "/saved");
-  }
-});
-
 test("quick actions that lead to a feature the server turned off are not offered", () => {
   const ids = (features: Features) => omnibarShortcuts("", true, features).map(item => item.id);
-  const off = { channels: false, directMessages: false, secureInbox: false, people: true, home: false };
+  const off = { channels: false, directMessages: false, people: true, home: false };
   assert.ok(ids({ ...off, channels: true, directMessages: true }).includes("new-message"));
   assert.deepEqual(ids(off).filter(id => ["new-message", "new-channel", "archive"].includes(id)), []);
   assert.deepEqual(ids({ ...off, channels: true }).filter(id => ["new-message", "new-channel", "archive"].includes(id)), ["new-channel", "archive"]);
@@ -55,7 +42,7 @@ test("quick actions that lead to a feature the server turned off are not offered
 // of the list and pushed Ask the agent and People out of those four.
 test("the quick actions offered before typing are the everyday ones; newer destinations are still found by name", () => {
   assert.deepEqual(omnibarShortcuts("", false).slice(0, 4).map(item => item.id), ["new-message", "new-channel", "agent", "members"]);
-  assert.equal(omnibarShortcuts("saved", false)[0]?.id, "saved");
+  assert.equal(omnibarShortcuts("connections", false)[0]?.id, "connections");
 });
 
 test("removed team destinations are not offered", () => {

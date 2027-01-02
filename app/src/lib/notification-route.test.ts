@@ -14,23 +14,12 @@ test('notification taps route to conversations, threads and agent chats only for
   assert.equal(notificationRoute({ ...base, conversationId: 'https://example.com' }, 'u', 'd'), null);
 });
 test('a server that turned a feature off: no tap opens its channel or DM', () => {
-  const off = { channels: false, directMessages: false, secureInbox: false };
+  const off = { channels: false, directMessages: false };
   assert.equal(notificationRoute({ userId: 'u', deviceId: 'd', conversationId: 'ch_test' }, 'u', 'd', off), null);
   assert.equal(notificationRoute({ userId: 'u', deviceId: 'd', conversationId: 'dm_test', threadRoot: '4' }, 'u', 'd', { ...off, channels: true }), null);
   assert.deepEqual(notificationRoute({ userId: 'u', deviceId: 'd', conversationId: 'dm_test' }, 'u', 'd', { ...off, directMessages: true }), { pathname: '/c/[id]', params: { id: 'dm_test' } });
   assert.deepEqual(notificationRoute({ userId: 'u', deviceId: 'd', chatId: 'cht_test' }, 'u', 'd', off), { pathname: '/chat/[id]', params: { id: 'cht_test' } }, 'agent chats always open');
 });
-// A visitor wrote to the secure inbox: the alert opens that case.
-test('a case notification opens the case, and nothing on a server that turned Cases off', () => {
-  const base = { userId: 'u', deviceId: 'd', caseId: 'inbox_abc-123' };
-  assert.deepEqual(notificationRoute(base, 'u', 'd'), { pathname: '/inbox/[id]', params: { id: 'inbox_abc-123' } });
-  assert.equal(notificationRoute(base, 'other', 'd'), null);
-  assert.equal(notificationRoute(base, 'u', 'other'), null);
-  assert.equal(notificationRoute({ ...base, caseId: 'https://example.gov' }, 'u', 'd'), null);
-  assert.equal(notificationRoute({ ...base, caseId: 'inbox_../x' }, 'u', 'd'), null);
-  assert.equal(notificationRoute(base, 'u', 'd', { channels: true, directMessages: true, secureInbox: false }), null);
-});
-
 // An entitlement request, decision or refused host: the alert opens the Entitlements screen.
 test('an entitlement notification opens Entitlements, only for the person and device it was sent to', () => {
   const base = { userId: 'u', deviceId: 'd', page: 'entitlements' };
@@ -38,7 +27,6 @@ test('an entitlement notification opens Entitlements, only for the person and de
   assert.equal(notificationRoute(base, 'other', 'd'), null);
   assert.equal(notificationRoute(base, 'u', 'other'), null);
   assert.equal(notificationRoute({ ...base, page: 'settings' }, 'u', 'd'), null, 'no other page can be opened this way');
-  assert.deepEqual(notificationRoute({ ...base, page: 'todos' }, 'u', 'd'), { pathname: '/todos' }, 'a comment on a shared prototype opens To-dos');
   assert.equal(notificationRoute({ ...base, page: 'https://example.gov' }, 'u', 'd'), null);
 });
 

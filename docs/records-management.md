@@ -1,6 +1,6 @@
 # Records preservation
 
-Messages, agent chats and recordings in Servant can be **federal records**. Under the Federal Records Act (44 U.S.C. chapters
+Messages and agent chats in Servant can be **federal records**. Under the Federal Records Act (44 U.S.C. chapters
 31 and 33, and NARA's rules at 36 CFR chapter XII, subchapter B), an agency may not destroy a federal record except under a
 NARA-approved schedule, and messaging that meets the definition of a record has to be captured and managed. 44 U.S.C. 2911
 adds duties for messages sent through non-official accounts. Unscheduled records are treated as permanent until NARA approves
@@ -30,11 +30,8 @@ could not be saved"). People see no difference otherwise: an edited message show
 | A chat message **disappears from the agent's own history** (the mirror used to delete its copy) | the message, archived first; if archiving fails the copy is left alone |
 | A message **waiting for the agent is taken back** | its text stays in the turn, with the names, types and sizes of what was attached |
 | An agent turn **ends** | the full approval record (what the agent asked to run, and the person's allow or deny decision) and the names, types and sizes of what was attached, which used to be blanked |
-| A **personal recording** is deleted | hidden from the person, but the audio, transcript and notes stay |
-| A **log entry** (a to-do, before the rename) is changed, deleted, or removed with its recording, by a person or by their agent | its full earlier row (type, priority, estimate, description, epic, proposal and blocked state included; for a deleted entry, its comments and its history too) is copied into `records_archive` in `messages.db`, in the same transaction as the to-do change; archive failure refuses the change |
 | A **project file or project** is deleted | moved into `project-files/.removed/`, out of view and out of every listing |
 | A **live prototype is discarded**, or its chat deleted ([live-prototyping.md](live-prototyping.md#merge)) | not in the archive: the code changed in the chat is committed to the chat's branch (`live/<short>`) in the project's repository, and the branch stays. If it cannot be committed the folder is left in place and the chat says so |
-| A **document** (formerly wiki page) is edited or deleted | its title and Markdown text as they were, who last wrote them, who changed or deleted the page, when. Moving a page under another changes neither, so it archives nothing |
 
 The archive lives in `messages.db` (`records_archive`, `records_archive_files`). It cannot be edited or erased through SQL:
 triggers refuse `UPDATE` and `DELETE`. Each entry also carries the hash of the one before it and its own hash, so a change made
@@ -42,13 +39,11 @@ by someone with direct access to the file is **detectable**.
 
 ## For the records officer
 
-Secure case messages, team notes, attached file bytes, task wording, and case activity remain in `inbox.db`. The case workspace has no edit or delete path for authored content. Task status, assignment and due-date changes append a full before/after record in the same transaction as the change; if that record cannot be written, the change is refused. SQL triggers reject changing or removing the original notes, files, task wording and activity records. This applies with preservation on or off. Disabling `secureInbox` hides these records without deleting them.
+Cases, the public inbox, was removed. What it kept stays in `inbox.db`, unchanged: visitors' conversations, team notes, files, tasks and activity, with SQL triggers that still refuse changing or removing them. Nothing in the app opens it any more, so keep `inbox.db` and `inbox-key` in backups and read them with a SQLite tool when a request needs them.
 
-These originals and activity records are kept in the live inbox database, separate from the hash-chained `records_archive` export in `messages.db`; the case activity log is not claimed to be hash-chained. Include `inbox.db`, `inbox-key` and the rest of the private server data in backups. This adds no records schedule, retention policy or disposition action.
+Documents and its abbreviations were removed. Every page stays in `messages.db` in `wiki_pages`, including private ones, and abbreviations in `text_shortcuts` and `project_glossary`. Shared project pages were also copied into the project's files ([projects.md](projects.md#documents-before-they-were-removed)). To read a page: `sqlite3 messages.db "SELECT title, body FROM wiki_pages"`.
 
-Saved-task work notes and original completion times stay in `saved_message_completions` in `messages.db`. Reopening records a separate time; removing a saved reference or deleting its source message leaves this work log intact. SQL triggers reject rewriting the authored notes or original times and reject deleting completion entries. This applies with preservation on or off. Because there is no path to edit or delete the notes, their original content stays in the live database rather than being copied into `records_archive`. Backups of `messages.db` include both. The personal **Work log → Copy to clipboard** action exports only that person's selected completion history and currently accessible source information.
-
-To-do completion events also stay in `messages.db`: their original times, participants and actor kind cannot be rewritten or deleted, and a reopening adds its own time. They remain after the current to-do is removed. Uploaded-recording events are immutable in `recordings/recordings.db`. Include this database in backups. These events store identity and timing metadata, not copies of transcripts or source content. Work-log reads recheck current access; removed sources become unavailable. This personal clipboard export is separate from the records archive export below.
+Notetaker, the Log and Saved were removed too, and what they kept also stays, unchanged and out of sight. Saved messages and their work notes are in `messages.db` (`saved_messages`, `saved_message_completions`), log entries and their history in the same file (`todos` and the tables starting `todo_`), and recordings with their transcripts and notes in the `recordings` folder. The triggers that refuse changing or removing completed work are still in those files. Include them in backups.
 
 ```sh
 node server.mjs records status          # on or off, how many entries by kind, whether the chain is intact
@@ -81,9 +76,9 @@ Read this part before relying on it.
 - **It is not retroactive.** Anything destroyed before you turned it on is gone.
 - **What the agent was told beside the person's words.** Servant's copy of an agent chat is what the person sent and what the
   agent replied. The notes Servant adds for the agent, and the steps the agent took, are only in the agent's own session files.
-- **Three paths still reduce content and are not archived**, because they change what is *stored* rather than what a person
-  *deleted*: posts and edits are cut to 8,000 characters, recording notes are condensed by design, and the agent's
-  progress steps keep the last 40. Raw recording audio is kept (see above), so the full content survives there.
+- **Two paths still reduce content and are not archived**, because they change what is *stored* rather than what a person
+  *deleted*: posts and edits are cut to 8,000 characters, and the agent's progress steps
+  keep the last 40.
 - **Not tested with a real records system, and not reviewed by a records officer or counsel.** Treat the claims in this file as
   engineering statements about the code.
 

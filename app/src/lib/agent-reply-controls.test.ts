@@ -38,7 +38,7 @@ test("Send says what holding it does, and becomes Stop when there is nothing to 
   assert.match(composer, /const canStop = !!onStop && empty && !busy && !picking;/);
   // A screen reader gets the hold as an action, since it can't touch and hold.
   assert.match(composer, /accessibilityActions=\{holdHint \? \[\{ name: "longpress", label: "Send after the current reply" \}\] : undefined\}/);
-  // "/queue …" is a message: it goes through the same send, abbreviations and all, marked to wait.
+  // "/queue …" is a message: it goes through the same send, marked to wait.
   assert.match(composer, /const later = commands\?\.agent && !onCancel \? queuedMessage\(body\) : null;/);
 });
 

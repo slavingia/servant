@@ -36,7 +36,7 @@ export function useWebPushNotifications(): NotificationState {
   const pathname = usePathname();
   const params = useGlobalSearchParams<{ id?: string; conv?: string }>();
   const navigation = useRootNavigationState();
-  const conversation = pathname.startsWith('/c/') || pathname.startsWith('/chat/') || pathname.startsWith('/inbox/') ? params.id ?? null : pathname === '/thread' ? params.conv ?? null : null;
+  const conversation = pathname.startsWith('/c/') || pathname.startsWith('/chat/') ? params.id ?? null : pathname === '/thread' ? params.conv ?? null : null;
   const [settings, setSettings] = useState<Record<string, NotificationSettings>>({});
   const [on, setOn] = useState(() => wanted() && allowed());
   const [busy, setBusy] = useState(false);
@@ -142,7 +142,7 @@ export function useWebPushNotifications(): NotificationState {
     const presence = () => {
       void notificationApi.presence(account, conversation, looking()).catch(() => {});
       if (looking() && conversation && deviceId) {
-        void closeShown(id, data => data.userId === account.user.id && data.deviceId === deviceId && (data.conversationId === conversation || data.chatId === conversation || data.caseId === conversation)).catch(() => {});
+        void closeShown(id, data => data.userId === account.user.id && data.deviceId === deviceId && (data.conversationId === conversation || data.chatId === conversation)).catch(() => {});
       }
     };
     presence();

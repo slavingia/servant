@@ -3,10 +3,7 @@ import { AppState, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router, Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { Button } from "../components/Button";
 import { ChatRow } from "../components/ChatRow";
-import { Documents } from "../components/Documents";
-import { IssueBoard } from "../components/IssueBoard";
 import { LivePreview } from "../components/LivePreview";
-import { LogView } from "../components/LogView";
 import { StartChat } from "../components/NewChat";
 import { ServeLoader } from "../components/ServeLoader";
 import { openingChat } from "../lib/chat-cache";
@@ -20,16 +17,13 @@ import { projectChats } from "../lib/sidebar-chats";
 import { createThemedStyles, space, typography } from "../lib/theme";
 
 // One project: a box that starts a chat in it, and its chats. Its app, running from the server's own checkout of main
-// (docs/live-prototyping.md#preview-of-local-main), is one press away. ?tab= and ?page= open the app, or what links
-// from before open: the project's documents, issues and log.
-const PARTS = ["preview", "documents", "issues", "log"] as const;
-type Part = typeof PARTS[number];
+// (docs/live-prototyping.md#preview-of-local-main), is one press away (?tab=preview).
 
 export default function ProjectScreen() {
   const styles = useStyles();
   const { account } = useSession();
   const wide = useWideLayout();
-  const { id, tab, page: docPage } = useLocalSearchParams<{ id: string; tab?: string; page?: string }>();
+  const { id, tab } = useLocalSearchParams<{ id: string; tab?: string }>();
   const known = useProjects()?.list.find(p => p.id === id);
   // What's loaded is tagged with its project id, so moving to another project (the sidebar) starts clean.
   const [page, setPage] = useState<{ id: string; project: Project; hasPreview: boolean } | null>(null);
@@ -58,10 +52,10 @@ export default function ProjectScreen() {
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : <ServeLoader style={{ marginTop: space.xxl }} />}
   </View>;
 
-  const part: Part | null = PARTS.find(p => p === tab) ?? (docPage ? "documents" : null);
+  const preview = tab === "preview";
   const hasApp = !!project.live || !!loaded?.hasPreview;
   const seeApp = () => project.live ? router.setParams({ tab: "preview" }) : router.push({ pathname: "/app-preview", params: { id: project.id } });
-  const header = part ? <Button testID="project-chats" label="Show chats" kind="secondary" compact onPress={() => router.setParams({ tab: undefined, page: undefined })} />
+  const header = preview ? <Button testID="project-chats" label="Show chats" kind="secondary" compact onPress={() => router.setParams({ tab: undefined })} />
     : hasApp ? <Button testID="project-app" label="See the app" kind="secondary" compact onPress={seeApp} /> : null;
   const chats = lists && projectChats(lists.mine, lists.others, project.id);
   const open = (chat: Chat) => {
@@ -71,10 +65,7 @@ export default function ProjectScreen() {
   return <View style={styles.root}>
     <Stack.Screen options={{ title: project.name, headerRight: header ? () => <View style={styles.headerRight}>{header}</View> : undefined }} />
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-    {part === "documents" ? <Documents key={project.id} account={account} projectId={project.id} />
-      : part === "log" ? <LogView key={project.id} account={account} params={{ project: project.id }} fixed />
-      : part === "issues" ? <IssueBoard key={project.id} account={account} project={project} />
-      : part === "preview" ? (project.live
+    {preview ? (project.live
         // Something said about the app becomes a new chat in this project, written out and waiting to be sent.
         ? <LivePreview key={project.id} account={account} projectId={project.id} stacked={!wide} readOnly={false} onAsk={text => openNewChat(account, { projectId: project.id }, {}, text)} />
         : <Text style={styles.nothing}>This project doesn't say how to run its app.</Text>)

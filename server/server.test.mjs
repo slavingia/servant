@@ -800,15 +800,13 @@ test("each agent chat is its own session: a separate agent session per chat, con
   assert.notEqual(sa.session, sb.session, "different agent sessions");
   assert.equal(again.session, sa.session, "the next message in a chat continues its session");
   assert.equal(notes(again), "", "what Servant says beside the person's words is said once, not with every message");
-  // No project: the only instructions are how to ask this person for a connection of their own (docs/connections.md)
-  // and how to change their log for them (docs/log.md).
+  // No project: the only instructions are how to ask this person for a connection of their own (docs/connections.md).
   // First of all, whose account the message is from, and the agent is started as that account (docs/agent.md).
-  const [account, connections, log] = notes(sa).split("\n\n");
+  const [account, connections] = notes(sa).split("\n\n");
   assert.match(account, /^This message is from Sol Sessions, Servant account usr_\S+, not an owner of this server \(member\); their manager here is Sam\./);
   assert.equal(sa.user, account.match(/account (usr_[^,]+),/)[1]);
   assert.deepEqual(connections.split("\n").map(line => line.slice(0, 20)), ["Only when a task nee", "Only when a task nee"], "no project, no project instructions");
-  assert.match(log, /^Servant keeps a log of this person's work/);
-  assert.equal(notes(sa).split("\n\n").length, 3);
+  assert.equal(notes(sa).split("\n\n").length, 2);
   // Deleting a chat deletes what the agent kept of it, and nothing of the other chat.
   const kept = sent => fs.existsSync(path.join(sent.home, "sessions", `${sent.session}.jsonl`));
   assert.deepEqual([kept(sa), kept(sb)], [true, true]);
@@ -1033,126 +1031,6 @@ test("shared projects: people in a project share its notes and files, and only t
   // Deleting the project frees everyone's chats.
   assert.equal((await api("DELETE", `/v1/projects/${project.id}`, { token: ben })).status, 200);
   assert.equal((await api("GET", `/v1/projects/${project.id}`, { token: ben })).status, 404);
-  for (let last = -1, n = agent.sent().length; n !== last; await new Promise(r => setTimeout(r, 400))) { last = n; n = agent.sent().length; }
-});
-
-test("releases: items move through the project's stages; writers plan, whoever owns a cell moves it along, the agent hears what's open", async () => {
-  const lead = await pair("member", "Lee Lead");
-  const dev = await pair("member", "Dev Doer");
-  const ro = await pair("member", "Rae Reader");
-  const out = await pair("member", "Out Sider");
-  const idOf = async token => (await api("GET", "/v1/people", { token })).json.me;
-  const [devId, roId, outId] = [await idOf(dev), await idOf(ro), await idOf(out)];
-  // Dates relative to today, so "upcoming" stays upcoming whenever this runs.
-  const inDays = n => { const d = new Date(Date.now() + n * 86400000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
-  const stages = ["Build", "Design", "QA", "Accessibility", "Content"];
-  const project = (await api("POST", "/v1/projects", { token: lead, body: { name: "Example app", repo: "example-org/example-app", path: "~/example-app", stages } })).json.project;
-  assert.deepEqual([project.stages, project.releases], [stages, []]);
-  const P = `/v1/projects/${project.id}`;
-  await api("POST", `${P}/people`, { token: lead, body: { userId: devId, level: "write" } });
-  await api("POST", `${P}/people`, { token: lead, body: { userId: roId, level: "read" } });
-  // Stages are the owner's call, like the rules.
-  assert.equal((await api("PATCH", P, { token: dev, body: { stages: ["Build"] } })).status, 403);
-  assert.equal((await api("PATCH", P, { token: lead, body: { stages: ["Build", "build"] } })).status, 400);
-  // Writers add releases and items; readers can't, and outsiders don't see the project at all.
-  const nov = inDays(13);
-  assert.equal((await api("POST", `${P}/releases`, { token: ro, body: { name: "November 17", date: nov } })).status, 403);
-  assert.equal((await api("POST", `${P}/releases`, { token: out, body: { name: "November 17", date: nov } })).status, 404);
-  assert.equal((await api("POST", `${P}/releases`, { token: dev, body: { name: "November 17", date: "17 Nov" } })).status, 400);
-  assert.equal((await api("POST", `${P}/releases`, { token: dev, body: { name: "", date: nov } })).status, 400);
-  let view = (await api("POST", `${P}/releases`, { token: dev, body: { name: "November 17", date: nov } })).json.project;
-  const rel = view.releases[0];
-  assert.deepEqual([rel.name, rel.date, rel.items], ["November 17", nov, []]);
-  const R = `${P}/releases/${rel.id}`;
-  assert.equal((await api("POST", `${R}/items`, { token: ro, body: { title: "Guest mode" } })).status, 403);
-  assert.equal((await api("POST", `${R}/items`, { token: dev, body: { title: " " } })).status, 400);
-  for (const title of ["Guest mode", "Dark mode", "Payments v2", "Accessibility pass"]) view = (await api("POST", `${R}/items`, { token: dev, body: { title } })).json.project;
-  const items = view.releases[0].items;
-  assert.deepEqual(items.map(i => i.title), ["Guest mode", "Dark mode", "Payments v2", "Accessibility pass"]);
-  assert.deepEqual(items[0].stages, Object.fromEntries(stages.map(s => [s, { status: "todo", owner: null, ownerName: "" }])), "every stage starts as to do, nobody yet");
-  const guest = `${R}/items/${items[0].id}`;
-  // One cell: a known stage, a real status, an owner who is in the project.
-  const cell = (token, body) => api("PATCH", `${guest}/stages`, { token, body });
-  assert.equal((await cell(dev, { stage: "Legal", status: "doing" })).status, 400);
-  assert.equal((await cell(dev, { stage: "QA", status: "soon" })).status, 400);
-  assert.equal((await cell(dev, { stage: "QA", owner: outId })).status, 404);
-  assert.equal((await cell(dev, { stage: "QA", owner: "usr_nobody" })).status, 404);
-  assert.equal((await cell(ro, { stage: "QA", status: "doing" })).status, 403, "a reader who doesn't own the cell");
-  view = (await cell(dev, { stage: "QA", owner: roId, status: "doing" })).json.project;
-  assert.deepEqual(view.releases[0].items[0].stages.QA, { status: "doing", owner: roId, ownerName: "Rae Reader" });
-  // Now it's Rae's to-do: she can move it along and note it, but still can't touch other cells.
-  view = (await cell(ro, { stage: "QA", status: "blocked", note: "Waiting on test accounts" })).json.project;
-  assert.deepEqual(view.releases[0].items[0].stages.QA, { status: "blocked", owner: roId, ownerName: "Rae Reader", note: "Waiting on test accounts" });
-  assert.equal((await cell(ro, { stage: "Build", status: "done" })).status, 403);
-  assert.equal((await api("GET", P, { token: ro })).json.project.releases[0].items[0].stages.QA.note, "Waiting on test accounts", "readers see release data");
-  assert.equal((await api("GET", P, { token: out })).status, 404);
-  // Reviewers: the owner names who signs off each stage; with no one assigned, those reviewers can tick it.
-  assert.equal((await api("PATCH", P, { token: dev, body: { reviewers: { Content: ["dev-doer"] } } })).status, 403, "the owner's call");
-  assert.equal((await api("PATCH", P, { token: lead, body: { reviewers: { Content: ["not a login"] } } })).status, 400);
-  assert.equal((await api("PATCH", P, { token: lead, body: { reviewers: ["rae"] } })).status, 400);
-  assert.equal((await cell(ro, { stage: "Content", status: "doing" })).status, 403, "not a reviewer yet");
-  // People are matched by GitHub username through projects.json's "people"; here Rae is mapped by name.
-  { const file = path.join(dataDir, "projects.json"); const raw = JSON.parse(fs.readFileSync(file, "utf8")); raw.people = { ...raw.people, "rae-reader": "Rae Reader" }; fs.writeFileSync(file, JSON.stringify(raw)); }
-  view = (await api("PATCH", P, { token: lead, body: { reviewers: { Content: ["@rae-reader", "not-here-yet"] } } })).json.project;
-  assert.deepEqual(view.reviewers, { Content: [{ key: "rae-reader", id: roId, name: "Rae Reader", github: "rae-reader" }, { key: "not-here-yet", name: "not-here-yet", github: "not-here-yet" }] });
-  view = (await cell(ro, { stage: "Content", status: "done" })).json.project;
-  assert.equal(view.releases[0].items[0].stages.Content.status, "done", "Rae reviews Content, so she ticks it");
-  assert.equal((await cell(ro, { stage: "Content", status: "todo" })).status, 200);
-  assert.equal((await cell(ro, { stage: "Accessibility", status: "done" })).status, 403, "only her stage");
-  // Every chat in the project tells the agent what's coming, what's open and who owns it.
-  const chat = (await api("POST", "/v1/chats", { token: dev, body: { projectId: project.id } })).json.chat;
-  await api("POST", `/v1/chats/${chat.id}/messages`, { token: dev, body: { text: "what's left for the 17th?" } });
-  const stream = await waitFor(() => agent.sent().find(sent => words(sent) === "what's left for the 17th?"));
-  assert.match(notes(stream), new RegExp(`Upcoming releases \\(today is \\d{4}-\\d{2}-\\d{2}\\), with what isn't done yet and who owns it:\\n- November 17 \\(${nov}\\): Guest mode: Build to do \\(nobody yet\\), Design to do \\(nobody yet\\), QA blocked \\(Rae Reader: Waiting on test accounts\\), Accessibility to do \\(nobody yet\\), Content to do \\(Rae Reader and not-here-yet\\); Dark mode: Build to do`));
-  // Taking a stage out hides its column; the cells are kept and come back with it.
-  assert.deepEqual(Object.keys((await api("PATCH", P, { token: lead, body: { stages: ["Build", "QA"] } })).json.project.releases[0].items[0].stages), ["Build", "QA"]);
-  assert.equal((await api("PATCH", P, { token: lead, body: { stages } })).json.project.releases[0].items[0].stages.QA.status, "blocked");
-  // Rename or move a release or an item; take them out. Readers can't.
-  assert.equal((await api("PATCH", R, { token: ro, body: { name: "Nov" } })).status, 403);
-  view = (await api("PATCH", R, { token: dev, body: { name: "November 18", date: inDays(14) } })).json.project;
-  assert.deepEqual([view.releases[0].name, view.releases[0].date], ["November 18", inDays(14)]);
-  assert.equal((await api("PATCH", R, { token: dev, body: { date: "2026-02-30" } })).status, 400);
-  assert.equal((await api("PATCH", guest, { token: dev, body: { title: "Guest Mode" } })).json.project.releases[0].items[0].title, "Guest Mode");
-  assert.equal((await api("DELETE", guest, { token: ro })).status, 403);
-  assert.deepEqual((await api("DELETE", `${R}/items/${items[3].id}`, { token: dev })).json.project.releases[0].items.map(i => i.title), ["Guest Mode", "Dark mode", "Payments v2"]);
-  assert.equal((await api("DELETE", `${R}/items/itm_nope`, { token: dev })).status, 404);
-  assert.equal((await api("PATCH", `${P}/releases/rel_nope`, { token: dev, body: { name: "x" } })).status, 404);
-  // The server lists releases by date; the app splits upcoming from past.
-  view = (await api("POST", `${P}/releases`, { token: lead, body: { name: "Last month", date: inDays(-30) } })).json.project;
-  assert.deepEqual(view.releases.map(r => r.name), ["Last month", "November 18"]);
-  assert.equal((await api("DELETE", R, { token: ro })).status, 403);
-  assert.deepEqual((await api("DELETE", R, { token: dev })).json.project.releases.map(r => r.name), ["Last month"]);
-  // A checklist release: features with parts, and a final box that stays locked until every feature is checked.
-  const last = view.releases[0];
-  const L = `${P}/releases/${last.id}`;
-  assert.deepEqual([last.ready, last.shipped], [false, null], "an empty release can't ship");
-  assert.equal((await api("PATCH", L, { token: dev, body: { shipped: true } })).status, 409);
-  view = (await api("POST", `${L}/items`, { token: dev, body: { title: "Refund tracker" } })).json.project;
-  const F = `${L}/items/${view.releases[0].items[0].id}`;
-  assert.equal((await api("POST", `${F}/parts`, { token: ro, body: { title: "Copy" } })).status, 403);
-  assert.equal((await api("POST", `${F}/parts`, { token: dev, body: { title: " " } })).status, 400);
-  for (const title of ["Copy", "Spanish", "VoiceOver"]) view = (await api("POST", `${F}/parts`, { token: dev, body: { title } })).json.project;
-  let feature = view.releases[0].items[0];
-  assert.deepEqual([feature.done, feature.parts.map(x => [x.title, x.done])], [false, [["Copy", false], ["Spanish", false], ["VoiceOver", false]]]);
-  const part = id => `${F}/parts/${id}`;
-  view = (await api("PATCH", part(feature.parts[0].id), { token: dev, body: { done: true } })).json.project;
-  assert.deepEqual([view.releases[0].items[0].parts[0].done, view.releases[0].items[0].done, view.releases[0].ready], [true, false, false]);
-  assert.equal((await api("PATCH", part("prt_nope"), { token: dev, body: { done: true } })).status, 404);
-  view = (await api("DELETE", part(feature.parts[2].id), { token: dev })).json.project;
-  assert.deepEqual(view.releases[0].items[0].parts.map(x => x.title), ["Copy", "Spanish"]);
-  // Ticking the feature ticks its stages and parts; then the final box opens.
-  view = (await api("PATCH", F, { token: dev, body: { done: true } })).json.project;
-  feature = view.releases[0].items[0];
-  assert.deepEqual([feature.done, feature.parts.every(x => x.done), Object.values(feature.stages).every(c => c.status === "done"), view.releases[0].ready], [true, true, true, true]);
-  assert.equal((await api("PATCH", L, { token: ro, body: { shipped: true } })).status, 403);
-  view = (await api("PATCH", L, { token: dev, body: { shipped: true } })).json.project;
-  assert.deepEqual([!!view.releases[0].shipped.at, view.releases[0].shipped.byName], [true, "Dev Doer"]);
-  // Unticking a part closes the box again for the next one; unshipping is always allowed.
-  view = (await api("PATCH", part(feature.parts[1].id), { token: dev, body: { done: false } })).json.project;
-  assert.deepEqual([view.releases[0].items[0].done, view.releases[0].ready], [false, false]);
-  assert.equal((await api("PATCH", L, { token: dev, body: { shipped: false } })).json.project.releases[0].shipped, null);
-  assert.equal((await api("PATCH", L, { token: dev, body: { shipped: true } })).status, 409);
-  // Let this test's agent turn finish so it doesn't land in the next test's window.
   for (let last = -1, n = agent.sent().length; n !== last; await new Promise(r => setTimeout(r, 400))) { last = n; n = agent.sent().length; }
 });
 
@@ -2427,9 +2305,8 @@ test("prototype security: no indexing, no framing tricks, rate limit per visitor
   _resetLimits();
 });
 
-test("security: the email-code endpoint counts every request per visitor, and the MCP/ffmpeg inputs are constrained", async () => {
+test("security: the email-code endpoint counts every request per visitor, and the join page keeps its address to itself", async () => {
   const src = fs.readFileSync(new URL("./server.mjs", import.meta.url), "utf8");
   assert.match(src, /emailStartAllowed\(ip\)/, "every code request is counted");
-  assert.match(fs.readFileSync(new URL("./transcription.mjs", import.meta.url), "utf8"), /"-protocol_whitelist", "file", "-i"/, "ffmpeg reads local files only");
   assert.match(fs.readFileSync(new URL("./join-page.mjs", import.meta.url), "utf8"), /name="referrer" content="no-referrer"/);
 });

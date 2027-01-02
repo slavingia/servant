@@ -175,7 +175,6 @@ test("every destructive path the records audit found is guarded by the preservat
   assert.equal([...server.matchAll(/chatMediaStore\(\)\.deleteChat\(/g)].length, 1, "exactly one place deletes an agent chat's messages");
   const removal = server.indexOf("chatMediaStore().deleteChat(");
   assert.ok(server.slice(removal - 1200, removal).includes("preserveAgentChat("), "the chat is archived before its messages are removed");
-  assert.match(read("./recordings.mjs"), /recordsPreservation\) \{ st\.hide\.run/, "personal recording delete hides instead");
   assert.match(read("./projects.mjs"), /if \(keep\(\)\) return void quarantine/, "project file removal is gated");
   assert.match(read("./documents.mjs"), /if \(keep\(\) && fs\.existsSync\(from\)\)/, "chat documents are set aside");
   assert.match(read("./prototypes.mjs"), /if \(keep && fs\.existsSync\(from\)\)/, "prototypes are set aside");

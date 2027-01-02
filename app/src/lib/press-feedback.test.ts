@@ -49,7 +49,7 @@ test("a control that does something looks pressed while it is", () => {
     checked += 1;
     if (!answers(tag)) silent.push(`${file}:${line}`);
   }
-  assert.ok(checked >= 150, `found ${checked}; the pattern no longer matches how they are written`);
+  assert.ok(checked >= 60, `found ${checked}; the pattern no longer matches how they are written`);
   assert.deepEqual(silent, []);
 });
 

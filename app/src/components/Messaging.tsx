@@ -1,7 +1,4 @@
 import { memo, useId, useLayoutEffect, useEffect, useRef, useState, type ComponentRef, type ReactNode } from "react";
-import { useProjectGlossary } from "../lib/use-project-glossary";
-import { findUnknownAbbreviations } from "../lib/abbreviations";
-import { lexiconApi } from "../lib/lexicon-api";
 import { Alert, Image, Keyboard, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type PressableProps } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
@@ -30,7 +27,6 @@ import { shouldEditLastMessage } from "../lib/edit-last-message";
 import { Attachments, DraftAttachments, attachmentsFromFiles, pickAttachments, pickDocuments, type DraftAttachment } from "./Attachments";
 import { SendBall } from "./SendBall";
 import { AppIcon } from "./AppIcon";
-import { SaveMessageAction } from "./SaveMessageAction";
 import { useContextMenu, type ContextMenuItem } from "./ContextMenu";
 import { MessageText } from "./MessageText";
 import { plainText } from "../lib/plain-text";
@@ -166,8 +162,6 @@ export function MessageDate({ at }: { at: number }) {
 // Keeping the press from moving focus leaves the box focused and the list open until the click lands.
 const KEEP_COMPOSER_FOCUS = (Platform.OS === "web" ? { onMouseDown: (event: { preventDefault(): void }) => event.preventDefault() } : {}) as object;
 
-// How many undefined abbreviations one message may raise (the server takes at most this many: lexicon-guess.mjs).
-const MAX_LEARNED_TERMS = 8;
 
 // Splits text so @mentions stand out.
 // A message forwarded from an agent chat shows as a quote card, then the note.
@@ -301,7 +295,6 @@ export const PostRow = memo(function PostRow({ post, me, receipt, compact, onOpe
       ...(onOpenThread ? [{ label: "Reply in thread", onPress: onOpenThread }] : []),
       ...(onQuote ? [{ label: "Quote", onPress: onQuote }] : []),
       ...(post.text ? [{ label: "Copy text", onPress: () => { void Clipboard.setStringAsync(post.text!); } }] : []),
-      ...(account ? [{ label: "Save for later", onPress: () => { void api.saveMessage(account, post.id).catch(() => {}); } }] : []),
       ...(onAskAgent ? [{ label: "Ask the agent", onPress: onAskAgent }] : []),
       ...(mine && (onEdit || onDelete) ? [{ separator: true as const }] : []),
       ...(mine && onEdit ? [{ label: "Edit", onPress: onEdit }] : []),
@@ -398,8 +391,6 @@ export const PostRow = memo(function PostRow({ post, me, receipt, compact, onOpe
                 ? <SelectableText key="full-text" testID="message-selectable-text" style={styles.selectableText}>{post.text}</SelectableText>
                 : <Text key="preview" testID="message-selectable-text" numberOfLines={4} style={styles.menuPreview}>{post.text}</Text>}
             </> : null}
-            {account && !selecting ? <SaveMessageAction key={`${accountId(account)}:${account.token}:${account.serverKey}:${post.id}`} account={account} messageId={post.id}
-              onOpenSaved={() => { setMenu(false); router.push("/saved"); }} /> : null}
             {reactions.length > 0 && !selecting ? <>
               <Text style={styles.menuTitle}>Who reacted</Text>
               {reactions.map(r => (
@@ -455,7 +446,6 @@ export function Composer({
   freeOnSend = false,
   onStop,
   draftKey: conversationDraftKey,
-  projectId,
   quote,
   onQuoted,
   chips,
@@ -502,8 +492,6 @@ export function Composer({
   onStop?: () => void;
   /** Keeps the unsent text for this conversation when you leave and come back. */
   draftKey?: string;
-  /** Project definitions override the shared server lexicon in this chat. */
-  projectId?: string | null;
 }) {
   const styles = useStyles();
   const wide = useWideLayout();
@@ -523,11 +511,9 @@ export function Composer({
     };
   }, []);
   const [text, setText] = useState(() => initial || (draftKey ? getDraft(draftKey) : ""));
-  const { account: glossaryAccount } = useSession();
-  const glossary = useProjectGlossary(glossaryAccount, projectId);
-  // A pending glossary lookup must not send after leaving this chat or account.
+  // A pending send must not finish after leaving this chat or account.
   const sendScope = useRef(0);
-  useLayoutEffect(() => () => { sendScope.current++; }, [draftKey, projectId, glossaryAccount?.serverUrl, glossaryAccount?.serverKey, glossaryAccount?.user.id, glossaryAccount?.token]);
+  useLayoutEffect(() => () => { sendScope.current++; }, [draftKey, account?.serverUrl, account?.serverKey, account?.user.id, account?.token]);
   // Counts the saved drafts that arrived after the box opened, so the caret can be put after each (below).
   const [restored, setRestored] = useState(0);
   useEffect(() => {
@@ -738,20 +724,6 @@ export function Composer({
         body = later; how = "queue"; typedQueue = true;
       }
       const command = commands && !onCancel && !uploads.length && later === null && parseSlash(body, commands.channel, commands.agent === true, features);
-      if (body && glossaryAccount && !command && !onCancel) {
-        // Sending never stops to ask what an abbreviation means, and never waits for the list of them either: the
-        // box clears and the message goes the moment Send is pressed. Beside it, an abbreviation nobody has
-        // defined is handed to the server, which adds Agent's guess and gives the sender a to-do to check it.
-        // The message goes exactly as written. Known abbreviations are marked when it is shown, not expanded.
-        const account = glossaryAccount, remember = glossary.rememberEntry, getEntries = glossary.getEntries;
-        void (async () => {
-          let unknown = findUnknownAbbreviations(body, await getEntries());
-          // Another member may have defined it since this composer opened.
-          if (unknown.length) unknown = findUnknownAbbreviations(body, await getEntries(true));
-          if (!unknown.length) return;
-          void lexiconApi.learn(account, unknown.slice(0, MAX_LEARNED_TERMS), body).then(result => result.entries.forEach(remember)).catch(() => {});
-        })().catch(() => { /* The list could not be read: the message is sent all the same. */ });
-      }
       if (clearNow) setText("");
       touch.current.sentAt = Date.now();
       // One with files, an edit or a command still holds the box until it is answered.

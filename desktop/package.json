@@ -61,8 +61,7 @@
       "entitlements": "entitlements.mac.plist",
       "entitlementsInherit": "entitlements.mac.plist",
       "extendInfo": {
-        "NSMicrophoneUsageDescription": "Servant uses the microphone for voice memos.",
-        "NSAudioCaptureUsageDescription": "Servant records audio playing on your computer when you choose to include it in a voice memo."
+        "NSMicrophoneUsageDescription": "Servant uses the microphone so you can dictate messages."
       }
     },
     "dmg": {

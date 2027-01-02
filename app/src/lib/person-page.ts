@@ -1,5 +1,5 @@
 // A person's page (app/person/[id].tsx): what People opens when you tap someone. These pick what it shows from what
-// the app already loads: the directory, your conversations and the log entries you can see.
+// the app already loads: the directory and your conversations.
 import { reportsOf } from "./org-chart.ts";
 
 type Node = { id: string; name: string; managerId?: string | null; owner?: boolean };
@@ -36,16 +36,4 @@ export function sharedChats<T extends Chat>(chats: readonly T[], personId: strin
   const withThem = chats.filter(c => !c.archived && !c.agentDm && c.members?.some(m => m.id === personId));
   const direct = (c: T) => c.kind === "dm" && c.members?.length === 2;
   return [...withThem].sort((a, b) => Number(direct(b)) - Number(direct(a)) || b.updatedAt - a.updatedAt);
-}
-
-type Entry = { id: string; status: "open" | "done"; assignee: { id?: string; name: string } | null; createdBy: string; proposed?: boolean; updatedAt: number; doneAt: number | null };
-
-/** Their log as you can see it: open entries assigned to them (proposals left out), most recently changed first, and how many they finished in the last 30 days. */
-export function personLog<T extends Entry>(entries: readonly T[], personId: string, now = Date.now()): { open: T[]; doneLately: number } {
-  const theirs = entries.filter(e => e.assignee?.id === personId);
-  const since = now - 30 * 24 * 60 * 60 * 1000;
-  return {
-    open: theirs.filter(e => e.status === "open" && !e.proposed).sort((a, b) => b.updatedAt - a.updatedAt),
-    doneLately: theirs.filter(e => e.status === "done" && (e.doneAt ?? 0) >= since).length,
-  };
 }

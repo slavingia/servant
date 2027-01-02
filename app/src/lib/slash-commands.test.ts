@@ -66,7 +66,7 @@ test("/help lists exactly the commands that work in that kind of conversation", 
 });
 
 test("commands for a feature the server turned off are not offered, parsed or listed in /help", () => {
-  const off = { channels: false, directMessages: false, secureInbox: false, people: true, home: false };
+  const off = { channels: false, directMessages: false, people: true, home: false };
   const names = (list: { name: string }[] | null) => (list ?? []).map(c => c.name);
   assert.ok(names(slashMatches("/", true, false, off)).every(n => !["dm", "new", "browse"].includes(n)));
   assert.ok(names(slashMatches("/", true, false, { ...off, channels: true })).includes("browse"), "browse stays while channels are on");

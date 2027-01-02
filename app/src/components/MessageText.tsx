@@ -2,9 +2,6 @@ import { memo, type ReactNode } from 'react';
 import { Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { inlineMessage, messageBlocks, type Inline } from '../lib/message-format';
-import type { GlossaryEntry } from '../lib/abbreviations';
-import { useAbbreviations } from '../lib/use-abbreviations';
-import { withAbbreviations } from './Abbr';
 import { radius, space, typography, createThemedStyles } from '../lib/theme';
 
 type Styles = ReturnType<typeof useStyles>;
@@ -17,12 +14,12 @@ function open(url: string) {
 
 // "@Jo-Park" in a person's message stands out, as it did before their messages were formatted.
 const MENTION = /(@[\p{L}\p{M}\p{N}_’'.-]+)/gu;
-function plain(text: string, styles: Styles, abbreviations: readonly GlossaryEntry[], mentions: boolean): ReactNode {
-  if (!mentions || !text.includes('@')) return withAbbreviations(text, abbreviations);
-  return text.split(MENTION).map((piece, i) => piece.startsWith('@') ? <Text key={i} style={styles.mention}>{piece}</Text> : <Text key={i}>{withAbbreviations(piece, abbreviations)}</Text>);
+function plain(text: string, styles: Styles, mentions: boolean): ReactNode {
+  if (!mentions || !text.includes('@')) return text;
+  return text.split(MENTION).map((piece, i) => piece.startsWith('@') ? <Text key={i} style={styles.mention}>{piece}</Text> : <Text key={i}>{piece}</Text>);
 }
 
-function Inlines({ text, styles, abbreviations, mentions = false }: { text: string; styles: Styles; abbreviations: readonly GlossaryEntry[]; mentions?: boolean }): ReactNode {
+function Inlines({ text, styles, mentions = false }: { text: string; styles: Styles; mentions?: boolean }): ReactNode {
   return inlineMessage(text).map((part: Inline, i) => {
     const style = [
       part.strong && styles.strong, part.em && styles.em, part.strike && styles.strike,
@@ -30,7 +27,7 @@ function Inlines({ text, styles, abbreviations, mentions = false }: { text: stri
     ];
     return part.url
       ? <Text key={i} style={style} accessibilityRole="link" onPress={() => open(part.url!)}>{part.text}</Text>
-      : <Text key={i} style={style}>{part.code ? part.text : plain(part.text, styles, abbreviations, mentions)}</Text>;
+      : <Text key={i} style={style}>{part.code ? part.text : plain(part.text, styles, mentions)}</Text>;
   });
 }
 
@@ -40,7 +37,6 @@ function Inlines({ text, styles, abbreviations, mentions = false }: { text: stri
 export const MessageText = memo(function MessageText({ text, failed = false, chat = false, inMenuBubble = false }: { text: string; failed?: boolean; chat?: boolean; inMenuBubble?: boolean }) {
   const selectable = !inMenuBubble || Platform.OS === 'web';
   const styles = useStyles();
-  const abbreviations = useAbbreviations();
   const body = [styles.body, failed && styles.failed];
   return <View style={styles.blocks}>{messageBlocks(text, { chat }).map((block, index) => {
     switch (block.kind) {
@@ -57,7 +53,7 @@ export const MessageText = memo(function MessageText({ text, failed = false, cha
         const table = <View style={styles.table} accessibilityRole="summary">
             {[block.header, ...block.rows].map((row, r) => <View key={r} style={[styles.row, r === 0 && styles.headRow, r > 0 && r % 2 === 0 && styles.stripe]}>
               {row.map((cell, c) => <View key={c} style={[fits ? styles.fitCell : styles.cell, c > 0 && styles.cellDivider]}>
-                <Text selectable={selectable} style={[body, r === 0 && styles.strong, { textAlign: block.align[c] ?? 'left' }]}><Inlines text={cell} styles={styles} abbreviations={abbreviations} /></Text>
+                <Text selectable={selectable} style={[body, r === 0 && styles.strong, { textAlign: block.align[c] ?? 'left' }]}><Inlines text={cell} styles={styles} /></Text>
               </View>)}
             </View>)}
           </View>;
@@ -70,17 +66,17 @@ export const MessageText = memo(function MessageText({ text, failed = false, cha
           : <Text accessibilityLabel={block.checked ? 'Done' : 'Not done'} style={[styles.marker, styles.box, block.checked && styles.boxDone]}>{block.checked ? '☑' : '☐'}</Text>;
         return <View key={index} style={[styles.list, { paddingLeft: block.depth * 18 }]}>
           {marker}
-          <View style={styles.copy}><Text selectable={selectable} style={[body, block.checked && styles.done]}><Inlines text={block.text} styles={styles} abbreviations={abbreviations} mentions={chat} /></Text></View>
+          <View style={styles.copy}><Text selectable={selectable} style={[body, block.checked && styles.done]}><Inlines text={block.text} styles={styles} mentions={chat} /></Text></View>
         </View>;
       }
       case 'heading':
         return <View key={index} style={index > 0 && styles.headingGap}>
-          <Text selectable={selectable} accessibilityRole="header" style={[body, block.level <= 1 ? styles.h1 : block.level === 2 ? styles.h2 : styles.h3]}><Inlines text={block.text} styles={styles} abbreviations={abbreviations} mentions={chat} /></Text>
+          <Text selectable={selectable} accessibilityRole="header" style={[body, block.level <= 1 ? styles.h1 : block.level === 2 ? styles.h2 : styles.h3]}><Inlines text={block.text} styles={styles} mentions={chat} /></Text>
         </View>;
       case 'quote':
-        return <View key={index} style={styles.quote}><Text selectable={selectable} style={[body, styles.quoteText]}><Inlines text={block.text} styles={styles} abbreviations={abbreviations} mentions={chat} /></Text></View>;
+        return <View key={index} style={styles.quote}><Text selectable={selectable} style={[body, styles.quoteText]}><Inlines text={block.text} styles={styles} mentions={chat} /></Text></View>;
       default:
-        return <View key={index}><Text selectable={selectable} style={body}><Inlines text={block.text} styles={styles} abbreviations={abbreviations} mentions={chat} /></Text></View>;
+        return <View key={index}><Text selectable={selectable} style={body}><Inlines text={block.text} styles={styles} mentions={chat} /></Text></View>;
     }
   })}</View>;
 });

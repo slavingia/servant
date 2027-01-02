@@ -6,7 +6,6 @@ import { secureFetch, type SecureResponse } from "./secure-fetch";
 import { validServerKey } from "./tunnel-crypto";
 import { getItem, removeItem, setItem } from "./storage";
 import type { Invite } from "./invite";
-import type { TimelinePage } from "./log-timeline";
 import { createLiveEventDecoder } from "./live-events";
 import { createAgentEventDecoder, type StreamEvent } from "./agent-events";
 import { parseAgentTurn, type AgentTurn } from './agent-turns';
@@ -21,7 +20,6 @@ import { normalizeTheme } from './theme-colors.ts';
 import { noteSessionExpired } from './session-expiry';
 import { SESSION_EXPIRED, type SessionInfo } from './session-expiry-rules';
 import type { ConnectPart, ConnectTool, ConnectionStanding, ConnectionsPage } from "./connections.ts";
-import type { BoardIssue, IssueBoardData } from "./issue-board.ts";
 export { accountId } from './accounts-store';
 export type { Account, Accounts } from './accounts-store';
 export type { SessionInfo } from './session-expiry-rules';
@@ -36,45 +34,7 @@ export type ProjectPerson = { key: string; id?: string; name: string; github?: s
 // A body of work the team shares (docs/projects.md). access: your level (null for an admin who isn't listed);
 // canEdit: you own it or are an admin; canWrite: you may change its notes and files.
 export type OutsideReviewer = { email: string; /** A few words on what they are there for: "Product owner". */ label: string };
-export type Project = { id: string; name: string; description: string; notes: string; repo: string; path: string; pages: string; workflow: "main" | "pr"; rules: string[]; files: { id: string; name: string; size: number }[]; people: ProjectPerson[]; access: ProjectLevel | null; canEdit: boolean; canWrite: boolean; /** The project says how to run its app, so "Prototype the app" is offered (docs/live-prototyping.md). */ live?: boolean; chatCount: number; sharedCount: number; stages: string[]; releases: ProjectRelease[]; reviewers?: Record<string, Reviewer[]>; /** Business owners and subject matter experts outside the server, named once (docs/prototype-reviews.md). */ outsideReviewers?: OutsideReviewer[]; createdAt?: number; updatedAt?: number };
-// Who reviews a stage on every feature (Design: jo-park). A cell with no owner of its own is theirs to tick.
-export type Reviewer = { key: string; id?: string; name: string; github?: string };
-// Releases: a project's dated drops. Every item (a feature) goes through the project's stages, and each
-// stage of each item has a status and an owner: that cell is one person's to-do.
-export type StageStatus = "todo" | "doing" | "done" | "blocked";
-export type StageCell = { status: StageStatus; owner: string | null; ownerName: string; note?: string };
-// A feature can carry its own parts (sub-checkboxes). It's checked (done) when every stage is done and every part is ticked.
-export type ReleasePart = { id: string; title: string; done: boolean };
-export type ReleaseItem = { id: string; title: string; stages: Record<string, StageCell>; done?: boolean; parts?: ReleasePart[] };
-// To-dos (server/todos.mjs): next steps with a project, a release and a channel tag, that the agent can work on.
-export type TodoItem = {
-  id: string; text: string; status: "open" | "done"; position: number;
-  assignee: { id?: string; name: string } | null;
-  projectId: string | null; projectName: string | null; releaseId: string | null; releaseName: string | null;
-  channelId: string | null; channelName: string | null;
-  source: { kind: string; id: string; title: string } | null;
-  chatId: string | null; withAgent: boolean;
-  createdBy: string; createdByName: string; createdAt: number; updatedAt: number; doneAt: number | null; doneBy: string | null;
-  canEdit: boolean;
-  // The board: its column, its own due date, and the date it is due (its own, or its release's when it has none).
-  stage?: TodoStage; dueDate?: string | null; due?: string | null; dueFrom?: "own" | "release" | null;
-  // The tracker: a key ("EA-42": the project's initials and a number that never changes), a kind, a priority, an
-  // estimate in points, a longer description, the epic it belongs to, and its issue's key in Jira once it has one.
-  number?: number; key?: string; type?: TodoType; priority?: TodoPriority | null; estimate?: number | null; description?: string;
-  parentId?: string | null; parentText?: string | null; jiraKey?: string | null; commentCount?: number;
-  // The log: a proposal waits to be accepted; an open entry can be blocked, with why and since when; when work on it
-  // began; and whether it was logged by chatting with the agent.
-  proposed?: boolean; blocked?: { reason: string; at: number } | null; startedAt?: number | null; via?: "agent" | "person";
-};
-/** One line of an entry's history: what happened, whose change it was, and whether it was made through the agent. */
-export type LogEvent = { id: string; at: number; kind: "created" | "proposed" | "accepted" | "started" | "stopped" | "blocked" | "unblocked" | "done" | "reopened" | "edited" | "work";
-  via: "agent" | "person"; credit: "agent" | "person" | null; minutes: number | null; note: string; by: { id: string; name: string } | null };
-export type TodoType = "task" | "bug" | "story" | "epic";
-export type TodoPriority = "high" | "medium" | "low";
-export type TodoComment = { id: string; text: string; createdAt: number; author: { id: string; name: string } };
-export type TodoStage = "proposed" | "todo" | "doing" | "done";
-// ready: every feature is checked, so the final box opens. shipped: someone ticked that box.
-export type ProjectRelease = { id: string; name: string; date: string; items: ReleaseItem[]; ready?: boolean; shipped?: { at: number; by: string | null; byName: string } | null };
+export type Project = { id: string; name: string; description: string; notes: string; repo: string; path: string; pages: string; workflow: "main" | "pr"; rules: string[]; files: { id: string; name: string; size: number }[]; people: ProjectPerson[]; access: ProjectLevel | null; canEdit: boolean; canWrite: boolean; /** The project says how to run its app, so "Prototype the app" is offered (docs/live-prototyping.md). */ live?: boolean; chatCount: number; sharedCount: number; /** Business owners and subject matter experts outside the server, named once (docs/prototype-reviews.md). */ outsideReviewers?: OutsideReviewer[]; createdAt?: number; updatedAt?: number };
 // mode "vibe": a vibe-coding chat that builds a prototype with a preview link.
 /**
  * Where a live prototype's development server is at (docs/live-prototyping.md). `path` is this person's own address
@@ -147,36 +107,6 @@ export type Post = {
   lastReplyAt: number | null;
   createdAt: number;
   editedAt: number | null;
-};
-/** A private checklist reference. Unavailable sources have no message or conversation details. */
-export type SavedMessage = {
-  messageId: string;
-  savedAt: number;
-  completedAt: number | null;
-  message: Post | null;
-  conversation: { id: string; kind: "channel" | "dm"; name: string } | null;
-};
-/** Authored work notes and completion times survive reopening or removing a saved task. */
-export type SavedCompletion = SavedMessage & { id: string; completedAt: number; note: string; reopenedAt: number | null };
-/** Private activity history with current, access-checked sources. Recording times are when the upload finished. */
-export type WorkLogEntry =
-  | { kind: "saved"; id: string; at: number; completion: SavedCompletion }
-  | { kind: "recording"; id: string; at: number; recordingId: string; durationMs: number | null;
-      source: { title: string | null; summary: string | null } | null }
-  | { kind: "todo"; id: string; at: number; todoId: string; createdAt: number; reopenedAt: number | null; originKind: "recording" | "call" | null;
-      // From the board, as they were when it was finished: when work began, and the day it was due (YYYY-MM-DD).
-      startedAt?: number | null; due?: string | null;
-      completedBy: { kind: "agent" | "person" | "unknown"; id?: string; name?: string };
-      source: { text: string; projectId: string | null; projectName: string | null; releaseId: string | null; releaseName: string | null; channelId: string | null; channelName: string | null } | null };
-// A voice memo (server/recordings.mjs): private to the person who made it.
-export type RecordingStep = { n: number; text: string; owner: string | null; status: "open" | "accepted" | "skipped"; chatId: string | null };
-export type RecordingSummary = {
-  id: string; title: string | null; status: "uploading" | "processing" | "done" | "failed"; createdAt: number; durationMs: number;
-  summary: string | null; error: string | null; openSteps: number;
-};
-export type Recording = {
-  id: string; title: string | null; status: "uploading" | "processing" | "done" | "failed"; createdAt: number; durationMs: number;
-  summary: string | null; error: string | null; openSteps: number; notes: string[]; transcript: string; steps: RecordingStep[]; todos?: TodoItem[];
 };
 export type LinkPreview = { url: string; title: string; description: string; site: string };
 export type Conversation = {
@@ -488,33 +418,6 @@ export const uploadPost = (account: Account, onMove?: (a: Account) => void) => (
   request(account, path, { method: "POST", body: JSON.stringify(body) }, onMove).then(r => r.json());
 
 export const api = {
-  todos: (a: Account, query: { project?: string; release?: string; source?: string; status?: "open" | "done" | "all"; mine?: boolean; epic?: string } = {}) => {
-    const q = new URLSearchParams();
-    if (query.project) q.set("project", query.project);
-    if (query.release) q.set("release", query.release);
-    if (query.source) q.set("source", query.source);
-    if (query.status) q.set("status", query.status);
-    if (query.mine) q.set("mine", "1");
-    if (query.epic) q.set("epic", query.epic);
-    return request(a, `/v1/todos${q.toString() ? `?${q}` : ""}`).then(json<{ todos: TodoItem[] }>);
-  },
-  todo: (a: Account, id: string) => request(a, `/v1/todos/${encodeURIComponent(id)}`).then(json<{ todo: TodoItem }>),
-  todoComments: (a: Account, id: string) => request(a, `/v1/todos/${encodeURIComponent(id)}/comments`).then(json<{ comments: TodoComment[] }>),
-  /** The log as a timeline: what happened, newest day first, in this device's days. `before` loads the days before a moment. */
-  logTimeline: (a: Account, query: { before?: number; days?: number; project?: string; release?: string; mine?: boolean } = {}) => {
-    const q = new URLSearchParams();
-    if (query.before) q.set("before", String(query.before));
-    if (query.days) q.set("days", String(query.days));
-    if (query.project) q.set("project", query.project);
-    if (query.release) q.set("release", query.release);
-    if (query.mine) q.set("mine", "1");
-    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    if (timeZone) q.set("tz", timeZone);
-    return request(a, `/v1/log/timeline?${q}`).then(json<TimelinePage>);
-  },
-  todoHistory: (a: Account, id: string) => request(a, `/v1/log/${encodeURIComponent(id)}/history`).then(json<{ history: LogEvent[] }>),
-  /** Plan from a channel's latest messages: starts a private agent chat that proposes entries. Returns that chat. */
-  planLog: (a: Account, channelId: string) => request(a, "/v1/log/plan", { method: "POST", body: JSON.stringify({ channelId }) }).then(json<{ chatId: string }>),
   search: (a: Account, query: string, signal?: AbortSignal) =>
     request(a, `/v1/search?q=${encodeURIComponent(query)}`, { signal }).then(json<SearchResults>),
 
@@ -557,31 +460,13 @@ export const api = {
   projects: (a: Account) => request(a, "/v1/projects").then(json<{ projects: Project[]; vibeCoder: boolean; vibe: boolean; vibeProject?: string; vibeLinks?: { primary: string; backup: string } }>),
   project: (a: Account, id: string) => request(a, `/v1/projects/${encodeURIComponent(id)}`).then(json<{ project: Project; sharedChats: Chat[]; appPreview?: { path: string; url: string; builtAt: string | null; commit: string | null } | null }>),
   createProject: (a: Account, body: { name: string; description?: string; notes?: string }) => request(a, "/v1/projects", { method: "POST", body: JSON.stringify(body) }).then(json<{ project: Project }>).then(d => d.project),
-  updateProject: (a: Account, id: string, change: Partial<Pick<Project, "name" | "description" | "notes" | "repo" | "path" | "pages" | "workflow" | "rules" | "stages">> & { reviewers?: Record<string, string[]>; outsideReviewers?: OutsideReviewer[] }) => request(a, `/v1/projects/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(change) }).then(json<{ project: Project }>).then(d => d.project),
-  projectReadme: (a: Account, id: string) => request(a, `/v1/projects/${encodeURIComponent(id)}/readme`).then(json<{ readme: { repo: string; name: string; text: string; fetchedAt: number; stale: boolean } | null }>).then(d => d.readme),
-  // The repo's issues (Markdown files in its issues/ folder) for the Issues board; a writer moves one to a release ("" for none).
-  projectIssues: (a: Account, id: string) => request(a, `/v1/projects/${encodeURIComponent(id)}/issues`).then(json<{ board: IssueBoardData | null }>).then(d => d.board),
-  moveIssue: (a: Account, id: string, issue: number, milestone: string) => request(a, `/v1/projects/${encodeURIComponent(id)}/issues/${issue}`, { method: "PATCH", body: JSON.stringify({ milestone }) }).then(json<{ issue: BoardIssue }>).then(d => d.issue),
+  updateProject: (a: Account, id: string, change: Partial<Pick<Project, "name" | "description" | "notes" | "repo" | "path" | "pages" | "workflow" | "rules">> & { outsideReviewers?: OutsideReviewer[] }) => request(a, `/v1/projects/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(change) }).then(json<{ project: Project }>).then(d => d.project),
   deleteProject: (a: Account, id: string) => request(a, `/v1/projects/${encodeURIComponent(id)}`, { method: "DELETE" }),
   addProjectFile: (a: Account, id: string, name: string, data: string) => request(a, `/v1/projects/${encodeURIComponent(id)}/files`, { method: "POST", body: JSON.stringify({ name, data }) }).then(json<{ project: Project }>).then(d => d.project),
   removeProjectFile: (a: Account, id: string, fileId: string) => request(a, `/v1/projects/${encodeURIComponent(id)}/files/${encodeURIComponent(fileId)}`, { method: "DELETE" }).then(json<{ project: Project }>).then(d => d.project),
   // who: a Servant person (userId), a GitHub login (github) or someone already listed (key).
   setProjectPerson: (a: Account, id: string, who: { userId?: string; github?: string; key?: string }, level: ProjectLevel, owner?: boolean) => request(a, `/v1/projects/${encodeURIComponent(id)}/people`, { method: "POST", body: JSON.stringify({ ...who, level, ...(owner === undefined ? {} : { owner }) }) }).then(json<{ project: Project }>).then(d => d.project),
   removeProjectPerson: (a: Account, id: string, key: string) => request(a, `/v1/projects/${encodeURIComponent(id)}/people/${encodeURIComponent(key)}`, { method: "DELETE" }).then(json<{ project?: Project }>),
-  // Releases (docs/projects.md): every call answers with the whole project again.
-  addRelease: (a: Account, id: string, body: { name: string; date: string }) => request(a, `/v1/projects/${encodeURIComponent(id)}/releases`, { method: "POST", body: JSON.stringify(body) }).then(json<{ project: Project }>).then(d => d.project),
-  updateRelease: (a: Account, id: string, rid: string, body: { name?: string; date?: string }) => request(a, `/v1/projects/${encodeURIComponent(id)}/releases/${encodeURIComponent(rid)}`, { method: "PATCH", body: JSON.stringify(body) }).then(json<{ project: Project }>).then(d => d.project),
-  deleteRelease: (a: Account, id: string, rid: string) => request(a, `/v1/projects/${encodeURIComponent(id)}/releases/${encodeURIComponent(rid)}`, { method: "DELETE" }).then(json<{ project: Project }>).then(d => d.project),
-  addReleaseItem: (a: Account, id: string, rid: string, title: string) => request(a, `/v1/projects/${encodeURIComponent(id)}/releases/${encodeURIComponent(rid)}/items`, { method: "POST", body: JSON.stringify({ title }) }).then(json<{ project: Project }>).then(d => d.project),
-  updateReleaseItem: (a: Account, id: string, rid: string, iid: string, title: string) => request(a, `/v1/projects/${encodeURIComponent(id)}/releases/${encodeURIComponent(rid)}/items/${encodeURIComponent(iid)}`, { method: "PATCH", body: JSON.stringify({ title }) }).then(json<{ project: Project }>).then(d => d.project),
-  deleteReleaseItem: (a: Account, id: string, rid: string, iid: string) => request(a, `/v1/projects/${encodeURIComponent(id)}/releases/${encodeURIComponent(rid)}/items/${encodeURIComponent(iid)}`, { method: "DELETE" }).then(json<{ project: Project }>).then(d => d.project),
-  // One stage of one item: status, owner (a user id, or null for nobody) and note. The cell's owner or anyone who can write.
-  setReleaseItemDone: (a: Account, id: string, rid: string, iid: string, done: boolean) => request(a, `/v1/projects/${encodeURIComponent(id)}/releases/${encodeURIComponent(rid)}/items/${encodeURIComponent(iid)}`, { method: "PATCH", body: JSON.stringify({ done }) }).then(json<{ project: Project }>).then(d => d.project),
-  addReleasePart: (a: Account, id: string, rid: string, iid: string, title: string) => request(a, `/v1/projects/${encodeURIComponent(id)}/releases/${encodeURIComponent(rid)}/items/${encodeURIComponent(iid)}/parts`, { method: "POST", body: JSON.stringify({ title }) }).then(json<{ project: Project }>).then(d => d.project),
-  updateReleasePart: (a: Account, id: string, rid: string, iid: string, pid: string, change: { title?: string; done?: boolean }) => request(a, `/v1/projects/${encodeURIComponent(id)}/releases/${encodeURIComponent(rid)}/items/${encodeURIComponent(iid)}/parts/${encodeURIComponent(pid)}`, { method: "PATCH", body: JSON.stringify(change) }).then(json<{ project: Project }>).then(d => d.project),
-  deleteReleasePart: (a: Account, id: string, rid: string, iid: string, pid: string) => request(a, `/v1/projects/${encodeURIComponent(id)}/releases/${encodeURIComponent(rid)}/items/${encodeURIComponent(iid)}/parts/${encodeURIComponent(pid)}`, { method: "DELETE" }).then(json<{ project: Project }>).then(d => d.project),
-  setReleaseShipped: (a: Account, id: string, rid: string, shipped: boolean) => request(a, `/v1/projects/${encodeURIComponent(id)}/releases/${encodeURIComponent(rid)}`, { method: "PATCH", body: JSON.stringify({ shipped }) }).then(json<{ project: Project }>).then(d => d.project),
-  setStageCell: (a: Account, id: string, rid: string, iid: string, change: { stage: string; status?: StageStatus; owner?: string | null; note?: string }) => request(a, `/v1/projects/${encodeURIComponent(id)}/releases/${encodeURIComponent(rid)}/items/${encodeURIComponent(iid)}/stages`, { method: "PATCH", body: JSON.stringify(change) }).then(json<{ project: Project }>).then(d => d.project),
   renameChat: (a: Account, id: string, title: string) => request(a, `/v1/chats/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ title }) }).then((r) => r.json()).then((d) => d.chat as Chat),
   moveChat: (a: Account, id: string, projectId: string | null) => request(a, `/v1/chats/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ projectId }) }).then((r) => r.json()).then((d) => d.chat as Chat),
   // A live prototype (docs/live-prototyping.md): where its development server is at, and, with open, start it if it
@@ -714,18 +599,6 @@ export const api = {
   reactToPost: (a: Account, postId: string, emoji: string, active: boolean) =>
     request(a, `/v1/messages/${postId}/reactions`, { method: "POST", body: JSON.stringify({ emoji, active }) }).then(json<{ message: Post }>).then((d) => d.message),
   deletePost: (a: Account, postId: string) => request(a, `/v1/messages/${postId}`, { method: "DELETE" }),
-  savedMessages: (a: Account) => request(a, "/v1/saved-messages").then(json<{ items: SavedMessage[]; history: SavedCompletion[] }>),
-  workLog: (a: Account) => request(a, "/v1/work-log").then(json<{ items: WorkLogEntry[] }>),
-  savedMessage: (a: Account, messageId: string) => request(a, `/v1/saved-messages/${encodeURIComponent(messageId)}`).then(json<{ item: SavedMessage | null }>),
-  saveMessage: (a: Account, messageId: string) => request(a, `/v1/saved-messages/${encodeURIComponent(messageId)}`, { method: "POST", body: "{}" }).then(json<{ item: SavedMessage }>),
-  completeSavedMessage: (a: Account, messageId: string, completed: boolean, completion?: { note: string; requestId: string }) => request(a, `/v1/saved-messages/${encodeURIComponent(messageId)}`, { method: "PATCH", body: JSON.stringify({ completed, ...(completed ? completion : {}) }) }).then(json<{ item: SavedMessage | null }>),
-  removeSavedMessage: (a: Account, messageId: string) => request(a, `/v1/saved-messages/${encodeURIComponent(messageId)}`, { method: "DELETE" }).then(json<{ ok: true }>),
-  recordings: (a: Account, m?: (a: Account) => void) => request(a, "/v1/recordings", {}, m).then(json<{ recordings: RecordingSummary[] }>).then(d => d.recordings),
-  recording: (a: Account, id: string) => request(a, `/v1/recordings/${encodeURIComponent(id)}`).then(json<{ recording: Recording }>).then(d => d.recording),
-  retryRecording: (a: Account, id: string) => request(a, `/v1/recordings/${encodeURIComponent(id)}/retry`, { method: "POST", body: "{}" }).then(json<{ recording: Recording }>).then(d => d.recording),
-  deleteRecording: (a: Account, id: string) => request(a, `/v1/recordings/${encodeURIComponent(id)}`, { method: "DELETE" }).then(json<{ ok: true }>),
-  recordingStep: (a: Account, id: string, n: number, action: "send" | "skip") =>
-    request(a, `/v1/recordings/${encodeURIComponent(id)}/steps/${n}`, { method: "POST", body: JSON.stringify({ action }) }).then(json<{ recording: Recording }>).then(d => d.recording),
   latestRelease: (a: Account) =>
     request(a, "/v1/releases/latest").then(json<{ release: Release | null }>).then((d) => d.release),
   signOut: async (a: Account) => {

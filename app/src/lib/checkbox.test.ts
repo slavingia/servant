@@ -22,10 +22,7 @@ test("the picture is 24 points with the field boundary, filled with the primary 
 });
 
 test("every ticked box is that picture", () => {
-  for (const file of ["app/pair.tsx", "app/new-message.tsx", "components/PiiConfirm.tsx", "components/SavedTaskRow.tsx"]) assert.match(read(file), /<CheckBox on=\{\w+\}/, file);
-  // The log is read, not ticked off: it draws no box at all (log-readonly.test.ts).
-  assert.doesNotMatch(read("components/LogList.tsx"), /CheckBox/);
-  assert.match(read("components/SavedTaskRow.tsx"), /<CheckBox on=\{done\} tone="done" busy=\{busy\} \/>/);
+  for (const file of ["app/pair.tsx", "app/new-message.tsx", "components/PiiConfirm.tsx"]) assert.match(read(file), /<CheckBox on=\{\w+\}/, file);
   const own = sources.filter(file => file !== "components/CheckBox.tsx" && /\b(?:box|check|checkbox)\w*: \{[^{}]*width: 2[0-4], height: 2[0-4][^{}]*borderWidth/.test(read(file)));
   assert.deepEqual(own, [], "use CheckBox");
 });

@@ -1,5 +1,5 @@
 // One list of places (information architecture). You and search each kept their own, so one place had
-// two names ("Saved" and "Saved messages"), search could not find To-dos, Recordings or Text shortcuts.
+// two names, and search could not find some of them.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -26,8 +26,8 @@ test("Settings lists the places that are settings, and nothing else", () => {
 
 test("a place a server has turned off is not reachable", () => {
   const find = (id: string) => DESTINATIONS.find(place => place.id === id)!;
-  const quiet = { ...everyone, features: { channels: false, directMessages: false, secureInbox: false, people: true, home: false } };
-  for (const id of ["archive", "inbox"]) assert.equal(reachable(find(id), quiet), false, id);
+  const quiet = { ...everyone, features: { channels: false, directMessages: false, people: true, home: false } };
+  for (const id of ["archive", "messages"]) assert.equal(reachable(find(id), quiet), false, id);
   // Deep work hides People (and its invite), not just the talk places.
   for (const id of ["members", "invite"]) assert.equal(reachable(find(id), { ...everyone, features: withDeepWork(ALL_FEATURES, true) }), false, id);
   assert.equal(reachable(find("archive"), { ...everyone, features: { ...ALL_FEATURES, channels: false, home: false } }), true, "the archive needs channels or direct messages");
@@ -39,9 +39,6 @@ test("search finds every place by its name", () => {
     const found = omnibarShortcuts(place.label, true, ALL_FEATURES, true);
     assert.ok(found.some(item => item.path === place.path), `"${place.label}" finds ${place.path}`);
   }
-  assert.ok(omnibarShortcuts("to-dos", false, ALL_FEATURES, false).some(item => item.path === "/todos"), "To-dos was not in search at all; the Log is still found by its old name");
-  assert.ok(omnibarShortcuts("log", false, ALL_FEATURES, false).some(item => item.path === "/todos"));
-  assert.ok(omnibarShortcuts("shortcuts", false, ALL_FEATURES, false).some(item => item.path === "/documents"));
 });
 
 test("Settings draws the list, and the sidebar has only what every day needs", () => {

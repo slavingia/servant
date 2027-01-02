@@ -64,7 +64,7 @@ export function StartChat({ placeholder, draftKey, choice, onPick, person, onCle
   const about = projects?.vibeCoder ? VIBE_CHOICE : resolveChoice(projects, choice);
   const canPrototype = !!about && liveProjects(projects).some(p => p.id === about);
   return <>
-    <Composer placeholder={placeholder} draftKey={draftKey} projectId={about === VIBE_CHOICE ? null : about} autoFocus={wide || autoFocus} allowFileAttachments={false} allowDocuments
+    <Composer placeholder={placeholder} draftKey={draftKey} autoFocus={wide || autoFocus} allowFileAttachments={false} allowDocuments
       onSend={async (text, files = []) => {
         openNewChat(account, { ...(projects?.vibeCoder ? {} : newChatOptions(prototype && canPrototype ? liveChoice(about) : about)), ...(person ? { people: [person.id] } : {}) }, {}, "", { text, files }, replace);
         return true;

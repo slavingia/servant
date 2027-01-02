@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { ALL_FEATURES, anyTalk, conversationHidden, landingHref, normalizeFeatures, sameFeatures, withDeepWork } from "./features.ts";
 
 // Everything a server can turn off; People is not a server flag and stays.
-const off = { channels: false, directMessages: false, secureInbox: false, people: true, home: false };
+const off = { channels: false, directMessages: false, people: true, home: false };
 // Deep work hides that and People.
 const deepOff = { ...off, people: false };
 // ...and keeps Home (projects) where the server has channels.
@@ -14,8 +14,7 @@ test("every flag is on unless the server said exactly false", () => {
   assert.deepEqual(normalizeFeatures(null), ALL_FEATURES);
   assert.deepEqual(normalizeFeatures("nope"), ALL_FEATURES);
   assert.deepEqual(normalizeFeatures([]), ALL_FEATURES);
-  assert.deepEqual(normalizeFeatures({ channels: "false", directMessages: 0, secureInbox: null }), ALL_FEATURES);
-  assert.deepEqual(normalizeFeatures({ secureInbox: false }), { ...ALL_FEATURES, secureInbox: false });
+  assert.deepEqual(normalizeFeatures({ channels: "false", directMessages: 0 }), ALL_FEATURES);
   assert.deepEqual(normalizeFeatures({ ...off, other: false }), off);
   assert.deepEqual(normalizeFeatures({ people: false }), ALL_FEATURES, "a server cannot hide People; only Deep work does");
   assert.ok(sameFeatures(normalizeFeatures({}), ALL_FEATURES));
@@ -29,7 +28,6 @@ test("every server opens on the agent", () => {
 test("deep work hides channels and DMs on top of the server's flags, keeps Home, and never turns one back on", () => {
   assert.deepEqual(withDeepWork(ALL_FEATURES, true), deepHome);
   assert.equal(withDeepWork(ALL_FEATURES, false), ALL_FEATURES, "off: the server's flags, untouched");
-  assert.deepEqual(withDeepWork({ ...ALL_FEATURES, secureInbox: false }, true), deepHome);
   assert.deepEqual(withDeepWork(off, true), deepOff);
   const serverSaysNoChannels = { ...ALL_FEATURES, channels: false, home: false };
   assert.deepEqual(withDeepWork(serverSaysNoChannels, false), serverSaysNoChannels, "switching deep work off never grants what the server has off");
@@ -47,12 +45,6 @@ test("conversation ids the app must not open, and whether there is anywhere left
   assert.equal(conversationHidden(undefined, off), false);
   assert.ok(anyTalk(ALL_FEATURES) && anyTalk({ ...off, channels: true }) && anyTalk({ ...off, directMessages: true }));
   assert.ok(!anyTalk(off));
-});
-
-test("secure inbox defaults on, can be hidden independently, and participates in flag refresh", () => {
-  assert.equal(normalizeFeatures({}).secureInbox, true);
-  assert.equal(normalizeFeatures({ secureInbox: false }).secureInbox, false);
-  assert.ok(!sameFeatures(ALL_FEATURES, { ...ALL_FEATURES, secureInbox: false }));
 });
 
 test("Deep work keeps Home; a server without channels has none", () => {

@@ -144,8 +144,6 @@ function SessionNavigation() {
         <Stack.Screen name="thread" options={{ title: "Thread", ...childScreen }} />
         <Stack.Screen name="new-channel" options={{ title: "New channel", ...sidebarScreen }} />
         <Stack.Screen name="new-message" options={{ title: "New message", ...sidebarScreen }} />
-        <Stack.Screen name="inbox" options={{ title: "Cases", ...sidebarScreen }} />
-        <Stack.Screen name="inbox/[id]" options={{ title: "Conversation", ...childScreen }} />
         <Stack.Screen name="browse" options={wide ? { headerShown: false } : { title: "", headerShadowVisible: false, ...phoneBack }} />
         <Stack.Screen name="archived-channels" options={{ title: "Archived", ...sidebarScreen }} />
         <Stack.Screen name="channel-info" options={{ title: "Details", ...childScreen }} />
@@ -158,20 +156,12 @@ function SessionNavigation() {
         <Stack.Screen name="chat/[id]" options={{ title: "", ...sidebarScreen }} />
         {/* Where a share from another app lands (share.tsx); the share waits natively through sign-in. */}
         <Stack.Screen name="share" options={{ title: "Send to agent", ...childScreen }} />
-        <Stack.Screen name="saved" options={{ title: "Saved", ...sidebarScreen }} />
-        <Stack.Screen name="todos" options={{ title: "Log", ...sidebarScreen }} />
-        <Stack.Screen name="documents" options={{ title: "Documents", ...sidebarScreen }} />
-        <Stack.Screen name="wiki" options={{ title: "Documents", ...sidebarScreen }} />
-        {/* Where Text shortcuts used to be; it redirects to the wiki's Abbreviations page. */}
-        <Stack.Screen name="lexicon" options={{ title: "Documents", ...sidebarScreen }} />
         <Stack.Screen name="notifications" options={{ title: "Notifications", ...childScreen }} />
         <Stack.Screen name="entitlements" options={{ title: "Entitlements", ...childScreen }} />
         <Stack.Screen name="connections" options={{ title: "Connections", ...childScreen }} />
         <Stack.Screen name="access-tokens" options={{ title: "Access tokens", ...childScreen }} />
         <Stack.Screen name="usage" options={{ title: "Agent usage", ...childScreen }} />
         <Stack.Screen name="invite" options={{ title: "Invite someone", ...childScreen }} />
-        <Stack.Screen name="recordings/index" options={{ title: "Notetaker", ...sidebarScreen }} />
-        <Stack.Screen name="recordings/[id]" options={{ title: "Note", ...childScreen }} />
       </Stack.Protected>
     </Stack>
     {paired ? <SessionExpiryGate /> : null}

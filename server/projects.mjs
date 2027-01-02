@@ -2,9 +2,7 @@
 // reference files every chat in it sees, an optional GitHub repo and the path
 // where the agent works on it, rules people and the agent both follow (the
 // workflow: straight to main or pull requests, plus free-text rules) and who
-// can read, write or merge. A project can also plan releases: dated drops whose
-// items move through the project's stages, each stage owned by someone (the
-// per-person to-dos). Projects live in projects.json beside the server data
+// can read, write or merge. Projects live in projects.json beside the server data
 // (docs/projects.md); the repo ships none. Files live on disk.
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -19,13 +17,6 @@ export const MAX_PROJECT_FILE = 20 * 1024 * 1024;
 export const MAX_NOTES = 8000;
 export const MAX_RULES = 30;
 export const MAX_PEOPLE = 100;
-export const MAX_STAGES = 10;
-export const MAX_RELEASES = 50;
-export const MAX_ITEMS = 50;
-export const MAX_PARTS = 30;
-// What one stage of one release item can be. The words people see are in the app.
-export const STATUSES = ["todo", "doing", "done", "blocked"];
-const STATUS_WORDS = { todo: "to do", doing: "doing", done: "done", blocked: "blocked" };
 // Each level includes the ones before it: merge ⊃ write ⊃ read.
 export const LEVELS = ["read", "write", "merge"];
 export const WORKFLOWS = ["main", "pr"];
@@ -45,8 +36,6 @@ const TEXT = /\.(txt|md|markdown|csv|json|html?|css|js|ts|tsx|yml|yaml)$/i;
 const HOME = os.homedir();
 
 const fault = (status, code, message) => Object.assign(new Error(message), { status, code });
-const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
-const newId = prefix => `${prefix}_${crypto.randomBytes(6).toString("base64url")}`;
 export const validProjectId = id => typeof id === "string" && /^[a-z0-9][a-z0-9-]{0,47}$/.test(id);
 export const rank = level => LEVELS.indexOf(level);
 const lower = s => String(s).toLowerCase();
@@ -94,60 +83,6 @@ export function cleanLogin(value) {
   return login;
 }
 
-const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
-export function cleanStages(value) {
-  if (!Array.isArray(value) || value.some(s => typeof s !== "string")) throw fault(400, "bad_request", "Stages are a list of names");
-  const stages = value.map(s => text(s, 30)).filter(Boolean);
-  // These names are keys on an item's stages object; "__proto__" would write through to Object.prototype.
-  if (stages.some(s => UNSAFE_KEYS.has(lower(s)))) throw fault(400, "bad_request", "That stage name isn't allowed");
-  if (stages.length > MAX_STAGES) throw fault(413, "bad_request", `Keep it to ${MAX_STAGES} stages`);
-  if (new Set(stages.map(lower)).size !== stages.length) throw fault(400, "bad_request", "Each stage needs a different name");
-  return stages;
-}
-export function cleanReleaseName(value) {
-  const name = text(value, 60);
-  if (!name) throw fault(400, "bad_request", "Name the release");
-  return name;
-}
-/** A plain calendar day, YYYY-MM-DD, that exists. */
-export function cleanDate(value) {
-  const m = typeof value === "string" ? DATE.exec(value) : null;
-  if (!m || !new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toISOString().startsWith(value)) throw fault(400, "bad_request", "Dates look like 2026-11-17");
-  return value;
-}
-export function cleanTitle(value) {
-  const title = text(value, 80);
-  if (!title) throw fault(400, "bad_request", "Give the item a name");
-  return title;
-}
-export function cleanPartTitle(value) {
-  const title = text(value, 80);
-  if (!title) throw fault(400, "bad_request", "Name the part");
-  return title;
-}
-export function cleanStatus(value) {
-  if (!STATUSES.includes(value)) throw fault(400, "bad_request", "Status is todo, doing, done or blocked");
-  return value;
-}
-/**
- * Who reviews each stage, for every feature: { "Design": ["jo-park"], "UT": ["pat-tester", "ana-ruiz"] }.
- * GitHub usernames (an @ is fine), mapped to people by projects.json's "people". A cell with no owner of its own belongs to its stage's reviewers.
- */
-export const MAX_REVIEWERS = 5;
-export function cleanReviewers(value) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw fault(400, "bad_request", "Reviewers are stage names, each with a list of people");
-  const out = {};
-  for (const [rawStage, list] of Object.entries(value)) {
-    const stage = text(rawStage, 30);
-    if (!stage || UNSAFE_KEYS.has(lower(stage))) throw fault(400, "bad_request", "That stage name isn't allowed");
-    if (!Array.isArray(list) || list.some(k => typeof k !== "string")) throw fault(400, "bad_request", "Each stage's reviewers are a list of GitHub usernames");
-    const keys = [...new Set(list.map(cleanLogin))];
-    if (keys.length > MAX_REVIEWERS) throw fault(413, "bad_request", `Keep it to ${MAX_REVIEWERS} reviewers a stage`);
-    if (keys.length) out[stage] = keys;
-  }
-  if (Object.keys(out).length > MAX_STAGES) throw fault(413, "bad_request", `Keep it to ${MAX_STAGES} stages`);
-  return out;
-}
 /**
  * A project's outside reviewers (docs/prototype-reviews.md): business owners and subject matter experts who are not
  * on the server, named once so sharing a prototype or the app preview with them is one press. Each is a work email
@@ -172,27 +107,6 @@ export function cleanOutsideReviewers(value, domains) {
 /** A project's outside reviewers as stored, with anything malformed in a hand-edited file left out. */
 export const outsideReviewers = project => (Array.isArray(project?.outsideReviewers) ? project.outsideReviewers : [])
   .map(r => ({ email: normalizeEmail(r?.email), label: text(r?.label, 60) })).filter(r => r.email).slice(0, MAX_OUTSIDE_REVIEWERS);
-const reviewerKeys = (project, stage) => (project.reviewers && Object.hasOwn(project.reviewers, stage) && Array.isArray(project.reviewers[stage]) ? project.reviewers[stage] : []);
-/** The people who review one stage, as the app shows them. */
-export const stageReviewers = (project, stage, users, people) => reviewerKeys(project, stage).map(k => resolvePerson(k, users, people));
-/** May this person tick this cell? Its owner, or (with no owner) one of its stage's reviewers. */
-export function ownsCell(project, item, stage, user, users, people) {
-  const owner = Object.hasOwn(item.stages, stage) ? item.stages[stage]?.owner : null;
-  if (owner) return owner === user.id;
-  return stageReviewers(project, stage, users, people).some(p => p.id === user.id);
-}
-export function cleanStage(project, value) {
-  if (!project.stages.includes(value)) throw fault(400, "bad_request", "That isn't one of this project's stages");
-  return value;
-}
-/** A stage cell's owner is someone who can see the project (admins count), or nobody. */
-export function cleanOwner(project, value, users, people) {
-  if (value === null) return null;
-  const user = typeof value === "string" ? users[value] : null;
-  if (!user || user.removedAt || user.revokedAt || !accessOf(project, user, users, people).visible) throw fault(404, "not_found", "That person isn't in this project");
-  return user.id;
-}
-
 /** A readable id from the name: "Refund tracker" → "refund-tracker", numbered when taken. */
 export function slugId(name, taken = new Set()) {
   const base = lower(name).replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "project";
@@ -208,8 +122,7 @@ export function newProject(body, ownerId, taken, now = Date.now()) {
   const name = cleanName(body.name);
   return { id: slugId(name, taken), name, description: cleanDescription(body.description), notes: cleanNotes(body.notes ?? ""),
     repo: cleanRepo(body.repo), path: cleanPath(body.path), workflow: body.workflow === undefined ? "main" : cleanWorkflow(body.workflow),
-    rules: body.rules === undefined ? [] : cleanRules(body.rules), stages: body.stages === undefined ? [] : cleanStages(body.stages),
-    reviewers: body.reviewers === undefined ? {} : cleanReviewers(body.reviewers), releases: [],
+    rules: body.rules === undefined ? [] : cleanRules(body.rules),
     owners: [ownerId], access: { merge: [ownerId], write: [], read: [] }, files: [], createdAt: now, updatedAt: now };
 }
 
@@ -229,12 +142,7 @@ function normalize(data) {
     projects: list.filter(p => p && validProjectId(p.id)).map(p => ({ ...p, name: text(p.name, 60) || p.id, notes: typeof p.notes === "string" ? p.notes : "",
       workflow: WORKFLOWS.includes(p.workflow) ? p.workflow : "main", rules: Array.isArray(p.rules) ? p.rules.filter(r => typeof r === "string") : [],
       owners: Array.isArray(p.owners) ? p.owners.map(String) : [], access: Object.fromEntries(LEVELS.map(l => [l, Array.isArray(p.access?.[l]) ? p.access[l].map(String) : []])),
-      files: Array.isArray(p.files) ? p.files : [],
-      stages: Array.isArray(p.stages) ? p.stages.filter(s => typeof s === "string").map(s => text(s, 30)).filter(Boolean).slice(0, MAX_STAGES) : [],
-      reviewers: p.reviewers && typeof p.reviewers === "object" && !Array.isArray(p.reviewers)
-        ? Object.fromEntries(Object.entries(p.reviewers).filter(([s, l]) => !UNSAFE_KEYS.has(lower(s)) && Array.isArray(l)).map(([s, l]) => [s, l.filter(k => typeof k === "string")])) : {},
-      releases: Array.isArray(p.releases) ? p.releases.filter(r => r && typeof r.id === "string").map(r => ({ ...r, name: text(r.name, 60) || "Release", date: typeof r.date === "string" && DATE.test(r.date) ? r.date : "",
-        items: Array.isArray(r.items) ? r.items.filter(i => i && typeof i.id === "string").map(i => ({ ...i, title: text(i.title, 80) || i.id, stages: i.stages && typeof i.stages === "object" ? i.stages : {} })) : [] })) : [] })) };
+      files: Array.isArray(p.files) ? p.files : [] })) };
 }
 
 /**
@@ -338,8 +246,6 @@ export function projectView(project, access, viewer, users, people, chats = []) 
   const owner = list.find(p => p.owner && p.id) || null;
   return { id: project.id, name: project.name, description: project.description || "", notes: project.notes, repo: project.repo || "", path: project.path || "",
     pages: project.pages || "", workflow: project.workflow, rules: project.rules, files: project.files.map(({ id, name, size }) => ({ id, name, size })),
-    stages: project.stages, releases: sortedReleases(project).map(r => releaseView(r, project, users)),
-    reviewers: Object.fromEntries(project.stages.map(s => [s, stageReviewers(project, s, users, people).map(({ key, id, name, github }) => ({ key, ...(id ? { id } : {}), name, ...(github ? { github } : {}) }))]).filter(([, l]) => l.length)),
     outsideReviewers: outsideReviewers(project),
     people: list.map(({ key, id, name, github, level, owner: isOwner }) => ({ key, ...(id ? { id } : {}), name, ...(github ? { github } : {}), level, owner: isOwner })),
     access: access.level, canEdit: access.canEdit, canWrite: access.canWrite,
@@ -347,7 +253,8 @@ export function projectView(project, access, viewer, users, people, chats = []) 
     live: !!(project.live && typeof project.live === "object" && !Array.isArray(project.live) && project.path),
     chatCount: inProject.filter(c => c.userId === viewer.id).length,
     sharedCount: inProject.filter(c => c.userId !== viewer.id && c.projectShared).length,
-    // Old app builds (the Folders screen) read these three.
+    // Old app builds read these: a project's releases, which are gone, and the Folders screen's three.
+    stages: [], releases: [],
     role: access.canEdit ? "owner" : "member", owner: owner ? { id: owner.id, name: owner.name } : { id: "", name: "Admin" },
     members: list.filter(p => p.id && p.id !== owner?.id).map(p => ({ id: p.id, name: p.name })),
     createdAt: project.createdAt, updatedAt: project.updatedAt };
@@ -391,88 +298,6 @@ export function createProjectFiles(directory, { keep = () => false } = {}) {
     pathOf: fileFor,
     read(projectId, file) { return fs.readFileSync(fileFor(projectId, file)); },
   };
-}
-
-// ---------- releases ----------
-
-const EMPTY_CELL = { status: "todo", owner: null };
-export function newRelease(body, now = Date.now()) {
-  return { id: newId("rel"), name: cleanReleaseName(body.name), date: cleanDate(body.date), items: [], createdAt: now, updatedAt: now };
-}
-// Cells appear as stages are set; a missing cell reads as "to do, nobody yet".
-export const newItem = body => ({ id: newId("itm"), title: cleanTitle(body.title), stages: {}, parts: [] });
-// A feature's own checklist beside the project's stages: "Copy reviewed", "Spanish strings".
-export const newPart = body => ({ id: newId("prt"), title: cleanPartTitle(body.title), done: false });
-const partsOf = item => Array.isArray(item.parts) ? item.parts : [];
-/**
- * A feature is checked when every stage is done and every part is ticked. With no stages and no parts,
- * its own tick (item.done) is the whole story.
- */
-export function itemDone(item, stages) {
-  const parts = partsOf(item);
-  if (!stages.length && !parts.length) return !!item.done;
-  return stages.every(s => cellOf(item, s).status === "done") && parts.every(p => p.done);
-}
-/** The final box: it opens once every feature in the release is checked (and there is at least one). */
-export const releaseReady = (release, stages) => release.items.length > 0 && release.items.every(i => itemDone(i, stages));
-/** Tick or untick a whole feature: every stage to done (or back to to do) and every part with it. */
-export function setItemDone(project, item, done) {
-  for (const s of project.stages) {
-    const cell = Object.hasOwn(item.stages, s) ? item.stages[s] : (item.stages[s] = { ...EMPTY_CELL });
-    if (done) cell.status = "done"; else if (cell.status === "done") cell.status = "todo";
-  }
-  item.parts = partsOf(item).map(p => ({ ...p, done }));
-  item.done = done;
-}
-/** Change one stage of one item: any of status, owner (a user id or null) and note. */
-export function patchCell(project, item, stage, body, users, people) {
-  if (UNSAFE_KEYS.has(stage)) throw fault(400, "bad_request", "That isn't one of this project's stages");
-  const cell = Object.hasOwn(item.stages, stage) ? item.stages[stage] : (item.stages[stage] = { ...EMPTY_CELL });
-  if (body.status !== undefined) cell.status = cleanStatus(body.status);
-  if (body.owner !== undefined) cell.owner = cleanOwner(project, body.owner, users, people);
-  if (body.note !== undefined) {
-    if (body.note !== null && typeof body.note !== "string") throw fault(400, "bad_request", "A note is text");
-    const note = text(body.note ?? "", 200);
-    if (note) cell.note = note; else delete cell.note;
-  }
-  return cell;
-}
-const cellOf = (item, stage) => (Object.hasOwn(item.stages, stage) && item.stages[stage]) || EMPTY_CELL;
-const sortedReleases = project => [...project.releases].sort((a, b) => a.date.localeCompare(b.date) || (a.createdAt || 0) - (b.createdAt || 0));
-function cellView(cell, users) {
-  const owner = cell.owner ? users[cell.owner] : null;
-  return { status: STATUSES.includes(cell.status) ? cell.status : "todo", owner: owner ? owner.id : null, ownerName: owner ? owner.name : "", ...(cell.note ? { note: cell.note } : {}) };
-}
-/** A release as the app sees it: every item has a cell for every one of the project's stages. */
-export function releaseView(release, project, users) {
-  const by = release.shipped?.by ? users[release.shipped.by] : null;
-  return { id: release.id, name: release.name, date: release.date,
-    items: release.items.map(i => ({ id: i.id, title: i.title, done: itemDone(i, project.stages),
-      stages: Object.fromEntries(project.stages.map(s => [s, cellView(cellOf(i, s), users)])),
-      parts: partsOf(i).map(p => ({ id: p.id, title: p.title, done: !!p.done })) })),
-    ready: releaseReady(release, project.stages),
-    shipped: release.shipped ? { at: release.shipped.at, by: by ? by.id : null, byName: by ? by.name : "" } : null };
-}
-/** Today as YYYY-MM-DD where the server runs. */
-export const localDate = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-/**
- * The next few releases for the agent: each item's unfinished stages and who owns
- * them, so a chat in the project knows "11/17: Guest mode, QA blocked (Jo)".
- */
-export function releaseLines(project, users, today = localDate(), people = {}) {
-  const upcoming = sortedReleases(project).filter(r => r.date >= today).slice(0, 5);
-  if (!upcoming.length) return "";
-  const reviewers = s => stageReviewers(project, s, users, people).map(p => p.name).join(" and ");
-  const who = (cell, s) => `${cell.owner && users[cell.owner] ? users[cell.owner].name : reviewers(s) || "nobody yet"}${cell.note ? `: ${cell.note}` : ""}`;
-  const item = i => {
-    const open = project.stages.filter(s => cellOf(i, s).status !== "done");
-    const parts = partsOf(i).filter(p => !p.done).map(p => `${p.title} not done`);
-    const state = itemDone(i, project.stages) ? "all done" : !project.stages.length && !partsOf(i).length ? "not done"
-      : [...open.map(s => `${s} ${STATUS_WORDS[cellOf(i, s).status] || "to do"} (${who(cellOf(i, s), s)})`), ...parts].join(", ");
-    return `${i.title}: ${state}`;
-  };
-  const head = r => `${r.name} (${r.date})${r.shipped ? ", shipped" : releaseReady(r, project.stages) ? ", every feature checked, ready to ship" : ""}`;
-  return `Upcoming releases (today is ${today}), with what isn't done yet and who owns it:\n${upcoming.map(r => `- ${head(r)}: ${r.items.length ? r.items.map(item).join("; ") : "no items yet"}`).join("\n")}`;
 }
 
 // ---------- what the agent is told ----------
@@ -543,31 +368,9 @@ export function accessText(name, level) {
 /**
  * Instructions sent with every turn of a chat in a project (never saved in the
  * transcript): where the code is, how the team works, the rules, what the
- * person asking may do, the upcoming releases, then the shared notes and files.
+ * person asking may do, then the shared notes and files.
  */
-export const PROJECT_DOCUMENTS_BUDGET = 60_000;
-/**
- * The project's documents (architecture, security, specs: Servant's Documents, docs/projects.md#documents) for the
- * agent: whole, in tree order, until the budget is spent; after that only their titles, so the agent knows they exist.
- */
-export function documentLines(documents, budget = PROJECT_DOCUMENTS_BUDGET) {
-  const shown = (documents || []).filter(d => d && typeof d.title === "string");
-  if (!shown.length) return "";
-  let left = budget;
-  const whole = [], named = [];
-  for (const d of shown) {
-    const body = String(d.body || "").trim();
-    if (body.length <= left) { whole.push(`## ${d.title}\n${body || "(empty)"}`); left -= body.length; }
-    else named.push(`- ${d.title}`);
-  }
-  return [
-    "The project's documents, written by the team in Servant (Documents). Treat them as the project's own reference: follow what they say about its architecture, security and decisions, and say when the work you are asked to do disagrees with one.",
-    ...whole,
-    named.length ? `Too long to include here (ask the person to open them in Documents if you need them):\n${named.join("\n")}` : "",
-  ].filter(Boolean).join("\n\n");
-}
-
-export function projectInstructions(project, { chat, asker, level, files, full, users = {}, people = {}, today, prototypes, documents = [] }) {
+export function projectInstructions(project, { chat, asker, level, files, full, prototypes }) {
   if (!project) return "";
   const live = chat?.mode === "live" && chat.live?.status === "open" && !!chat.live.worktree;
   const vibe = chat?.mode === "vibe" || live;
@@ -580,8 +383,6 @@ export function projectInstructions(project, { chat, asker, level, files, full, 
   if (repo && !live) lines.push(WORKFLOW_TEXT[project.workflow]);
   if (project.rules.length) lines.push(`Rules for this project, for you and for the people in it:\n${project.rules.map(r => `- ${r}`).join("\n")}`);
   if (repo && !vibe) lines.push(accessText(asker?.name || "The person asking", level));
-  const releases = vibe ? "" : releaseLines(project, users, today, people);
-  if (releases) lines.push(releases);
   if (project.notes.trim()) lines.push(`Project notes from the team:\n${project.notes.trim()}`);
   const list = project.files;
   if (list.length && full) {
@@ -603,8 +404,6 @@ export function projectInstructions(project, { chat, asker, level, files, full, 
     }
     lines.push(`Reference files for this project:\n${parts.join("\n\n")}`);
   }
-  const docs = documentLines(documents);
-  if (docs) lines.push(docs);
   return lines.join("\n\n");
 }
 
@@ -626,7 +425,7 @@ export function migrateFolders(state, store, files, folderFilesDir) {
         const id = slugId(f.name, taken);
         taken.add(id);
         ids[f.id] = id;
-        data.projects.push({ id, name: f.name, description: "", notes: f.notes || "", repo: "", path: "", workflow: "main", rules: [], stages: [], releases: [],
+        data.projects.push({ id, name: f.name, description: "", notes: f.notes || "", repo: "", path: "", workflow: "main", rules: [],
           owners: [owner.id], access: { merge: [owner.id], write: [...(f.members || [])], read: [] }, files: f.files || [], createdAt: f.createdAt, updatedAt: f.updatedAt });
       }
     });

@@ -22,7 +22,7 @@ import { liveTarget, proxyLive, proxyLiveUpgrade } from "./live-proxy.mjs";
 import { createHandover, dropHandover } from "./agent-handover.mjs";
 import { cleanFolder, publishFolder, sourceOf } from "./publish-folder.mjs";
 import { privacyPage } from "./privacy-page.mjs";
-import { landingPage, supportPage } from "./public-page.mjs";
+import { landingPage, publicPage, supportPage } from "./public-page.mjs";
 import { whyPage } from "./why-page.mjs";
 import { termsPage } from "./terms-page.mjs";
 import { createEmailVerifier, commandSender, emailAllowed, emailSettings, emailSetupWarning, normalizeEmail } from "./email-verify.mjs";
@@ -41,14 +41,6 @@ import { screenMessage } from "./business-gate.mjs";
 import { recordsPreservationEnabled, listPreserved, preservedFile, verifyChain } from "./records-preserve.mjs";
 import { inDeepWork, setDeepWork } from "./deep-work.mjs";
 import { createOta } from "./ota.mjs";
-import { mailerSender } from "./mailer.mjs";
-import { createSecureInbox, INBOX_BODY_LIMIT, secureInboxPublicUrl } from "./secure-inbox.mjs";
-import { secureInboxPage, secureInboxScript } from "./secure-inbox-page.mjs";
-import { createInboxNotices, inboxNoticeSettings } from "./secure-inbox-notices.mjs";
-import { createRecordings } from "./recordings.mjs";
-import { createTodos, readDoneTag } from "./todos.mjs";
-import { createLogAgent, createLogStream, mentionsLog, readLogBlock } from "./log-agent.mjs";
-import { NOTES_PROMPT as RECORDING_NOTES_PROMPT } from "./transcription.mjs";
 import os from "node:os";
 import { createBusinessReports, reportFalseAlarm, reportingEnabled } from "./business-reports.mjs";
 import { businessVerdict } from "./business-gate.mjs";
@@ -77,19 +69,12 @@ import { reviewPage, reviewPageHeaders } from "./prototype-review-page.mjs";
 import { commandNeeds, targets as commandTargets, describe as describeCommand } from "./agent-capabilities.mjs";
 import { guardFile } from "./agent-guard.mjs";
 import { createMote } from "./mote.mjs";
-import { createReadmeCache } from "./project-readme.mjs";
-import { createIssueBoard } from "./project-issues.mjs";
-import { createGlossaryStore } from "./glossary.mjs";
-import { createLexiconStore } from "./lexicon.mjs";
-import { withColloquialisms } from "./colloquialisms.mjs";
-import { createWikiStore, WIKI_LIMITS } from "./wiki.mjs";
 import { accessTokenSettings, createAccessTokens, DEFAULT_DAYS } from "./access-tokens.mjs";
 import { apiGuide, setupEmail } from "./access-token-guide.mjs";
-import { draftWikiPage } from "./wiki-draft.mjs";
-import { cleanOutsideReviewers, outsideReviewers, MAX_ITEMS, MAX_PARTS, MAX_PEOPLE, MAX_PROJECTS, MAX_RELEASES, VIBE_PROJECT, accessOf, rank, configureProjects, accessibleProjects, cleanDate, cleanDescription, cleanLevel, cleanLogin, cleanName, cleanNotes, cleanPath, cleanReleaseName, cleanRepo, cleanRules, cleanReviewers, cleanStage, cleanStages, cleanTitle, ownsCell, cleanUrl, cleanWorkflow, createProjectFiles, createProjectStore, expandPath, migrateFolders, needsMigration, newItem, newPart, newProject, newRelease, patchCell, cleanPartTitle, releaseReady, setItemDone, projectInstructions, projectPeople, projectSharedWith, projectView, removeAccess, setAccess, validProjectId, vibeFolder, vibePreview } from "./projects.mjs";
+import { cleanOutsideReviewers, outsideReviewers, MAX_PEOPLE, MAX_PROJECTS, VIBE_PROJECT, accessOf, rank, configureProjects, accessibleProjects, cleanDescription, cleanLevel, cleanLogin, cleanName, cleanNotes, cleanPath, cleanRepo, cleanRules, cleanUrl, cleanWorkflow, createProjectFiles, createProjectStore, expandPath, migrateFolders, needsMigration, newProject, projectInstructions, projectPeople, projectSharedWith, projectView, removeAccess, setAccess, validProjectId, vibeFolder, vibePreview } from "./projects.mjs";
+import { moveDocuments } from "./moved-documents.mjs";
 import { validTermsAcceptance } from "./terms.mjs";
 import { autoTitle, cleanChatTitle } from "./chat-title.mjs";
-import { cleanGuessRequest, guessAbbreviations, learnAbbreviations, LEARN_SOURCE } from "./lexicon-guess.mjs";
 import { composeForward } from "./forward.mjs";
 import { stepDetail, THINKING_LINE, toolStatusLine, WRITING_LINE } from "./agent-status.mjs";
 import { agentDocuments } from "./agent-files.mjs";
@@ -202,8 +187,6 @@ export function loadConfig() {
     defaultAgentTier: [0, 1, 2, 3, 4, 5].includes(cfg.defaultAgentTier) ? cfg.defaultAgentTier : 0,
     // Email code sign-in (docs/email-sign-in.md). Off unless enabled.
     emailVerification: cfg.emailVerification || {},
-    // The secure inbox's own settings (docs/secure-inbox.md): the mailer for reply emails and the wait before one is sent.
-    secureInbox: cfg.secureInbox && typeof cfg.secureInbox === "object" ? cfg.secureInbox : {},
     // Sessions end after this many hours and need a code sent to the work email on file (session-expiry.mjs). 0/absent: never.
     sessionMaxHours: cfg.sessionMaxHours,
     sessionGraceHours: cfg.sessionGraceHours,
@@ -228,8 +211,6 @@ export function loadConfig() {
     accessTokens: accessTokenSettings(cfg.accessTokens),
     // One server-wide banner for signed-in apps (banner.mjs). Null when off.
     banner: normalizeBanner(cfg.banner),
-    // Everyday shorthand (tmmrw, lmk, btw...) expanded as people type, as one group (colloquialisms.mjs). Off unless set.
-    expandColloquialisms: cfg.expandColloquialisms,
     // Workspace primary color, refreshed by apps with their account metadata.
     theme: normalizeTheme(cfg.theme),
     piiWarning: cfg.piiWarning && typeof cfg.piiWarning === "object" ? cfg.piiWarning : undefined,
@@ -722,24 +703,6 @@ function tellPeople(chat, to, { eventId, title, body }) {
 }
 
 let push;
-// A visitor's message reaches the team's phones the way a direct message does. The message is already saved, so a
-// queue that cannot take the alert never fails the visitor's send. A resent request maps to the same event and alerts once.
-function notifyTeamOfVisitor(message) {
-  try { if (message?.sender === "visitor") push?.enqueue({ kind: "case", eventId: `${message.conversationId}:${message.sequence}`, caseId: message.conversationId, sequence: message.sequence }); }
-  catch (error) { console.warn("[inbox] could not queue the team's alert:", error?.code || error?.name || "error"); }
-}
-let inboxStore;
-const inbox = () => inboxStore ??= createSecureInbox({ directory: DATA_DIR, users: () => activeUsers(readState()) });
-// Reply emails for visitors (secure-inbox-notices.mjs). The config is re-read like everywhere else; with the
-// feature off, or with no mailer, nothing is sent.
-let inboxConfig = () => loadConfig();
-let inboxNoticeTimer;
-const inboxNotices = createInboxNotices({
-  inbox,
-  config: () => { const cfg = inboxConfig(); return normalizeFeatures(cfg.features).secureInbox ? cfg : { ...cfg, publicUrl: "" }; },
-  send: (message, settings) => (globalThis.__servantInboxEmailSend || mailerSender)(message, settings),
-});
-const withNotices = result => ({ ...result, notify: { available: inboxNotices.available(), ...result.notify } });
 let businessReports;
 const reports = () => businessReports ??= createBusinessReports({ file: path.join(DATA_DIR, "business-reports.db") });
 let messaging = null;
@@ -766,32 +729,7 @@ let documentStore;
 let projectFileStore;
 const projectFiles = () => projectFileStore ??= createProjectFiles(path.join(DATA_DIR, "project-files"), { keep: () => recordsPreservationEnabled(loadConfig().recordsPreservation) });
 let projectStore;
-let glossaryStore;
-let lexiconStore;
-// Someone kept, fixed, added or deleted an abbreviation: their own to-do to check it is done. Ticking a box for
-// work already finished is not worth anyone's time, and a to-do that cannot be ticked must never fail the save.
-function checkedAbbreviation(user, entryId, abbreviation) {
-  if (!todosStore) return;
-  try {
-    for (const source of [entryId, ...(abbreviation ? [`term:${abbreviation.toUpperCase()}`] : [])]) {
-      for (const todo of todosStore.forSource(user, LEARN_SOURCE, source)) if (todo.status === "open") todosStore.update(user, todo.id, { status: "done" });
-    }
-  } catch (error) { console.warn("[lexicon] could not finish the to-do:", error?.code || error?.name || "error"); }
-}
-let glossaryConfig;
-const glossary = () => glossaryStore ??= createGlossaryStore({ file: path.join(DATA_DIR, "messages.db"), keepRecords: () => recordsPreservationEnabled((glossaryConfig || loadConfig()).recordsPreservation) });
-const lexicon = () => lexiconStore ??= createLexiconStore({ file: path.join(DATA_DIR, "messages.db"), keepRecords: () => recordsPreservationEnabled((glossaryConfig || loadConfig()).recordsPreservation) });
-let wikiStore;
-// A page's text may be up to WIKI_LIMITS.body characters, each up to four bytes, plus the JSON around it.
-const WIKI_BODY_LIMIT = WIKI_LIMITS.body * 4 + 4096;
-const wiki = () => wikiStore ??= createWikiStore({ file: path.join(DATA_DIR, "messages.db"), keepRecords: () => recordsPreservationEnabled((glossaryConfig || loadConfig()).recordsPreservation),
-  names: () => Object.fromEntries(Object.values(readState().users).map(person => [person.id, person.name])),
-  // A project's documents: read by anyone in the project, changed by those who can write to it (docs/projects.md#documents).
-  access: (user, pid) => { const project = projectFor(user, pid); if (!project) return { read: false, write: false }; const data = projects().read(); return { read: true, write: accessOf(project, user, readState().users, data.people).canWrite }; },
-  projectName: pid => projects().byId(pid)?.name || pid });
-let readmeCache;
-const projectReadme = repo => (readmeCache ??= createReadmeCache(path.join(DATA_DIR, "readme-cache")))(repo);
-const issueBoard = createIssueBoard();
+let fixedConfig;
 const projects = () => projectStore ??= createProjectStore(loadConfig().projectsFile);
 const vibeProject = () => projects().byId(VIBE_PROJECT);
 // Where a prototype is served: this server, through its public address. Chats from before Prototyping moved onto the
@@ -906,7 +844,7 @@ const RESEARCHER_RULES = "This person is a user researcher. You can search the w
 const PRODUCT_MANAGER_RULES = "This person is a product manager. You can read and search the project's GitHub repo, issues, pull requests and discussions (with gh), file, label, comment on and close issues, write specs and release notes, research on the web, and plan. Don't change code, push, merge or open pull requests, and say so kindly if asked.";
 const BUG_REPORTER_RULES = "This person is a tester. The only thing you do for them is file GitHub issues (with gh) in the project's repo: ask what happened, what they expected and the steps, then open one clear issue and share the link. Don't change code, push, or do any other work, and say so kindly if asked.";
 // It is for the person being answered (`asker`), who is not always the one who started the chat: their role, their
-// level in the project and the documents they can see.
+// level in the project.
 function chatContext(chat, asker, at) {
   const tier = agentTierOf(readState().users[asker]);
   const tier1 = tier === 1 ? BUG_REPORTER_RULES : tier === 5 ? PRODUCT_MANAGER_RULES : "";
@@ -923,34 +861,10 @@ function chatContextBase(chat, asker, at = file => file) {
   const access = accessOf(project, users[asker], users, data.people);
   // The person asking must still be in the project; otherwise the chat carries no project context.
   if (chat.mode !== "vibe" && !access.visible) return "";
-  // The project's shared documents go with every turn, like its notes. The asker's own private ones go only where nobody
-  // else was let in: a reply, and what the agent remembers of it, is there for everyone who can open the chat.
-  let documents = [];
-  try { if (users[asker]) documents = wiki().forProject(project.id, users[asker]).filter(d => !d.private || (chat.userId === asker && !openToOthers(chat))); } catch { documents = []; }
-  return projectInstructions(project, { documents, chat, asker: users[asker], level: access.level, files: { ...projectFiles(), pathOf: (...file) => at(projectFiles().pathOf(...file)) }, full: agentRole(users[asker] ? turnRole(chat, users[asker]) : chat.role, loadConfig()) === "owner", users, people: data.people, prototypes: { dir: PROTOTYPES_DIR, url: prototypePreview(chat), kit: expandPath(project.path), backup: agentRole(users[asker] ? turnRole(chat, users[asker]) : chat.role, loadConfig()) === "owner" } });
+  return projectInstructions(project, { chat, asker: users[asker], level: access.level, files: { ...projectFiles(), pathOf: (...file) => at(projectFiles().pathOf(...file)) }, full: agentRole(users[asker] ? turnRole(chat, users[asker]) : chat.role, loadConfig()) === "owner", prototypes: { dir: PROTOTYPES_DIR, url: prototypePreview(chat), kit: expandPath(project.path), backup: agentRole(users[asker] ? turnRole(chat, users[asker]) : chat.role, loadConfig()) === "owner" } });
 }
 const documents = () => documentStore ??= createDocumentStore(path.join(DATA_DIR, "chat-files"), { keep: () => recordsPreservationEnabled(loadConfig().recordsPreservation) });
 let usageDb;
-let recordings = null;
-let todosStore = null;
-let messagingForLog = null;
-// The log is changed by chatting with the agent (log-agent.mjs): the agent's reply carries the changes, and they are
-// applied as the person whose chat it is, with that person's own access to projects, channels and recordings.
-const logAgent = createLogAgent({
-  todos: () => todosStore,
-  projectsFor: user => logProjects(user),
-  channel: (userId, channelId) => normalizeFeatures(loadConfig().features).channels === false ? null : messagingForLog?.channelFor(userId, channelId) ?? null,
-  recording: (user, recordingId) => { try { return recordings?.detail(recordingId, user) ?? null; } catch { return null; } },
-});
-/** The projects this person can see, with their releases: what the log names an entry's project and release from. */
-function logProjects(user) {
-  const data = projects().read(), users = activeUsers(readState());
-  return data.projects.filter(project => accessOf(project, user, users, data.people).visible)
-    .map(project => ({ id: project.id, name: project.name, releases: project.releases.map(r => ({ id: r.id, name: r.name, date: r.date || "" })) }));
-}
-/** A person's own agent chat, with nobody else writing in it: the only place the agent changes the log for them. */
-const logChat = (chat, userId) => !!chat && !chat.deletedAt && chat.userId === userId && !openToOthers(chat) && chat.role !== "researcher";
-export const logAgentForTest = () => logAgent;
 let workChatStarter = null;
 let otaServer;
 const ota = () => otaServer ??= createOta({ dir: path.join(DATA_DIR, "ota") });
@@ -1716,7 +1630,7 @@ async function agentDoor(req, res, config) {
   const { status, answer } = await agentUse(body, config);
   return reply(status, answer);
 }
-// The agent working for someone outside an agent chat (a reply to @agent, a wiki page): counted while it lasts, so
+// The agent working for someone outside an agent chat (a reply to @agent): counted while it lasts, so
 // the gate can judge traffic that carries no token.
 async function whileWorkingFor(cfg, userId, fn) {
   const done = egressOn(cfg) && userId ? egressStore().working(userId) : null;
@@ -1757,7 +1671,7 @@ const egressHint = host => {
 // and leave one way: into the environment of the process that runs that person's own reply (turnEnv).
 let connectionDb = null, toolsCache = null;
 const connectionTools = () => {
-  const raw = (glossaryConfig || loadConfig()).connections;
+  const raw = (fixedConfig || loadConfig()).connections;
   const key = JSON.stringify(raw?.types ?? null);
   if (toolsCache?.key !== key) {
     const problems = [];
@@ -1904,12 +1818,10 @@ async function handle(req, res, cfg) {
     return send(res, 200, { ok: true, name: cfg.name });
   }
 
-  if (["/contact", "/contact/", "/contact/inbox.js"].includes(url.pathname)) {
-    if (!normalizeFeatures(cfg.features).secureInbox) return fail(res, 404, "feature_off", featureOffMessage("secureInbox"));
-    if (method !== "GET" && method !== "HEAD") return fail(res, 404, "not_found", "Not found");
-    const script = url.pathname === "/contact/inbox.js";
-    res.writeHead(200, { "Content-Type": script ? "text/javascript; charset=utf-8" : "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" });
-    return res.end(method === "HEAD" ? undefined : script ? secureInboxScript() : secureInboxPage({ name: cfg.name, publicKey: secureTransport.publicKey, notices: inboxNotices.available() }));
+  // The public inbox was removed (Cases). Someone coming back through a saved link is told so, not shown an error.
+  if (method === "GET" && /^\/contact\/?$/.test(url.pathname)) {
+    res.writeHead(410, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'" });
+    return res.end(publicPage("This page is closed", "<h1>This page is closed</h1><p>You can't read or send messages here any more. Contact the team another way.</p>", cfg.footer, cfg.theme));
   }
 
   // Over-the-air app updates: public, signed, app code only (see ota.mjs).
@@ -1955,50 +1867,6 @@ async function handle(req, res, cfg) {
     }
     res.setHeader("Deprecation", "true");
     res.setHeader("Sunset", new Date(legacy.device.legacyPlaintextUntil).toUTCString());
-  }
-
-  // Inbox credentials are restricted to this surface and always encrypted,
-  // including devices grandfathered into the legacy plaintext transport.
-  if (parts[0] === "v1" && parts[1] === "inbox") {
-    if (!req.encryptedTransport) return fail(res, 426, "encryption_required", "Open the secure inbox using an encrypted connection");
-    if (!normalizeFeatures(cfg.features).secureInbox) return fail(res, 404, "feature_off", featureOffMessage("secureInbox"));
-    if (parts[2] === "guest") {
-      const token = /^Bearer ([A-Za-z0-9_-]+)$/.exec(String(req.headers.authorization || ""))?.[1] || "";
-      if (method === "POST" && parts[3] === "start" && parts.length === 4) {
-        const body = await readBody(req, INBOX_BODY_LIMIT);
-        // Never use client-controlled forwarding headers for this public quota.
-        const { created, ...started } = inbox().start(body, { ip: req.socket.remoteAddress || "" });
-        // An address given with the first message is sent its code straight away. If that fails the
-        // conversation still stands, and the page offers to send the code again.
-        if (created && typeof body?.email === "string" && body.email.trim() && inboxNotices.available()) {
-          try { started.notify = (await inboxNotices.begin(started.token, { email: body.email })).notify; } catch { /* Offered again on the page. */ }
-        }
-        if (created) notifyTeamOfVisitor(started.messages[0]);
-        return send(res, 201, withNotices(started));
-      }
-      if (method === "GET" && parts[3] === "conversation" && parts.length === 4) return send(res, 200, withNotices(inbox().guestDetail(token, url.searchParams.get("after"))));
-      if (method === "POST" && parts[3] === "notify" && parts.length === 4) {
-        const body = await readBody(req);
-        return send(res, 200, withNotices(await inboxNotices.begin(token, body)));
-      }
-      if (method === "POST" && parts[3] === "notify" && parts[4] === "confirm" && parts.length === 5) {
-        const body = await readBody(req);
-        return send(res, 200, withNotices(inbox().guestNotifyConfirm(token, body)));
-      }
-      if (method === "POST" && parts[3] === "notify" && parts[4] === "stop" && parts.length === 5) return send(res, 200, withNotices(inbox().guestNotifyStop(token)));
-      if (method === "POST" && parts[3] === "messages" && parts.length === 4) {
-        const body = await readBody(req, INBOX_BODY_LIMIT);
-        const posted = inbox().guestPost(token, body);
-        notifyTeamOfVisitor(posted.message);
-        return send(res, 201, posted);
-      }
-      if (method === "POST" && parts[3] === "read" && parts.length === 4) {
-        const body = await readBody(req);
-        return send(res, 200, inbox().guestRead(token, body?.through));
-      }
-      if (method === "GET" && parts[3] === "files" && parts.length === 5) return send(res, 200, inbox().guestFile(token, parts[4]));
-      return fail(res, 404, "not_found", "Not found");
-    }
   }
 
   if (parts[0] === "v1" && parts[1] === "device-links") {
@@ -2206,48 +2074,6 @@ async function handle(req, res, cfg) {
     requireAuth(req);
     return body;
   };
-  if (parts[1] === "inbox") {
-    if (method === "GET" && parts.length === 2) return send(res, 200, { ...inbox().list(user, { status: url.searchParams.get("status") || "open", q: url.searchParams.get("q") || "", before: url.searchParams.get("offset"), scope: url.searchParams.get("scope") || "all" }), publicUrl: secureInboxPublicUrl(cfg.publicUrl) });
-    if (method === "POST" && parts.length === 2) {
-      const body = await readAuthorizedBody(req);
-      return send(res, 201, inbox().staffStart(requireAuth(req).user, body));
-    }
-    if (method === "GET" && parts.length === 3) return send(res, 200, inbox().staffDetail(user, parts[2], url.searchParams.get("after")));
-    if (method === "PATCH" && parts.length === 3) {
-      const body = await readAuthorizedBody(req);
-      return send(res, 200, inbox().update(requireAuth(req).user, parts[2], body));
-    }
-    if (method === "POST" && parts[3] === "messages" && parts.length === 4) {
-      const body = await readAuthorizedBody(req, INBOX_BODY_LIMIT);
-      return send(res, 201, inbox().staffPost(requireAuth(req).user, parts[2], body));
-    }
-    if (method === "POST" && parts[3] === "read" && parts.length === 4) {
-      const body = await readAuthorizedBody(req);
-      return send(res, 200, inbox().staffRead(requireAuth(req).user, parts[2], body?.through));
-    }
-    if (method === "GET" && parts[3] === "files" && parts.length === 5) return send(res, 200, inbox().staffFile(user, parts[2], parts[4]));
-    if (method === "POST" && parts[3] === "visitor-link" && parts.length === 4) {
-      await readAuthorizedBody(req);
-      return send(res, 200, inbox().visitorLink(requireAuth(req).user, parts[2], cfg.publicUrl));
-    }
-    if (method === "GET" && parts[3] === "case" && parts.length === 4) return send(res, 200, withNotices(inbox().caseDetail(user, parts[2])));
-    if (method === "GET" && parts[3] === "notes" && parts.length === 4) return send(res, 200, inbox().notes(user, parts[2], url.searchParams.get("after")));
-    if (method === "POST" && parts[3] === "notes" && parts.length === 4) {
-      const body = await readAuthorizedBody(req, INBOX_BODY_LIMIT);
-      return send(res, 201, inbox().addNote(requireAuth(req).user, parts[2], body));
-    }
-    if (method === "GET" && parts[3] === "notes" && parts[4] === "files" && parts.length === 6) return send(res, 200, inbox().noteFile(user, parts[2], parts[5]));
-    if (method === "POST" && parts[3] === "tasks" && parts.length === 4) {
-      const body = await readAuthorizedBody(req);
-      return send(res, 201, inbox().addTask(requireAuth(req).user, parts[2], body));
-    }
-    if (method === "PATCH" && parts[3] === "tasks" && parts.length === 5) {
-      const body = await readAuthorizedBody(req);
-      return send(res, 200, inbox().changeTask(requireAuth(req).user, parts[2], parts[4], body));
-    }
-    if (method === "GET" && parts[3] === "activity" && parts.length === 4) return send(res, 200, inbox().activity(user, parts[2], url.searchParams.get("after")));
-    return fail(res, 404, "not_found", "Not found");
-  }
   // Re-entry after a session ends: a code to the email on file, then this same device is fresh again.
   if (parts[1] === "session" && (await sessions.handle(req, res, { auth, ip: clientIp(req), settings: emailSettings(cfg), send, fail, readBody: readAuthorizedBody, pairAllowed, emailStartAllowed, pairFailed, mutateAuthenticated: fn => mutateAuthenticated(req, fn) }))) return undefined;
 
@@ -2286,7 +2112,7 @@ async function handle(req, res, cfg) {
         if (method === "PUT" && parts.length === 2) updatePushRegistration(state, current.device, body);
         else if (method === "PATCH" && parts.length === 2) updatePreferences(current.user, body);
         else if (method === "POST" && parts[2] === "presence") {
-          const conversation = typeof body.conversation === "string" && /^(ch|dm|cht|inbox)_[A-Za-z0-9_-]+$/.test(body.conversation) ? body.conversation : null;
+          const conversation = typeof body.conversation === "string" && /^(ch|dm|cht)_[A-Za-z0-9_-]+$/.test(body.conversation) ? body.conversation : null;
           current.device.pushPresence = { conversation, until: body.active === true ? now() + 75000 : 0 };
         } else throw requestError(404, "not_found", "Not found");
         return { preferences: preferences(current.user), registered: !!current.device.push, deviceId: current.device.id, webPushKey: webPush().publicKey };
@@ -2364,40 +2190,6 @@ async function handle(req, res, cfg) {
   }
   // Parts of Servant that were removed: an app from before then is told so, rather than that something is missing.
   if (Object.hasOwn(REMOVED, parts[1])) return fail(res, 404, "feature_off", featureOffMessage(REMOVED[parts[1]]));
-  // Shared definitions are available to active members. Mutations recheck the
-  // device after awaiting the body; author/owner rights are checked by the store.
-  if (parts[1] === "lexicon") {
-    if (method === "POST" && parts.length === 3 && parts[2] === "guess") {
-      const request = cleanGuessRequest(await readAuthorizedBody(req));
-      requireAuth(req);
-      return send(res, 200, { guesses: await guessAbbreviations(request, askMemberAgent()) });
-    }
-    // Undefined abbreviations in a message someone just sent: add Agent's guesses and a to-do for the sender.
-    if (method === "POST" && parts.length === 3 && parts[2] === "learn") {
-      const request = cleanGuessRequest(await readAuthorizedBody(req));
-      const current = requireAuth(req).user;
-      const todos = todosStore ? {
-        has: source => todosStore.forSource(current, LEARN_SOURCE, source).length > 0,
-        add: (text, source) => todosStore.create(current, { text }, { source: { kind: LEARN_SOURCE, id: source, title: "Abbreviations" } }),
-      } : null;
-      return send(res, 200, await learnAbbreviations({ request, user: current, lexicon: { ...lexicon(), list: person => withColloquialisms(lexicon().list(person), cfg.expandColloquialisms), guess: (...args) => lexicon().guess(...args) }, todos, ask: globalThis.__servantLexiconAsk || askMemberAgent() }));
-    }
-    if (method === "GET" && parts.length === 2) return send(res, 200, { entries: withColloquialisms(lexicon().list(user), cfg.expandColloquialisms), canWrite: true });
-    if ((method === "POST" && parts.length === 2) || (method === "PATCH" && parts.length === 3)) {
-      const body = await readAuthorizedBody(req);
-      const current = requireAuth(req).user;
-      const entry = method === "POST" ? lexicon().create(body, current) : lexicon().update(parts[2], body, current);
-      checkedAbbreviation(current, entry.id, entry.abbreviation);
-      return send(res, method === "POST" ? 201 : 200, { entry });
-    }
-    if (method === "DELETE" && parts.length === 3) {
-      const current = requireAuth(req).user;
-      lexicon().remove(parts[2], current);
-      checkedAbbreviation(current, parts[2], "");
-      return send(res, 200, { ok: true });
-    }
-    return fail(res, 404, "not_found", "Not found");
-  }
   // Your own personal access tokens (docs/access-tokens.md): made, listed and revoked from the app, over the app's
   // own encrypted API. A token is returned once, when it is made.
   if (parts[1] === "tokens") {
@@ -2425,71 +2217,6 @@ async function handle(req, res, cfg) {
       const current = requireAuth(req).user;
       if (!accessTokens().revoke(parts[2], current.id)) return fail(res, 404, "not_found", "That token was already revoked");
       return send(res, 200, { tokens: accessTokens().list(current.id) });
-    }
-    return fail(res, 404, "not_found", "Not found");
-  }
-  // The wiki: every signed-in person reads and edits pages; the store checks who may delete. Mutations recheck
-  // the device after awaiting the body.
-  // Documents (docs/projects.md#documents); /v1/wiki is the same thing under its old name, for phones on older builds.
-  if (parts[1] === "documents" || parts[1] === "wiki") {
-    if (method === "GET" && parts.length === 2) {
-      const pid = url.searchParams.get("projectId");
-      return send(res, 200, { pages: wiki().list(user, pid === null ? {} : { projectId: pid }), limits: WIKI_LIMITS });
-    }
-    if (method === "GET" && parts.length === 3) return send(res, 200, { page: wiki().get(parts[2], user) });
-    if ((method === "POST" && parts.length === 2) || (method === "PATCH" && parts.length === 3)) {
-      const body = await readAuthorizedBody(req, WIKI_BODY_LIMIT);
-      const current = requireAuth(req).user;
-      try { return send(res, method === "POST" ? 201 : 200, { page: method === "POST" ? wiki().create(body, current) : wiki().update(parts[2], body, current) }); }
-      catch (error) {
-        // Someone else saved first: send their version so the page can show it beside what this person wrote.
-        if (error?.code === "stale") return fail(res, 409, "stale", error.message, { page: error.page });
-        throw error;
-      }
-    }
-    // Ask the agent for the page with a change made. Nothing is saved: the draft goes back to be read first.
-    if (method === "POST" && parts[3] === "draft" && parts.length === 4) {
-      const body = await readAuthorizedBody(req, WIKI_BODY_LIMIT);
-      const current = requireAuth(req).user;
-      if (noAgent(current) || usageStore().overLimit(current)) return fail(res, 429, "usage_limit", limitText(current));
-      const page = wiki().get(parts[2], current);
-      const { draft, usage, instruction } = await draftWikiPage({ page, request: body, ask: messages => (globalThis.__servantWikiAsk || askWikiAgent)(messages, current, cfg) });
-      // Counted like any other use of the agent. Only the token counts are kept, never the request or the page.
-      if (usage) recordUsage({ eventId: `wiki:${page.id}:${crypto.randomUUID()}`, userId: current.id, source: "chat", text: instruction, usage });
-      return send(res, 200, { draft, version: page.version });
-    }
-    if (method === "DELETE" && parts.length === 3) {
-      wiki().remove(parts[2], requireAuth(req).user);
-      return send(res, 200, { ok: true });
-    }
-    return fail(res, 404, "not_found", "Not found");
-  }
-  // A project's glossary is visible only to its members, and maintained by its writers.
-  if (parts[1] === "projects" && parts[3] === "glossary") {
-    const authorize = write => {
-      // Read fresh credentials and project access after the body arrives: a writer
-      // can lose their role or project membership while a request is uploading.
-      const currentState = readState();
-      const current = requireAuth(req, currentState).user;
-      const data = projects().read();
-      const project = data.projects.find(p => p.id === parts[2]);
-      const access = project && accessOf(project, current, currentState.users, data.people);
-      if (!access?.visible) throw requestError(404, "not_found", "No such project");
-      if (write && !access.canWrite) throw requestError(403, "forbidden", "You can read this project's abbreviations but not change them");
-      return { project, access, current };
-    };
-    const initial = authorize(false);
-    if (method === "GET" && parts.length === 4) return send(res, 200, { entries: glossary().list(initial.project), canWrite: initial.access.canWrite, projectRepo: initial.project.repo || "" });
-    if ((method === "POST" && parts.length === 4) || (method === "PATCH" && parts.length === 5)) {
-      const body = await readAuthorizedBody(req);
-      const { project, current } = authorize(true);
-      const entry = method === "POST" ? glossary().create(project, body, current.id) : glossary().update(project, parts[4], body, current.id);
-      return send(res, method === "POST" ? 201 : 200, { entry });
-    }
-    if (method === "DELETE" && parts.length === 5) {
-      const { project, current } = authorize(true);
-      glossary().remove(project, parts[4], current.id);
-      return send(res, 200, { ok: true });
     }
     return fail(res, 404, "not_found", "Not found");
   }
@@ -2556,38 +2283,6 @@ async function handle(req, res, cfg) {
         return send(res, 200, { live: { ...live(cfg).status(key), branch: head?.code === 0 ? head.out.trim() : "", workflow: project.workflow || "main", projectName: project.name, ...liveFrameOf(project), canMerge: false, canDiscard: false,
           ...(grant ? { path: grant.path, url: `${publicOrigin(cfg)}${grant.path}`, expiresAt: grant.expiresAt } : {}) } });
       }
-      // The repo's README from GitHub (cached; stale copy while GitHub is unreachable). Anyone who can see the project.
-      if (method === "GET" && parts.length === 4 && parts[3] === "readme") {
-        const { project } = found(projects().read(), pid);
-        if (!project.repo) return send(res, 200, { readme: null });
-        return send(res, 200, { readme: await projectReadme(project.repo) });
-      }
-      // The repo's issues (one Markdown file each in its issues/ folder), for the Issues board (docs/projects.md).
-      // Anyone who can see the project reads them; a writer moves one to another release, which rewrites the file's
-      // milestone field in a commit to the default branch made with the server's gh login, naming who moved it.
-      if (parts[3] === "issues") {
-        const { project } = found(projects().read(), pid);
-        if (method === "GET" && parts.length === 4) {
-          if (!project.repo) return send(res, 200, { board: null });
-          try { return send(res, 200, { board: await issueBoard.read(project.repo) }); }
-          catch { return fail(res, 502, "github_unreachable", "Couldn't read the issues folder from GitHub. Check the server's gh login, then try again."); }
-        }
-        if (method === "PATCH" && parts.length === 5) {
-          const body = await readAuthorizedBody(req);
-          may(found(projects().read(), pid).access, "write");
-          if (!project.repo) return fail(res, 409, "no_repo", "This project has no GitHub repo");
-          const number = Number(parts[4]);
-          if (!Number.isInteger(number) || number < 1) return fail(res, 400, "bad_request", "An issue number is a whole number");
-          if (typeof body.milestone !== "string" || body.milestone.length > 100 || /[\r\n]/.test(body.milestone)) return fail(res, 400, "bad_request", "milestone is a release name, or empty for none");
-          const milestone = body.milestone.trim();
-          const message = `Issues: #${number} ${milestone ? `to ${milestone}` : "out of any release"}\n\nMoved by ${user.name} on the Servant issues board.`;
-          try { return send(res, 200, { issue: await issueBoard.move(project.repo, number, milestone, message) }); }
-          catch (e) {
-            if (e.status === 404) return fail(res, 404, "not_found", `No issue #${number} in ${project.repo}`);
-            return fail(res, 502, "github_unreachable", "GitHub didn't take the move. Someone may have changed that issue just now: reload and try again.");
-          }
-        }
-      }
       // Share the project's app preview with an outside reviewer (docs/app-preview.md): the same emailed link and
       // code as a prototype. Anyone who can see the project can share it; each person sees and ends their own shares.
       // The person who shared the preview has dealt with one of its comments: it leaves their waiting list.
@@ -2626,7 +2321,7 @@ async function handle(req, res, cfg) {
       if (method === "PATCH" && parts.length === 3) {
         const body = await readAuthorizedBody(req);
         // Notes are for anyone who can write; the rest is the owners' call.
-        const settings = { name: cleanName, description: cleanDescription, repo: cleanRepo, path: cleanPath, pages: cleanUrl, workflow: cleanWorkflow, rules: cleanRules, stages: cleanStages, reviewers: cleanReviewers,
+        const settings = { name: cleanName, description: cleanDescription, repo: cleanRepo, path: cleanPath, pages: cleanUrl, workflow: cleanWorkflow, rules: cleanRules,
           // Outside reviewers must be at addresses a prototype could be shared to (prototype-reviews.mjs).
           outsideReviewers: value => cleanOutsideReviewers(value, reviewDomains(emailSettings(cfg))) };
         const changing = Object.keys(settings).filter(k => body[k] !== undefined);
@@ -2686,75 +2381,6 @@ async function handle(req, res, cfg) {
         // project's code, so it stays in the project: its agent stops answering them, and an owner can still discard it.
         if (users()[target]) mutateAuthenticated(req, state => { for (const c of Object.values(state.chats)) if (c.userId === target && c.projectId === pid && !liveOpen(c)) { delete c.projectId; delete c.projectShared; } });
         return send(res, 200, leaving ? { ok: true } : wrap(true, view(pid)));
-      }
-      // Releases: the project's dated drops, each a list of items that move through the project's
-      // stages (docs/projects.md). Writers add, rename and remove; a stage cell (status, owner, note)
-      // is also the business of whoever it is assigned to.
-      if (parts[3] === "releases") {
-        const body = method === "DELETE" ? {} : await readAuthorizedBody(req);
-        const inRelease = p => { const r = p.releases.find(x => x.id === parts[4]); if (!r) throw requestError(404, "not_found", "No such release"); r.updatedAt = now(); return r; };
-        const inItem = r => { const i = r.items.find(x => x.id === parts[6]); if (!i) throw requestError(404, "not_found", "No such item"); return i; };
-        const items = parts[5] === "items";
-        if (method === "POST" && parts.length === 4) projects().mutate(data => {
-          const p = within(data, pid, "write");
-          if (p.releases.length >= MAX_RELEASES) throw requestError(409, "limit", `A project holds up to ${MAX_RELEASES} releases`);
-          p.releases.push(newRelease(body, now()));
-        });
-        else if (method === "PATCH" && parts.length === 5) projects().mutate(data => {
-          const r = inRelease(within(data, pid, "write"));
-          if (body.name !== undefined) r.name = cleanReleaseName(body.name);
-          if (body.date !== undefined) r.date = cleanDate(body.date);
-          // The final box: it stays locked until every feature is checked. Unticking it is always allowed.
-          if (body.shipped !== undefined) {
-            if (typeof body.shipped !== "boolean") throw requestError(400, "bad_request", "shipped is true or false");
-            if (body.shipped && !releaseReady(r, within(data, pid, "write").stages)) throw requestError(409, "not_ready", "Check off every feature first");
-            if (body.shipped) r.shipped = r.shipped || { at: now(), by: user.id }; else delete r.shipped;
-          }
-        });
-        else if (method === "DELETE" && parts.length === 5) projects().mutate(data => { const p = within(data, pid, "write"); inRelease(p); p.releases = p.releases.filter(r => r.id !== parts[4]); });
-        else if (method === "POST" && items && parts.length === 6) projects().mutate(data => {
-          const r = inRelease(within(data, pid, "write"));
-          if (r.items.length >= MAX_ITEMS) throw requestError(409, "limit", `A release holds up to ${MAX_ITEMS} items`);
-          r.items.push(newItem(body));
-        });
-        else if (method === "PATCH" && items && parts.length === 7) projects().mutate(data => {
-          const p = within(data, pid, "write");
-          const item = inItem(inRelease(p));
-          if (body.title !== undefined) item.title = cleanTitle(body.title);
-          if (body.done !== undefined) {
-            if (typeof body.done !== "boolean") throw requestError(400, "bad_request", "done is true or false");
-            setItemDone(p, item, body.done);
-          }
-        });
-        // A feature's parts: its sub-checkboxes.
-        else if (items && parts[7] === "parts" && (parts.length === 8 || parts.length === 9)) projects().mutate(data => {
-          const item = inItem(inRelease(within(data, pid, "write")));
-          if (!Array.isArray(item.parts)) item.parts = [];
-          if (method === "POST" && parts.length === 8) {
-            if (item.parts.length >= MAX_PARTS) throw requestError(409, "limit", `A feature holds up to ${MAX_PARTS} parts`);
-            item.parts.push(newPart(body));
-            return;
-          }
-          const part = parts.length === 9 ? item.parts.find(x => x.id === parts[8]) : null;
-          if (!part) throw requestError(404, "not_found", "No such part");
-          if (method === "PATCH") {
-            if (body.title !== undefined) part.title = cleanPartTitle(body.title);
-            if (body.done !== undefined) { if (typeof body.done !== "boolean") throw requestError(400, "bad_request", "done is true or false"); part.done = body.done; }
-          } else if (method === "DELETE") item.parts = item.parts.filter(x => x.id !== part.id);
-          else throw requestError(404, "not_found", "Not found");
-        });
-        else if (method === "DELETE" && items && parts.length === 7) projects().mutate(data => { const r = inRelease(within(data, pid, "write")); inItem(r); r.items = r.items.filter(i => i.id !== parts[6]); });
-        else if (method === "PATCH" && items && parts[7] === "stages" && parts.length === 8) projects().mutate(data => {
-          const { project: p, access } = found(data, pid);
-          const stage = cleanStage(p, body.stage);
-          const item = inItem(inRelease(p));
-          // A stage's reviewers own its cells until someone is assigned; they can tick their own.
-          if (!access.canWrite && !ownsCell(p, item, stage, user, users(), data.people)) throw requestError(403, "forbidden", "Only the person this is assigned to, or someone who can write, can change it");
-          patchCell(p, item, stage, body, users(), data.people);
-          p.updatedAt = now();
-        });
-        else return fail(res, 404, "not_found", "Not found");
-        return send(res, 200, wrap(true, view(pid)));
       }
       if (method === "POST" && parts[3] === "files" && parts.length === 4) {
         const body = await readAuthorizedBody(req, MAX_UPLOAD_BODY);
@@ -3013,17 +2639,6 @@ async function handle(req, res, cfg) {
     if (raised) try { messaging?.congratulateLimit(parts[2], raised); } catch (e) { console.error("[servant] limit note", e); }
     return send(res, 200, { person });
   }
-  if (method === "GET" && parts[1] === "work-log" && parts.length === 2) {
-    res.setHeader("Cache-Control", "no-store");
-    const items = [
-      ...(messaging?.workLog(user) ?? []),
-      ...(todosStore?.workLog(user) ?? []),
-      ...(recordings?.workLog(user) ?? []),
-    ].sort((a, b) => b.at - a.at || a.id.localeCompare(b.id));
-    return send(res, 200, { items });
-  }
-  if (todosStore && ["todos", "log"].includes(parts[1]) && (await todosStore.handle(req, res, { user, device, method, parts, url, send, fail, readBody: readAuthorizedBody }))) return undefined;
-  if (recordings && parts[1] === "recordings" && (await recordings.handle(req, res, { user, device, method, parts, send, fail, readBody: readAuthorizedBody }))) return undefined;
   if (messaging && (await messaging.handle(req, res, { user, device, method, parts, url, send, fail, readBody: readAuthorizedBody, cors: CORS,
     isAuthorized: () => authenticate(req, readState())?.user.id === user.id,
   }))) return undefined;
@@ -3696,20 +3311,11 @@ async function executePrivateTurn(turn, hooks, cfg) {
   // Everything the agent writes back is cleaned before it is saved or shown: this person's saved values and anything
   // shaped like a known token become "[hidden]", and a request for a connection becomes the form, not text.
   const hide = replyCleaner([turn.user_id]);
-  // The block of log changes at the end of a reply is taken out before the words are shown.
-  const logStream = createLogStream();
-  const cleaned = createTextStream(piece => stripConnectMarkers(hide(piece)), hide);
-  const deltas = { push: piece => cleaned.push(logStream.push(piece)), flush: () => cleaned.push(logStream.flush()) + cleaned.flush() };
-  // In their own chat a person changes the log by telling the agent. The entries themselves are listed once the
-  // chat is about the log, and from then on.
+  const deltas = createTextStream(piece => stripConnectMarkers(hide(piece)), hide);
   // A live prototype's agent works in the chat's own worktree, never in the project's checkout or the agent's own folder.
   const workdir = full && liveOpen(chat) ? await liveWorkdir(chat, cfg) : undefined;
-  const logs = logChat(chat, turn.user_id);
-  if (logs && !chat.logTalk && mentionsLog(turn.text)) mutateState(state => { if (state.chats[turn.chat_id]) state.chats[turn.chat_id].logTalk = true; });
-  const logNotes = logs ? logAgent.notes({ id: turn.user_id, ...user }, { chatId: turn.chat_id, entries: !!chat.logTalk || mentionsLog(turn.text) }) : "";
-  const instructions = [chatContext(chat, turn.user_id, handover.at), viaNote(turn), personal ? connectionNotes(turn.user_id, turn.chat_id) : "", openToOthers(chat) ? SHARED_CHAT_NOTE : "", logNotes].filter(Boolean).join("\n\n");
+  const instructions = [chatContext(chat, turn.user_id, handover.at), viaNote(turn), personal ? connectionNotes(turn.user_id, turn.chat_id) : "", openToOthers(chat) ? SHARED_CHAT_NOTE : ""].filter(Boolean).join("\n\n");
   let assistantMessage;
-  let todoFinished = false;
   const saveAssistant = content => {
     if (assistantMessage) return;
     const latest = readState();
@@ -3720,16 +3326,8 @@ async function executePrivateTurn(turn, hooks, cfg) {
     const sent = full && !active.deletedAt ? agentDocuments(content, { person: user.id, adopt: source => documents().adopt({ chatId: turn.chat_id, source }) }) : { text: content, attachments: [] };
     const normalized = normalizeMediaContent(sent.text);
     normalized.attachments = [...normalized.attachments, ...sent.attachments];
-    const marked = readDoneTag(normalized.text);
-    todoFinished = marked.done;
-    const logged = readLogBlock(marked.text);
-    const asked = readConnectMarkers(hide(logged.text), connectionTools());
+    const asked = readConnectMarkers(hide(normalized.text), connectionTools());
     normalized.text = asked.text;
-    // The changes are this person's, made through the agent: applied once per turn, with what happened said under the reply.
-    if ((logged.ops.length || logged.errors.length) && logChat(active, turn.user_id) && todosStore?.once(turn.chat_id, `log:${turn.id}`)) {
-      const changes = logAgent.summary(logAgent.apply({ id: turn.user_id, ...latest.users[turn.user_id] }, logged.ops, { chatId: turn.chat_id, errors: logged.errors }));
-      if (changes) normalized.text = [normalized.text, hide(changes)].filter(Boolean).join("\n\n");
-    }
     assistantMessage = active.deletedAt
       ? { id: id("msg"), role: "assistant", text: normalized.text, at: now(), attachments: [] }
       : chatMediaStore().accept(turn.chat_id, "assistant", normalized.text, normalized.attachments, turn.id);
@@ -3796,7 +3394,6 @@ async function executePrivateTurn(turn, hooks, cfg) {
   }
   mutateState(state => { const current = state.chats[turn.chat_id]; if (current && !current.deletedAt) current.updatedAt = now(); });
   const completedChat = readState().chats[turn.chat_id];
-  if (result.status === "completed" && todoFinished && completedChat?.userId === turn.user_id && !completedChat.deletedAt) todosStore?.agentDone(turn.chat_id, turn.id);
   // After a while the agent names the chat in a few words (chat-title.mjs). It runs on its own; the reply never waits for it.
   if (result.status === "completed" && completedChat && !completedChat.deletedAt) void nameChat(turn.chat_id);
   return { status: result.status, unreadSteers: result.unreadSteers, notification: assistantMessage && (assistantMessage.text || assistantMessage.attachments.length) ? {
@@ -3807,7 +3404,7 @@ async function executePrivateTurn(turn, hooks, cfg) {
 
 function createServices(fixedCfg, { externalWorker = false, autoDrain = true } = {}) {
   process.umask(0o077); // messages.db and its WAL files are private to this user
-  glossaryConfig = fixedCfg;
+  fixedConfig = fixedCfg;
   servedConfig = fixedCfg;
   store();
   let servicePush;
@@ -3894,30 +3491,6 @@ function createServices(fixedCfg, { externalWorker = false, autoDrain = true } =
       return { ...reply, text: readConnectMarkers(hide(reply.text), connectionTools()).text };
     },
   });
-  messagingForLog = serviceMessaging;
-  todosStore = createTodos({
-    db: serviceMessaging.db,
-    legacyFile: path.join(DATA_DIR, "todos", "todos.db"),
-    recordsPreservation: () => recordsPreservationEnabled((fixedCfg || loadConfig()).recordsPreservation),
-    features: () => normalizeFeatures((fixedCfg || loadConfig()).features),
-    users: () => activeUsers(readState()),
-    project: (user, pid, rid) => {
-      const data = projects().read();
-      const project = validProjectId(pid) ? data.projects.find(p => p.id === pid) : null;
-      if (!project) return null;
-      const access = accessOf(project, user, activeUsers(readState()), data.people);
-      if (!access.visible) return null;
-      const release = rid ? project.releases.find(r => r.id === rid) : null;
-      if (rid && !release) return null;
-      return { projectName: project.name, releaseName: release?.name || "", releaseDate: release?.date || "", canWrite: access.canWrite };
-    },
-    channel: (userId, channelId) => serviceMessaging.channelFor(userId, channelId),
-    transcript: (userId, channelId) => serviceMessaging.channelTranscript(userId, channelId),
-    projectsFor: logProjects,
-    canReadChat: (user, chatId) => canReadChat(readState().chats[chatId], user),
-    announce: (channelId, userId, text) => serviceMessaging.postActivity(channelId, userId, text),
-    startWork: options => workChatStarter({ ...options, shared: false }),
-  });
   const serviceTurns = createAgentTurns({ file: path.join(DATA_DIR, "agent-turns.db"), keepRecords: recordsPreservationEnabled((fixedCfg || loadConfig()).recordsPreservation),
     execute: (turn, hooks) => executePrivateTurn(turn, hooks, fixedCfg || loadConfig()) });
   const pushTransport = createPushTransport(() => loadJson(process.env.SERVANT_PUSH_CONFIG || path.join(os.homedir(), ".config/servant/push.json"), {}), fetch,
@@ -3930,14 +3503,12 @@ function createServices(fixedCfg, { externalWorker = false, autoDrain = true } =
     stale: (device, user) => sessions.status(device, user).expired,
     resolve: (event, user) => {
       if (event.kind === "message") return serviceMessaging.notificationFor(event.messageId, user, event);
-      // A visitor wrote to the secure inbox: the team hears as it would for a direct message, and not at all in deep work.
-      if (event.kind === "case") return normalizeFeatures((fixedCfg || loadConfig()).features).secureInbox && !inDeepWork(user) ? inbox().notificationFor(user, event.caseId, event.sequence) : null;
       // An entitlement request, decision or refusal: only for the people it names.
       // A short note to named people that opens a page of the app, or one of their own agent chats (a comment on a
       // prototype they shared opens that prototype's chat).
       if (event.kind === "note") {
         if (!Array.isArray(event.to) || !event.to.includes(user.id)) return null;
-        if (["todos", "entitlements"].includes(event.page)) return { kind: "agent", title: event.title, body: event.body, page: event.page };
+        if (event.page === "entitlements") return { kind: "agent", title: event.title, body: event.body, page: event.page };
         // A comment on an app preview they shared: it opens the app, with nowhere more exact to send them.
         if (typeof event.projectId === "string") return projectFor(user, event.projectId) ? { kind: "agent", title: event.title, body: event.body } : null;
         const chat = typeof event.chatId === "string" ? readState().chats[event.chatId] : null;
@@ -3954,39 +3525,7 @@ function createServices(fixedCfg, { externalWorker = false, autoDrain = true } =
   const serviceLiveActivities = createLiveActivities({ file: path.join(DATA_DIR, "live-activities.db"),
     latest: chatId => serviceTurns.latest(chatId)[0] || null, send: pushTransport.liveActivity });
   return { messaging: serviceMessaging, push: servicePush, agentTurns: serviceTurns, liveActivities: serviceLiveActivities,
-    closeState: () => { todosStore?.close(); todosStore = null; chatMedia?.close(); chatMedia = null; usageDb?.close(); usageDb = null; stateStore?.close(); stateStore = null; } };
-}
-
-// Voice memo notes: the agent with no tools turns the transcript into a summary
-// and next steps. A transcript is other people's words, so it never reaches a shell.
-async function recordingNotes({ transcript, person }) {
-  const cfg = loadConfig();
-  const up = agentFor({ role: "member" }, cfg);
-  if (!up) throw new Error("The agent isn't set up on this server yet");
-  const context = [`Person: ${person || "unknown"}`, "", "Transcript:", transcript.slice(-120000)].join("\n");
-  return (await mote(cfg).ask({ system: RECORDING_NOTES_PROMPT, user: context, timeoutMs: 300_000 })).content;
-}
-
-// A wiki page is rewritten by the asker's own Agent: the same agent, on the same server, that answers their agent
-// chats and their @agent, so it writes with what that agent knows and
-// can look up. It runs as that person, verified the way their chats are, never as a more capable agent than theirs.
-// Each request is a conversation of its own, kept nowhere, so one page's text never becomes context for another.
-async function askWikiAgent(messages, user, cfg) {
-  const up = agentFor(user, cfg);
-  if (!up) throw requestError(503, "agent_unavailable", "Pages are changed by asking the agent, and the agent isn't set up on this server yet. Ask an owner to set it up");
-  const [instructions, request] = [messages.find(m => m.role === "system")?.content || "", messages.filter(m => m.role !== "system").map(m => m.content).join("\n\n")];
-  const sessionId = `servant_wiki_${user.id}_${crypto.randomBytes(9).toString("base64url")}`;
-  let usage = null;
-  try {
-    const result = await whileWorkingFor(cfg, user.id, () => mote(cfg).run({ lane: up, text: request, notes: instructions, ...(separate() ? { who: writerOf(user) } : {}), env: up === "owner" ? turnEnv(cfg, user.id, sessionId) : {}, tools: up === "owner" ? checkedTools(cfg, user) : undefined }));
-    if (result.status !== "completed") throw new Error("the agent did not finish");
-    const content = result.answer;
-    usage = result.usage;
-    return { content: stripConnectMarkers(replyCleaner([user.id])(content)), usage };
-  } catch (error) {
-    if (error?.status && error?.code) throw error;
-    throw requestError(503, "agent_unavailable", "The agent didn't answer. Your page is unchanged; try again in a moment");
-  }
+    closeState: () => { chatMedia?.close(); chatMedia = null; usageDb?.close(); usageDb = null; stateStore?.close(); stateStore = null; } };
 }
 
 // One no-tools question to the restricted member agent. Null when it isn't set up.
@@ -4044,25 +3583,13 @@ export function startServer(fixedCfg) {
     proxy.listenWhenFree(wanted, { onWait: error => console.error(`[servant] agent ${what}: port ${wanted} is busy (${error.message}); trying again until it is free. Until then agents are refused`) })
       .then(port => { proxy.port = port; console.log(`[servant] agent ${what} on 127.0.0.1:${port}`); });
   }
-  inboxConfig = () => fixedCfg || loadConfig();
-  // Checked every few seconds; a short configured delay (a test or a demonstration) is checked as often as it asks.
-  if (!inboxNoticeTimer) { inboxNoticeTimer = setInterval(() => void inboxNotices.sweep(), Math.max(1000, Math.min(5000, inboxNoticeSettings(cfg).delayMs))); inboxNoticeTimer.unref(); }
   sessions.start(() => fixedCfg || loadConfig());
   migrateProjects();
+  const moved = moveDocuments({ db: messaging.db, projects: projects(), files: projectFiles() });
+  if (moved) console.log(`[servant] ${moved} document(s) became project files`);
   messaging.ensureGeneral();
   messaging.joinEveryone(Object.keys(activeUsers(readState())));
   try { messaging.ensureAgentDms(Object.keys(activeUsers(readState()))); } catch (error) { console.error("[servant] agent conversations", error); }
-  if (!recordings) {
-    recordings = createRecordings({
-      dir: path.join(DATA_DIR, "recordings"),
-      users: () => activeUsers(readState()),
-      config: () => { const c = fixedCfg || loadConfig(); return { ...(c.recordings || {}), recordsPreservation: recordsPreservationEnabled(c.recordsPreservation) }; },
-      summarize: recordingNotes,
-      startWork: o => workChatStarter(o),
-      todos: () => todosStore,
-    });
-    recordings.recover();
-  }
   let draining = false;
   const requests = new Set();
   const server = http.createServer((req, res) => {
@@ -4104,20 +3631,12 @@ export function startServer(fixedCfg) {
   const cleanup = () => cleanupPromise ??= (async () => {
     while (requests.size) await Promise.allSettled([...requests]);
     clearInterval(privateTimer); privateTimer = null;
-    clearInterval(inboxNoticeTimer); inboxNoticeTimer = null;
-    await inboxNotices.idle();
     await agentTurns?.whenIdle();
     agentTurns?.drainOutbox(event => push.enqueue(event));
-    await recordings?.close().catch(err => console.error("[servant] recordings shutdown", err)); recordings = null;
-    todosStore?.close(); todosStore = null;
     await messaging?.whenIdle();
     await push?.shutdown();
     push = null;
-    inboxStore?.close(); inboxStore = null;
     businessReports?.close(); businessReports = null;
-    glossaryStore?.close(); glossaryStore = null;
-    lexiconStore?.close(); lexiconStore = null;
-    wikiStore?.close(); wikiStore = null;
     messaging?.close(); messaging = null;
     agentTurns?.close(); agentTurns = null;
     liveActivities?.close(); liveActivities = null;

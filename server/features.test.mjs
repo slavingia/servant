@@ -17,7 +17,7 @@ process.env.SERVANT_DATA_DIR = directory;
 const tokens = { owner: 'features-owner-device', member: 'features-member-device' };
 let server, base, state;
 
-const ALL_ON = { channels: true, directMessages: true, secureInbox: true };
+const ALL_ON = { channels: true, directMessages: true, secureInbox: false };
 const ALL_OFF = { channels: false, directMessages: false, secureInbox: false };
 function configure(features) {
   // The agent is a command that exists and is never started: only agent routes that never call it are exercised.
@@ -75,7 +75,7 @@ test('normalizeFeatures: every flag is on unless its value is exactly false', ()
   assert.deepEqual(normalizeFeatures(undefined), ALL_ON);
   assert.deepEqual(normalizeFeatures(null), ALL_ON);
   assert.deepEqual(normalizeFeatures([]), ALL_ON);
-  assert.deepEqual(normalizeFeatures({ channels: 'false', directMessages: 0, secureInbox: null }), ALL_ON);
+  assert.deepEqual(normalizeFeatures({ channels: 'false', directMessages: 0 }), ALL_ON);
   assert.deepEqual(normalizeFeatures({ channels: false }), { ...ALL_ON, channels: false });
   assert.deepEqual(normalizeFeatures({ ...ALL_OFF, extra: false }), ALL_OFF);
   assert.equal(featureForKind('channel'), 'channels');
@@ -84,9 +84,9 @@ test('normalizeFeatures: every flag is on unless its value is exactly false', ()
   assert.equal(featureOffMessage('directMessages'), "This server doesn't use direct messages");
 });
 
-let channel, dm, channelMessage, dmMessage, recording;
+let channel, dm, channelMessage, dmMessage;
 
-test('with no features key every flag is on: /v1/me says so and channels, DMs and recordings all work', async () => {
+test('with no features key every flag is on: /v1/me says so and channels and DMs work', async () => {
   assert.deepEqual(await me(), ALL_ON);
   assert.deepEqual(await me('member'), ALL_ON);
   channel = (await api('/v1/conversations', { method: 'POST', body: { name: 'flags-room', topic: 'kept' } })).conversation;
@@ -95,9 +95,6 @@ test('with no features key every flag is on: /v1/me says so and channels, DMs an
   dmMessage = await post(dm.id, 'Flags direct message');
   assert.ok((await conversations()).some(c => c.id === channel.id) && (await conversations()).some(c => c.id === dm.id));
   assert.ok(Array.isArray((await api('/v1/channels/browse')).channels));
-  recording = await api('/v1/recordings', { method: 'POST', body: { size: 1024, durationMs: 1000, ext: 'm4a' } });
-  assert.match(recording.id, /^rec_/);
-  assert.ok(Array.isArray((await api('/v1/recordings')).recordings));
 });
 
 test('all flags off: the gated routes refuse clearly and everything else still works', async () => {
@@ -120,9 +117,6 @@ test('all flags off: the gated routes refuse clearly and everything else still w
   await refused(`/v1/conversations/${dm.id}/messages`, 'directMessages', { method: 'POST', body: { text: 'nope' } });
   await refused('/v1/conversations', 'directMessages', { method: 'POST', body: { kind: 'dm', userIds: ['member'] } });
   await refused(`/v1/messages/${dmMessage.id}`, 'directMessages', { method: 'DELETE' });
-  // Voice memos are not a meeting feature, so they stay available.
-  assert.ok(Array.isArray((await api('/v1/recordings')).recordings));
-  assert.equal((await api(`/v1/recordings/${recording.id}`)).recording.id, recording.id);
   assert.equal((await request('/v1/meetings')).status, 404, 'the old meetings API is gone');
   // Search keeps people and drops channels and their messages.
   const found = await api('/v1/search?q=flags');
@@ -143,10 +137,12 @@ test('all flags off: the gated routes refuse clearly and everything else still w
 });
 
 test('a removed part says so to an app from before it was removed, whatever config.json says', async () => {
-  configure({ social: true });
+  configure({ social: true, secureInbox: true });
   assert.deepEqual(await me(), ALL_ON);
   for (const [route, options] of [['/v1/social'], ['/v1/social/posts'], ['/v1/social/replies', { method: 'POST', body: { text: 'Hello' } }]]) await refused(route, 'social media', options);
-  for (const [address, name] of [['file-drop', 'file drop'], ['feedback', 'feedback'], ['code-requests', 'code requests']]) await refused(`/v1/${address}`, name);
+  for (const [address, name] of [['file-drop', 'file drop'], ['feedback', 'feedback'], ['code-requests', 'code requests'], ['inbox', 'Cases'], ['recordings', 'Notetaker'], ['todos', 'the log'], ['log/timeline', 'the log'], ['work-log', 'the log'], ['saved-messages', 'saved messages'], ['documents', 'Documents'], ['wiki', 'Documents'], ['lexicon', 'abbreviations']]) await refused(`/v1/${address}`, name);
+  const contact = await fetch(base + '/contact');
+  assert.equal(contact.status, 410); assert.match(await contact.text(), /This page is closed/, 'a visitor with a saved link is told in words');
   assert.equal((await request('/v1/social', { who: 'nobody' })).status, 401, 'only people on the server are answered');
 });
 
@@ -161,7 +157,6 @@ test('each flag alone turns off only its own routes', async () => {
   const search = await api('/v1/search?q=flags');
   assert.deepEqual(search.channels, []);
   assert.ok(search.messages.length && search.messages.every(m => m.conversationKind === 'dm'));
-  assert.ok(Array.isArray((await api('/v1/recordings')).recordings));
 
   configure({ directMessages: false });
   assert.deepEqual(await me(), { ...ALL_ON, directMessages: false });
@@ -173,10 +168,9 @@ test('each flag alone turns off only its own routes', async () => {
 
   configure({ meetings: false });
   assert.deepEqual(await me(), ALL_ON, 'an old meetings flag is ignored');
-  assert.ok(Array.isArray((await api('/v1/recordings')).recordings));
 });
 
-test('turning everything back on restores the same conversations, messages and recordings', async () => {
+test('turning everything back on restores the same conversations and messages', async () => {
   configure(ALL_ON);
   assert.deepEqual(await me(), ALL_ON);
   const list = await conversations();
@@ -185,9 +179,6 @@ test('turning everything back on restores the same conversations, messages and r
   const texts = (await api(`/v1/conversations/${channel.id}/messages`)).messages.map(m => m.text);
   assert.ok(texts.includes('Flags channel message') && texts.includes('Channels still work without DMs'));
   assert.ok((await api(`/v1/conversations/${dm.id}/messages`)).messages.some(m => m.text === 'Flags direct message'));
-  // A recording still being uploaded is not listed yet, so ask for it by id.
-  assert.equal((await api(`/v1/recordings/${recording.id}`)).recording.id, recording.id);
-  assert.ok(Array.isArray((await api('/v1/recordings')).recordings));
   assert.ok((await api('/v1/search?q=flags')).channels.some(c => c.id === channel.id));
 });
 

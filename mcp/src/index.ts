@@ -4,15 +4,10 @@
 //
 //   node src/index.ts link "<invite or workspace link>"   sign in once (approve on your phone)
 //   node src/index.ts                                     run the MCP server on stdio
-//   node src/index.ts jira-export [file.csv] [project]    write your to-dos as a file Jira's CSV importer reads
-//   node src/index.ts jira-keys <jira export.csv>         record which Jira issue each to-do became
-//   node src/index.ts log-sync <repo dir> [project]       write the log as files in a repository (servant-log/), to commit
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { call, link, loadAccount, parseWorkspace, streamAgent, accountFile, type Account } from "./client.ts";
-import { jiraExport, jiraKeys } from "./jira.ts";
-import { logSync } from "./log.ts";
 
 const [cmd, arg, name] = process.argv.slice(2);
 if (cmd === "link") {
@@ -25,23 +20,6 @@ function account(): Account {
   const a = loadAccount();
   if (!a) throw new Error(`Not signed in. Run: servant-mcp link "<invite or workspace link>" (saves ${accountFile()})`);
   return a;
-}
-// The batch copy into Jira: one command each way, and then the process ends.
-if (cmd === "jira-export" || cmd === "jira-keys") {
-  try {
-    if (cmd === "jira-export") await jiraExport(account(), arg, name);
-    else if (!arg) { console.error("Usage: servant-mcp jira-keys <CSV exported from Jira>"); process.exit(2); }
-    else await jiraKeys(account(), arg);
-    process.exit(0);
-  } catch (e: any) { console.error(e?.message || String(e)); process.exit(1); }
-}
-// The log as files in a repository (docs/log.md): write them, and the process ends. The person commits them.
-if (cmd === "log-sync") {
-  const rest = process.argv.slice(3);
-  const [dir, project] = rest.filter(value => !value.startsWith("--"));
-  if (!dir) { console.error("Usage: servant-mcp log-sync <repository folder> [project id] [--prune]"); process.exit(2); }
-  try { await logSync(account(), dir, project, { prune: rest.includes("--prune") }); process.exit(0); }
-  catch (e: any) { console.error(e?.message || String(e)); process.exit(1); }
 }
 const api = <T = any>(method: string, path: string, body?: unknown) => call<T>(account(), method, path, body);
 const ok = (data: unknown) => ({ content: [{ type: "text" as const, text: typeof data === "string" ? data : JSON.stringify(data, null, 2) }] });
@@ -105,26 +83,6 @@ tool("ask_agent", "Send a message in an agent chat and wait for the reply (can t
   async ({ chat_id, text }) => streamAgent(account(), chat_id, text));
 tool("read_agent_chat", "The messages in an agent chat.", { chat_id: id }, async ({ chat_id }) =>
   (await api("GET", `/v1/chats/${encodeURIComponent(chat_id)}/messages`)).messages.map((m: any) => ({ id: m.id, role: m.role, at: m.at, text: m.text })));
-
-// Documents: the team's pages (architecture, security, specs, handbooks), in the workspace or in a project.
-const doc = (p: any) => ({ id: p.id, title: p.title, project: p.projectId || "workspace", parent_id: p.parentId || undefined, private: p.private || undefined,
-  can_edit: p.canEdit, version: p.version, updated: p.updatedAt, updated_by: p.updatedByName || undefined });
-tool("list_documents", "Documents you can see: the workspace's and each of your projects'. Pass project (a project id, or \"workspace\") for one place. Returns titles and ids, not text.",
-  { project: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/).optional() },
-  async ({ project }) => (await api("GET", `/v1/documents${project ? `?projectId=${project === "workspace" ? "" : encodeURIComponent(project)}` : ""}`)).pages.map(doc));
-tool("read_document", "One document's Markdown text.", { document_id: id }, async ({ document_id }) => {
-  const page = (await api("GET", `/v1/documents/${encodeURIComponent(document_id)}`)).page;
-  return { ...doc(page), text: page.body };
-});
-tool("write_document", "Write a document. With document_id it replaces that document's title and/or text (pass the version you read; a newer one is refused). Without, it adds one: in project (a project id; leave out for the workspace) or under parent_id. private=true keeps it to yourself until you share it.",
-  { document_id: id.optional(), title: z.string().min(1).max(120).optional(), text: z.string().max(100000).optional(), project: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/).optional(),
-    parent_id: id.optional(), private: z.boolean().optional(), version: z.number().int().optional() },
-  async ({ document_id, title, text, project, parent_id, private: priv, version }) => {
-    const page = document_id
-      ? (await api("PATCH", `/v1/documents/${encodeURIComponent(document_id)}`, { ...(title ? { title } : {}), ...(text !== undefined ? { body: text } : {}), ...(priv !== undefined ? { private: priv } : {}), ...(version !== undefined ? { version } : {}) })).page
-      : (await api("POST", "/v1/documents", { title: title || "Untitled", ...(text !== undefined ? { body: text } : {}), ...(project ? { projectId: project } : {}), ...(parent_id ? { parentId: parent_id } : {}), ...(priv ? { private: true } : {}) })).page;
-    return doc(page);
-  });
 
 // Resources: the same data as browsable, linkable context.
 server.resource("conversations", "servant://conversations", { mimeType: "application/json", description: "Your channels and DMs" },

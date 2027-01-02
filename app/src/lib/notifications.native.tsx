@@ -23,7 +23,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const params = useGlobalSearchParams<{ id?: string; conv?: string }>();
   const navigation = useRootNavigationState();
-  const conversation = pathname.startsWith('/c/') || pathname.startsWith('/chat/') || pathname.startsWith('/inbox/') ? params.id ?? null : pathname === '/thread' ? params.conv ?? null : null;
+  const conversation = pathname.startsWith('/c/') || pathname.startsWith('/chat/') ? params.id ?? null : pathname === '/thread' ? params.conv ?? null : null;
   useIconBadge(accounts, `${account ? accountId(account) : ''}:${pathname}:${conversation ?? ''}`);
   const [settings, setSettings] = useState<Record<string, NotificationSettings>>({});
   const [enabled, setEnabled] = useState(false);
@@ -114,7 +114,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
       // Whose alert it is, whether or not this build has a screen for it: an alert of a newer kind is still shown.
       const target = notificationAccount(data, registrations);
       const selected = !!target && !!account && target.accountId === accountId(account);
-      const visible = selected && AppState.currentState === 'active' && conversation && (data.conversationId === conversation || data.chatId === conversation || data.caseId === conversation);
+      const visible = selected && AppState.currentState === 'active' && conversation && (data.conversationId === conversation || data.chatId === conversation);
       const prefs = target ? settings[target.accountId]?.preferences : null;
       const show = !!target && !visible && !!prefs && prefs.mode !== 'none' && prefs.pausedUntil <= Date.now();
       // A per-server push count must never replace the all-server foreground total.
@@ -131,7 +131,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
       if (AppState.currentState === 'active' && conversation && deviceId) {
         void Notifications.getPresentedNotificationsAsync().then(list => Promise.all(list.filter(n => {
           const data = n.request.content.data;
-          return data?.userId === account.user.id && data?.deviceId === deviceId && (data.conversationId === conversation || data.chatId === conversation || data.caseId === conversation);
+          return data?.userId === account.user.id && data?.deviceId === deviceId && (data.conversationId === conversation || data.chatId === conversation);
         }).map(n => Notifications.dismissNotificationAsync(n.request.identifier)))).catch(() => {});
       }
     };
