@@ -31,9 +31,8 @@ export const canAsk = (mine: EntitlementStanding | null) => !mine || mine.status
 export const askLabel = (mine: EntitlementStanding | null) => (mine && mine.status !== "used" ? "Ask again" : "Ask for this");
 
 /** The answers to a request: a built-in one can be allowed once, and always unless it asks every time (deleting). */
-export function answersFor(entitlement: Pick<Entitlement, "native" | "byRequest" | "onceOnly">): { once: boolean; always: boolean } {
-  const asksByUse = !!entitlement.native && !entitlement.byRequest;
-  return { once: asksByUse, always: !entitlement.onceOnly };
+export function answersFor(entitlement: Pick<Entitlement, "native" | "onceOnly">): { once: boolean; always: boolean } {
+  return { once: !!entitlement.native, always: !entitlement.onceOnly };
 }
 /** Whether a person can ask for it ahead of time: not one that is asked about every time the agent is about to do it. */
 export const askable = (entitlement: Pick<Entitlement, "onceOnly">, mine: EntitlementStanding | null) => !entitlement.onceOnly && canAsk(mine);

@@ -93,7 +93,7 @@ test("every field takes its type from the shared field, the typed size, or a lar
       if (!fine) wrong.push(`${file}:${text.slice(0, at).split("\n").length} ${[...tokens].join(" ") || "no type"}`);
     }
   }
-  assert.ok(fields >= 55, `found ${fields} fields; the pattern no longer matches how they are written`);
+  assert.ok(fields >= 30, `found ${fields} fields; the pattern no longer matches how they are written`);
   assert.deepEqual(wrong, []);
   // What is drawn over the message box (the highlighted words) is the size of what is typed under it.
   assert.match(read("components/Messaging.tsx"), /style=\{\[styles\.input, styles\.inputMirror\]\}/);

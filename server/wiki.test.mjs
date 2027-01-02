@@ -195,3 +195,19 @@ test("a private document is seen only by its maker, subpages included, until it 
   assert.deepEqual(store.list(other).map(page => page.title), ["Security review draft", "Findings"]);
   assert.throws(() => store.update(draft.id, { private: true }, owner), code("forbidden"), "only its maker makes a document private");
 });
+
+test("the social media guide of a server that had social media becomes an ordinary page, with its text", t => {
+  const { file, store } = fixture(t);
+  const page = store.create({ title: "Social media guide", body: "Be brief." }, author, 1);
+  const db = new DatabaseSync(file);
+  if (!db.prepare("PRAGMA table_info(wiki_pages)").all().some(column => column.name === "kind")) db.exec("ALTER TABLE wiki_pages ADD COLUMN kind TEXT");
+  db.prepare("UPDATE wiki_pages SET kind='social-guide', author_id='server' WHERE id=?").run(page.id);
+  db.close();
+  const reopened = createWikiStore({ file, names });
+  const kept = reopened.get(page.id, owner);
+  assert.deepEqual([kept.body, kept.canDelete, "kind" in kept], ["Be brief.", true, false]);
+  assert.equal(reopened.get(page.id, author).canDelete, false, "an owner decides about a page Servant made");
+  reopened.remove(page.id, owner);
+  assert.equal(reopened.list(owner).length, 0);
+  reopened.close();
+});

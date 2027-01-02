@@ -2,7 +2,7 @@ import { DESTINATIONS } from "./destinations.ts";
 import { ALL_FEATURES, anyTalk, type FeatureName, type Features } from "./features.ts";
 
 // `needs`: a server feature (features.ts) without which the shortcut would be a dead link; "talk" means channels or DMs.
-export type Shortcut = { id: string; title: string; detail: string; path: string; keywords: string; owner?: boolean; fileDrop?: boolean; needs?: FeatureName | "talk" | "social" };
+export type Shortcut = { id: string; title: string; detail: string; path: string; keywords: string; owner?: boolean; fileDrop?: boolean; needs?: FeatureName | "talk" };
 
 // A place from the one list (destinations.ts), under the name it has everywhere.
 const place = (id: string): Shortcut => {

@@ -67,8 +67,7 @@ async function refused(route, feature, options) {
   assert.equal(response.status, 404, `${options?.method || 'GET'} ${route} -> ${response.status}: ${JSON.stringify(result)}`);
   assert.deepEqual(result.error, { code: 'feature_off', message: featureOffMessage(feature) }, `${route}`);
 }
-// Social media is on only once an X account is set up (social-http.test.mjs); none of these servers has one.
-const me = (who = 'owner') => api('/v1/me', { who }).then(r => { assert.equal(r.features.social, false); const { social, ...flags } = r.features; return flags; });
+const me = (who = 'owner') => api('/v1/me', { who }).then(r => r.features);
 const conversations = (who = 'owner') => api('/v1/conversations', { who }).then(r => r.conversations);
 const post = (id, text, who = 'owner') => api(`/v1/conversations/${id}/messages`, { who, method: 'POST', body: { text } }).then(r => r.message);
 
@@ -142,6 +141,13 @@ test('all flags off: the gated routes refuse clearly and everything else still w
   assert.ok('release' in await api('/v1/releases/latest'));
   assert.ok(Array.isArray((await api('/v1/leaderboard')).people));
   assert.ok(Array.isArray((await api('/v1/devices')).devices));
+});
+
+test('a removed part says so to an app from before it was removed, whatever config.json says', async () => {
+  configure({ social: true });
+  assert.deepEqual(await me(), ALL_ON);
+  for (const [route, options] of [['/v1/social'], ['/v1/social/posts'], ['/v1/social/replies', { method: 'POST', body: { text: 'Hello' } }]]) await refused(route, 'social media', options);
+  assert.equal((await request('/v1/social', { who: 'nobody' })).status, 401, 'only people on the server are answered');
 });
 
 test('each flag alone turns off only its own routes', async () => {

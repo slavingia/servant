@@ -17,7 +17,7 @@ export type Destination = {
   path: string;
   group: DestinationGroup;
   /** A server feature without which the place would be a dead link; "talk" means channels or direct messages. */
-  needs?: FeatureName | "talk" | "social";
+  needs?: FeatureName | "talk";
   /** Only for the owner. */
   owner?: true;
   /** Only where the server has a file drop folder and says so to this person (server/file-drop.mjs). */
@@ -34,7 +34,6 @@ export const DESTINATIONS: Destination[] = [
   { id: "agent", label: "Agent", icon: "sparkles", path: "/agent", group: "talk", detail: "Your private agent chats", keywords: "assistant ai help ask" },
   { id: "messages", label: "Chats", icon: "chat", path: "/messages", group: "talk", needs: "directMessages", detail: "Direct and group conversations", keywords: "chats dm dms direct messages" },
   { id: "inbox", label: "Cases", icon: "lock", path: "/inbox", group: "talk", needs: "secureInbox", detail: "Conversations with the public, team notes and follow-ups", keywords: "cases casework follow-up task notes inbox support visitor guest live chat external contact customer public" },
-  { id: "social", label: "Social", icon: "megaphone", path: "/social", group: "talk", needs: "social", detail: "Posts about you on X, the replies waiting for approval and what is scheduled", keywords: "social media x twitter tweet tweets mentions reply replies post posts schedule scheduled calendar approve comms communications" },
   { id: "todos", label: "Log", icon: "check", path: "/todos", group: "work", detail: "What is planned, in progress and done, for you and your projects", keywords: "log todo todos to-do to-dos task tasks checklist tracker board work standup blockers" },
   { id: "saved", label: "Saved", icon: "bookmark", path: "/saved", group: "work", detail: "Messages you saved to follow up, and your work log", keywords: "save saved later bookmark todo to-do checklist follow up completed work log" },
   { id: "recordings", label: "Notetaker", icon: "mic", path: "/recordings", group: "work", detail: "Meeting and voice notes", keywords: "notetaker note taker meeting meetings record recording recordings voice memo memos audio transcript notes granola" },

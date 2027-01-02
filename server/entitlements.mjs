@@ -33,11 +33,6 @@ export const NATIVE = [
 ];
 /** A manager may allow a delete once when they hold the write it is part of: either of these, for that project or every one. */
 const DELETE_DECIDED_WITH = ["github-write", "fs-write"];
-/**
- * Social media (docs/social.md): built in like the four above, but asked for by hand like any other, and it opens
- * no hosts. Holding it lets a person approve what the team's account posts; the server posts, never the agent.
- */
-export const SOCIAL_ENTITLEMENT = { id: "native-social", capability: "social", name: "Social media", description: "This person may approve replies and posts that go out from the team's social media account", hosts: [] };
 const nativeFor = capability => NATIVE.find(n => n.capability === capability) || null;
 /**
  * A built-in entitlement for one project: "Filesystem write · Example app". It is an entitlement of its own (asked
@@ -110,7 +105,7 @@ export function createEntitlements(file, { clock = Date.now, known = () => true,
   const columns = table => db.prepare(`PRAGMA table_info(${table})`).all().map(c => c.name);
   if (!columns("entitlements").includes("capability")) db.exec("ALTER TABLE entitlements ADD COLUMN capability TEXT");
   for (const [name, type] of [["via", "TEXT"], ["detail", "TEXT"], ["used_at", "INTEGER"]]) if (!columns("grants").includes(name)) db.exec(`ALTER TABLE grants ADD COLUMN ${name} ${type}`);
-  for (const n of [...NATIVE, SOCIAL_ENTITLEMENT]) {
+  for (const n of NATIVE) {
     db.prepare("INSERT OR IGNORE INTO entitlements(id,name,description,hosts,confirmation,created_by,created_at,updated_at,capability) VALUES (?,?,?,?,?,?,?,?,?)")
       .run(n.id, n.name, n.description, JSON.stringify(n.hosts), "", "server", clock(), clock(), n.capability);
   }
@@ -123,7 +118,12 @@ export function createEntitlements(file, { clock = Date.now, known = () => true,
   const note = (entitlementId, userId, action, by, detail = {}) =>
     db.prepare("INSERT INTO history(entitlement_id,user_id,action,by,at,detail) VALUES (?,?,?,?,?,?)").run(entitlementId, userId ?? null, action, String(by), clock(), JSON.stringify(detail));
   const shape = r => r && ({ id: r.id, name: r.name, description: r.description, hosts: JSON.parse(r.hosts), confirmation: r.confirmation || DEFAULT_CONFIRMATION,
-    createdBy: r.created_by, createdAt: r.created_at, updatedAt: r.updated_at, ...(r.capability ? { native: true, capability: scopeOf(r.capability).base, ...(scopeOf(r.capability).projectId ? { projectId: scopeOf(r.capability).projectId } : {}), ...(r.capability === SOCIAL_ENTITLEMENT.capability ? { byRequest: true } : {}), ...(nativeFor(scopeOf(r.capability).base)?.onceOnly ? { onceOnly: true } : {}) } : {}), ...(r.retired_at ? { retiredAt: r.retired_at } : {}) });
+    createdBy: r.created_by, createdAt: r.created_at, updatedAt: r.updated_at, ...(r.capability ? { native: true, capability: scopeOf(r.capability).base, ...(scopeOf(r.capability).projectId ? { projectId: scopeOf(r.capability).projectId } : {}), ...(nativeFor(scopeOf(r.capability).base)?.onceOnly ? { onceOnly: true } : {}) } : {}), ...(r.retired_at ? { retiredAt: r.retired_at } : {}) });
+  // Social media was removed from Servant. A server that had it keeps who was granted it and the history; nobody can
+  // ask for it any more.
+  tx(() => {
+    if (db.prepare("UPDATE entitlements SET retired_at=?, updated_at=? WHERE id='native-social' AND retired_at IS NULL").run(clock(), clock()).changes) note("native-social", null, "retired", "server", { reason: "Social media was removed from Servant" });
+  });
   // How long a standing grant lasts, in milliseconds; 0 when grants don't run out.
   const lifetime = () => grantDaysSetting(grantDays()) * DAY_MS;
   const grantShape = r => r && ({ entitlementId: r.entitlement_id, userId: r.user_id, status: r.status, note: r.note, requestedAt: r.requested_at,
@@ -266,7 +266,7 @@ export function createEntitlements(file, { clock = Date.now, known = () => true,
         // Access is handed down, never made up: a manager passes on only what they were granted themselves.
         else if ((decision === "grant" || decision === "once") && !isOwner(by) && !holds(id, by)) throw fault(403, "not_held", `You can only grant what you hold yourself. Ask for ${entitlement.name} first, or leave this one to an owner`);
         // "Allow once" is for a built-in entitlement the agent asked for by use: that one action goes ahead, the next asks again.
-        if (decision === "once" && (!entitlement.native || entitlement.byRequest)) throw fault(400, "bad_request", "Only a built-in entitlement can be allowed once");
+        if (decision === "once" && !entitlement.native) throw fault(400, "bad_request", "Only a built-in entitlement can be allowed once");
         if (decision === "revoke" ? existing.status !== "granted" : existing.status !== "requested") {
           throw fault(409, "conflict", decision === "revoke" ? "That person doesn't hold this entitlement" : "That request was already answered");
         }

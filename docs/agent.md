@@ -83,7 +83,7 @@ Two more homes are Servant's own, in the data folder. Servant writes each one's 
 | A member, when `agentAccess` is `limited` | `agent/member` | None | None |
 | A researcher (role 4) | `agent/researcher` | Connectors only (`mcp.json` in that home) | None |
 
-A home with no tools is a model that can only answer: it is offered no shell, no files and nothing to write memory with. This is mote's own `tools` setting, not a filter in front of it. Text Servant did not write (a recording's transcript, a social media draft, a chat to be named) always goes to the no-tools home, whoever asked. See [member-security.md](member-security.md).
+A home with no tools is a model that can only answer: it is offered no shell, no files and nothing to write memory with. This is mote's own `tools` setting, not a filter in front of it. Text Servant did not write (a recording's transcript, a chat to be named) always goes to the no-tools home, whoever asked. See [member-security.md](member-security.md).
 
 ## One person's reply, one process
 
