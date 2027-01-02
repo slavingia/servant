@@ -1,0 +1,60 @@
+# Puts each change to main on the team's EC2 instance once its checks pass (docs/aws.md#deploy-from-github).
+# It does nothing until `deploy/aws/deploy.sh team.json github` names a region, so forks stay quiet. GitHub signs in to
+# AWS for each deploy, with a role that can only run one document on one instance. No AWS key is kept here.
+name: EC2 deploy
+
+on:
+  workflow_run:
+    workflows: [Servant contracts]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: A commit on main, to go back to an earlier one. Empty for the newest
+        required: false
+
+permissions:
+  contents: read
+
+# One at a time. A newer change takes the place of one that waits.
+concurrency:
+  group: aws-deploy
+  cancel-in-progress: false
+
+jobs:
+  ec2:
+    if: vars.SERVANT_AWS_REGION != '' && (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    environment: ${{ vars.SERVANT_AWS_ENVIRONMENT }}
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    env:
+      COMMIT: ${{ github.event.workflow_run.head_sha || inputs.commit || github.sha }}
+      REPOSITORY: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Is it ready?
+        id: ready
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHOSEN: ${{ inputs.commit != '' && inputs.commit != null }}
+        run: deploy/aws/from-github.sh ready
+      - name: Sign in to AWS
+        if: steps.ready.outputs.deploy == 'yes'
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ secrets.SERVANT_AWS_ROLE }}
+          aws-region: ${{ vars.SERVANT_AWS_REGION }}
+          mask-aws-account-id: true
+      - name: Deploy
+        if: steps.ready.outputs.deploy == 'yes'
+        env:
+          INSTANCE: ${{ secrets.SERVANT_AWS_INSTANCE }}
+          DOCUMENT: ${{ secrets.SERVANT_AWS_DOCUMENT }}
+        run: deploy/aws/from-github.sh deploy

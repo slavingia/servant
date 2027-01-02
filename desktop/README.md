@@ -179,65 +179,44 @@ Repeat for Intel. Checksums must be calculated after all signing and stapling.
 Do not describe an artifact as signed, notarized, or accepted unless the relevant
 checks pass on the exact artifact being published.
 
-## Publish the download page
+## Publish a release
 
-The dedicated Firebase Hosting site is **servant-mac**, at
-<https://servant-mac.web.app>. The Firebase project that owns it is yours to choose:
-set `SERVANT_FIREBASE_PROJECT` to its project id before deploying (there is no default).
-`downloads/index.html` is the page source. Hosting serves only the HTML page and checksums in `desktop/dist/downloads/`.
-The Spark plan rejects executable uploads, so installers are published through
-[the dedicated GitHub Releases repository](https://github.com/slavingia/servant-desktop-releases).
-Keep build source, maps, private configuration, and QA material outside the public directory.
+1. Write `docs/release-mac-<version>.md`. People read it on the release page.
+2. Change `version` in `desktop/package.json` and in `package-lock.json` (`npm version 2027.1.1 --no-git-tag-version` in `desktop/` does both).
+3. Merge to `main`.
 
-After verifying both final DMGs, publish them to the release repository and stage
-only the page and checksums for Firebase:
+[mac-release.yml](../.github/workflows/mac-release.yml) does the rest: it runs the tests, builds for Apple silicon and Intel on a GitHub Mac, checks the files ([release.mjs](release.mjs)) and publishes two releases:
 
-```sh
-mkdir -p desktop/dist/downloads
-cp desktop/downloads/index.html desktop/dist/downloads/index.html
-(cd desktop/dist && shasum -a 256 Servant-1.0.0-*.dmg Servant-1.0.0-*.zip > downloads/SHA256SUMS)
-gh release create v1.0.0-preview.1 --repo slavingia/servant-desktop-releases \
-  --title "Servant for Mac 1.0.0 preview" --notes-file /path/to/release-notes.md \
-  --prerelease --draft desktop/dist/Servant-1.0.0-arm64.dmg \
-  desktop/dist/Servant-1.0.0-x64.dmg desktop/dist/Servant-1.0.0-*.zip \
-  desktop/dist/Servant-1.0.0-*.zip.blockmap desktop/dist/latest-mac.yml \
-  desktop/dist/downloads/SHA256SUMS
-# Verify uploaded assets, then publish the release.
-gh release edit v1.0.0-preview.1 --repo slavingia/servant-desktop-releases --draft=false
-```
+| Release | For |
+| --- | --- |
+| `mac-v<version>` here | People. It is a full release, so <https://github.com/slavingia/servant/releases/latest> is always the newest Mac app. The join page, the main README and the app's own **Download** button go there |
+| `v<version>-preview.1` in [servant-desktop-releases](https://github.com/slavingia/servant-desktop-releases) | Installed apps, which look for updates there. It is published last, so no app hears of a version nobody can download |
 
-Then attach the same DMGs and their checksums to a `mac-v<version>` release on the main
-repository. It is a full release, not a prerelease, so
-<https://github.com/slavingia/servant/releases/latest> always has the newest Mac app. The join
-page's **Download for Mac** button and the main README link there, because a team's network may
-block every download page except GitHub:
+If a step fails, run **Mac release** again from the Actions page: it replaces drafts and never changes a release that is out.
+
+### Set it up once
+
+The workflow does nothing until the repository has the first of these:
+
+| In the repository's settings | What it is |
+| --- | --- |
+| `SERVANT_BUNDLE_ID` variable | The same id as the last release, or installed apps won't take the update. The build is refused if the app's id is different |
+| `SERVANT_DESKTOP_RELEASES_TOKEN` secret | A fine-grained GitHub token for the `servant-desktop-releases` repository only, with **Contents** set to read and write |
+| `SERVANT_DESKTOP_WORKSPACE` variable, optional | The workspace JSON described above, for an app made for one team. Without it, the app starts with setting up a server or pasting an invite link |
+
+It builds the ad-hoc signed preview. Signed and notarized builds are still made by hand, as above.
+
+### The older download page
+
+Copies of the app up to 1.0.8 open <https://servant-mac.web.app>, which Firebase serves from `downloads/index.html`. It now sends people to the newest release on GitHub, so it needs no change at a release. To publish a change to the page itself:
 
 ```sh
-(cd desktop/dist && shasum -a 256 Servant-1.0.0-arm64.dmg Servant-1.0.0-x64.dmg > SHA256SUMS.txt)
-gh release create mac-v1.0.0 --repo slavingia/servant --target main \
-  --title "Servant for Mac 1.0.0" --notes-file /path/to/release-notes.md \
-  desktop/dist/Servant-1.0.0-arm64.dmg desktop/dist/Servant-1.0.0-x64.dmg \
-  desktop/dist/SHA256SUMS.txt
-gh release view --repo slavingia/servant --json tagName --jq .tagName     # mac-v1.0.0
-```
-
-Update the version, minimum macOS version, phone requirement, download filenames,
-and signing notice when preparing a later release. Point the page’s buttons at
-the exact published release asset URLs. Verify every link and checksum
-before publishing. Clear unrelated inherited Google settings, as the existing
-Firebase distribution script does:
-
-```sh
+mkdir -p desktop/dist/downloads && cp desktop/downloads/index.html desktop/dist/downloads/
 cd desktop
 env -u GOOGLE_CLOUD_QUOTA_PROJECT -u GOOGLE_CLOUD_PROJECT \
   -u CLOUDSDK_CORE_PROJECT -u GOOGLE_APPLICATION_CREDENTIALS \
   firebase deploy --only hosting --project "${SERVANT_FIREBASE_PROJECT:?set SERVANT_FIREBASE_PROJECT to your Firebase project id}" --config firebase.json
 ```
-
-After deployment, download both public artifacts and compare their SHA-256 values
-to `SHA256SUMS`. Verify the page’s instructions and artifact status match what was
-actually released. Publishing the website does not deploy the pairing server or
-update the phone apps.
 
 ## Updates
 
