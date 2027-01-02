@@ -135,9 +135,18 @@ A turn carries `activity` (the latest line) and `steps` while it runs, `canSteer
 (a message sent now can join it; true once the reply has started on the full agent),
 `startedAt`, and after it ends `finishedAt`, `stepCount` and the `messageId` of
 the reply it wrote. `GET /v1/chats/:id/turns/:turnId` returns one turn with its
-steps, to the chat's author only.
+steps, to anyone who can open the chat (someone given only part of the history: turns since then).
 
-Controls are `POST .../turns/:turnId/stop` and `POST .../turns/:turnId/steer`.
+In a shared chat a turn says who it answers: `mine`, or `by: { id, name }`, and
+`stoppedBy` when someone else stopped it. `canStop` and `canSteer` are for the person
+reading it. `POST .../messages` with `"agent": false` is written to the people there:
+it answers with JSON `{ message }`, is stored as a turn with the status `said`, and no
+reply starts. The next reply is told what was said since the agent's last one.
+`"mentions": [userId]` alerts the people named who can open the chat. Five messages
+can wait for each person. `PATCH /v1/chats/:id` with `{ "together": true }` lets
+people write in a chat shared before they could; `canWrite` says whether you may.
+
+Controls are `POST .../turns/:turnId/stop` (anyone who may write in the chat; a waiting message, only its writer) and `POST .../turns/:turnId/steer`.
 Steer folds a waiting text message into the running reply. It answers 403 for a
 chat on a limited agent and 409 when there is nothing to join: `steer_files`
 (the message has files), `steer_unsupported` (this reply cannot take one),

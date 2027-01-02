@@ -519,14 +519,21 @@ const mutateAuthenticated = (req, fn, owner = false) => mutateState(state => {
   auth.device.lastSeenAt = now();
   return fn(state, auth);
 });
-// The workspace owner may jump into any chat its author shared with everyone and take part: send messages and
-// get the agent's replies. Everything else about someone's chat (rename, share, archive, delete) stays theirs.
-function mayTakePart(chat, user) {
-  return !!chat && !chat.deletedAt && !!user && (chat.userId === user.id || (user.role === "owner" && chat.shared === true));
+// Who may write in a chat and have the agent answer: the person who started it, and everyone it was opened to. A chat
+// shared before that (without `together`) stays as its starter left it, for reading, until they let people write; a
+// server owner could always write in one shared with everyone. Someone let in to only part of what was said reads: the
+// agent remembers all of it, and would tell them. Renaming, sharing, archiving and deleting stay the starter's.
+function mayTakePart(chat, user, users) {
+  if (!chat || chat.deletedAt || !user) return false;
+  if (chat.userId === user.id || (user.role === "owner" && chat.shared === true)) return true;
+  if (chat.together !== true) return false;
+  return chat.shared === true || chatMember(chat, user)?.since === 0 || (!!chat.projectShared && projectSharedWith(projects().read(), users || readState().users, chat, user));
 }
+// Whose agent answers: the person asking, never the chat's starter. A researcher's chat stays the researcher agent's.
+const turnRole = (chat, user) => chat.role === "researcher" || agentLane(user, loadConfig()) === "researcher" ? "researcher" : user.role === "owner" ? "owner" : "member";
 function requireChatParticipant(state, userId, chatId) {
   const chat = state.chats[chatId];
-  if (!mayTakePart(chat, state.users[userId])) throw requestError(404, "not_found", "No such chat");
+  if (!mayTakePart(chat, state.users[userId], state.users)) throw requestError(404, "not_found", "No such chat");
   return chat;
 }
 function requireChat(state, userId, chatId) {
@@ -626,10 +633,8 @@ function agentFor(user, cfg) {
   return mote(cfg).ready() ? agentLane(user, cfg) : null;
 }
 
-// Agent chats start private, like ChatGPT. Afterwards the person can choose to share
-// any one of them with the rest of the server (and stop again); a chat is never
-// shared at creation. The owner (admin) can always read every chat. Only the person
-// who started a chat can post in it, steer, stop, approve, change sharing or delete it.
+// Agent chats start private. Afterwards the person can share any one of them with people, a project or everyone
+// (and stop again). The owner (admin) can always read every chat; who writes in one is mayTakePart's to say.
 // Chats made before this change and already shared stay shared until their author
 // stops; chats from before sharing existed (no "shared" field) stay private.
 const chatShared = chat => chat.shared === true;
@@ -653,7 +658,7 @@ async function forwardChatMessage(req, res, { chat, author, user, device, messag
 function canReadChat(chat, viewer) {
   return !!chat && !chat.deletedAt && !!viewer && (chat.userId === viewer.id || viewer.role === "owner" || chatShared(chat) || !!chatMember(chat, viewer) || projectSharedWith(projects().read(), readState().users, chat, viewer));
 }
-// People the author invited into one agent chat, Teams style. Each sees the chat read only, from
+// People the author invited into one agent chat, Teams style. Each sees the chat from
 // \`since\` on: earlier messages are hidden from them, never removed.
 const chatMember = (chat, viewer) => (Array.isArray(chat?.members) && viewer ? chat.members.find(m => m.userId === viewer.id) : null) || null;
 const CHAT_HISTORY = { none: null, day: 86_400_000, week: 7 * 86_400_000, all: Infinity };
@@ -663,7 +668,7 @@ function chatVisibleFrom(chat, viewer) {
   return chatMember(chat, viewer)?.since ?? Infinity;
 }
 // Lists show a chat to the people it's shared with or who were invited into it.
-const chatListedFor = (chat, viewer) => viewer.role === "owner" || chatShared(chat) || !!chatMember(chat, viewer);
+const chatListedFor = (chat, viewer) => viewer.role === "owner" || chatShared(chat) || !!chat.projectShared || !!chatMember(chat, viewer);
 // A chat shows in lists only once someone has sent something in it. Tapping
 // New chat and backing out leaves nothing behind in the list.
 function chatStarted(chat, latestTurn) {
@@ -690,7 +695,7 @@ function chatLastMessage(latestTurn, mirrored) {
 function chatView(chat, viewer, users = {}) {
   const view = { id: chat.id, title: chat.title, ...(chat.titledBy ? { titledBy: chat.titledBy } : {}), createdAt: chat.createdAt, updatedAt: chat.updatedAt, shared: chatShared(chat),
     // The full agent takes any file (ZIPs, PDFs, prototypes); others take media.
-    ...(agentRole(chat.role, loadConfig()) === "owner" ? { files: true } : {}),
+    ...(agentRole(viewer ? turnRole(chat, viewer) : chat.role, loadConfig()) === "owner" ? { files: true } : {}),
     // folderId/folderShared repeat projectId/projectShared for app builds from before projects.
     ...(chat.projectId ? { projectId: chat.projectId, folderId: chat.projectId, project: { id: chat.projectId, name: projects().byId(chat.projectId)?.name || chat.projectId },
       ...(chat.projectShared ? { projectShared: true, folderShared: true } : {}) } : {}),
@@ -698,17 +703,20 @@ function chatView(chat, viewer, users = {}) {
     // A live prototype (docs/live-prototyping.md): open while it is being worked on, then merged or discarded.
     ...(chat.mode === "live" && chat.live ? { mode: "live", live: { status: chat.live.status, branch: chat.live.branch, ...(chat.live.result ? { result: chat.live.result } : {}) } } : {}) };
   try { const u = usageStore().chatTotals(chat.id); if (u.turns) view.usage = u; } catch { /* stats never block a chat */ }
-  if (viewer && chat.userId === viewer.id) {
-    view.archived = !!chat.archivedAt;
-    if (chat.members?.length) {
-      const people = users[chat.userId] ? users : readState().users;
-      view.members = chat.members.filter(m => !isRemoved(people[m.userId])).map(m => ({ id: m.userId, name: people[m.userId]?.name || "Former member", since: m.since, invitedAt: m.invitedAt }));
-    }
+  // Who was added by name, for everyone who can open it.
+  if (viewer && chat.members?.length) {
+    const people = users[chat.userId] ? users : readState().users;
+    view.members = chat.members.filter(m => !isRemoved(people[m.userId])).map(m => ({ id: m.userId, name: people[m.userId]?.name || "Former member", since: m.since, invitedAt: m.invitedAt }));
   }
+  if (viewer && chat.userId === viewer.id) view.archived = !!chat.archivedAt;
+  // Whether the people it is shared with may write in it.
+  view.together = chat.together === true;
   if (viewer && chat.userId !== viewer.id) {
     const author = users[chat.userId];
     view.author = { id: chat.userId, name: author?.name || "Former member" };
+    // Someone else's chat. App builds from before people could write in one read this as "no composer".
     view.readOnly = true;
+    view.canWrite = mayTakePart(chat, viewer);
     // Someone added this person by name: the chat is listed with their own, not with everyone's.
     if (chatMember(chat, viewer)) view.invited = true;
   }
@@ -716,6 +724,24 @@ function chatView(chat, viewer, users = {}) {
 }
 
 // ---------- routes ----------
+
+/** A turn as one person is shown it: who asked, and who stopped it. A waiting message is only its writer's to take back. */
+function turnView(turn, viewer, users, may = true) {
+  if (!turn) return null;
+  const { userId, stoppedBy, ...rest } = turn, mine = userId === viewer?.id, name = id => ({ id, name: users[id]?.name || "Former member" });
+  return { ...rest, mine, ...(mine ? {} : { by: name(userId) }), ...(stoppedBy ? { stoppedBy: name(stoppedBy) } : {}), canStop: rest.canStop && may && (mine || rest.status !== "queued"), canSteer: rest.canSteer && mine };
+}
+/** The chat's name from its first message: whole words. */
+function titleFrom(text, limit = 60) {
+  const line = String(text).replace(/\s+/g, " ").trim();
+  return line.length <= limit ? line : `${line.slice(0, limit).replace(/\s+\S*$/, "") || line.slice(0, limit - 1)}…`;
+}
+/** A short note to people in a chat, through the same checks as any other. */
+function tellPeople(chat, to, { eventId, title, body }) {
+  if (!to.length) return;
+  try { push?.enqueue({ kind: "note", eventId, to, title, body: previewText(body, 240), chatId: chat.id }); }
+  catch (error) { console.warn("[chat] could not queue the alert:", error?.code || error?.name || "error"); }
+}
 
 let push;
 // A visitor's message reaches the team's phones the way a direct message does. The message is already saved, so a
@@ -938,7 +964,7 @@ function chatContextBase(chat, asker, at = file => file) {
   // else was let in: a reply, and what the agent remembers of it, is there for everyone who can open the chat.
   let documents = [];
   try { if (users[asker]) documents = wiki().forProject(project.id, users[asker]).filter(d => !d.private || (chat.userId === asker && !openToOthers(chat))); } catch { documents = []; }
-  return projectInstructions(project, { documents, chat, asker: users[asker], level: access.level, files: { ...projectFiles(), pathOf: (...file) => at(projectFiles().pathOf(...file)) }, full: agentRole(chat.role, loadConfig()) === "owner", users, people: data.people, prototypes: { dir: PROTOTYPES_DIR, url: prototypePreview(chat), kit: expandPath(project.path), backup: agentRole(chat.role, loadConfig()) === "owner" } });
+  return projectInstructions(project, { documents, chat, asker: users[asker], level: access.level, files: { ...projectFiles(), pathOf: (...file) => at(projectFiles().pathOf(...file)) }, full: agentRole(users[asker] ? turnRole(chat, users[asker]) : chat.role, loadConfig()) === "owner", users, people: data.people, prototypes: { dir: PROTOTYPES_DIR, url: prototypePreview(chat), kit: expandPath(project.path), backup: agentRole(users[asker] ? turnRole(chat, users[asker]) : chat.role, loadConfig()) === "owner" } });
 }
 const documents = () => documentStore ??= createDocumentStore(path.join(DATA_DIR, "chat-files"), { keep: () => recordsPreservationEnabled(loadConfig().recordsPreservation) });
 let usageDb;
@@ -1573,7 +1599,7 @@ const PROXY_NAMES = ["HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "https_proxy", "h
  *   - with the built-in entitlements checked, where the shell asks before each command, and for whom.
  * A reply never fails over a connection: without it the agent simply starts without their credentials.
  */
-function turnEnv(cfg, userId, scope) {
+function turnEnv(cfg, userId, scope, { connections = true } = {}) {
   const env = {};
   if (!userId) return env;
   if (egressOn(cfg) || capabilitiesOn(cfg)) {
@@ -1584,7 +1610,7 @@ function turnEnv(cfg, userId, scope) {
   try {
     const person = readState().users[userId];
     // Not with one agent for the team: its other replies run as the same user, and could read these.
-    if (person && connectionStore().has(userId) && connectionAgent(person, cfg) === "full") {
+    if (connections && person && connectionStore().has(userId) && connectionAgent(person, cfg) === "full") {
       // Each is sent twice: the home's own secrets go over the plain name, and the guard puts the person's back.
       for (const [name, value] of Object.entries(connectionStore().envFor(userId, { chatId: scope }).env)) { env[name] = value; env[`SERVANT_OWN_${name}`] = value; }
     }
@@ -1602,8 +1628,21 @@ function turnEnv(cfg, userId, scope) {
 const checkedTools = (cfg, user) => (capabilitiesOn(cfg) && !ownerUnchecked(cfg, user) ? "bash,mcp" : undefined);
 // What was said in a chat before mote kept it (a chat begun on an earlier agent): the last of it, in plain lines.
 // `asking` is the message being answered, which the agent is sent in its own right.
-function earlierTalk(chatId, personName, cfg, asking, limit = 12000) {
-  const lines = chatMediaStore().history(chatId).filter(m => m.text && m.id !== asking).map(m => `${m.role === "assistant" ? cfg.agentName || "Agent" : personName || "Person"}: ${m.text}`);
+// Said to the agent in a chat other people can open.
+const SHARED_CHAT_NOTE = "Other people can open this chat, write in it and read your replies. Nobody's own connections are available in it. What you know from someone's private chat stays there: don't bring it up here.";
+/** What people wrote to each other, and were told by another agent, since this one last answered in the chat. */
+function missedTalk(missed, users, cfg, limit = 8000) {
+  let kept = [], size = 0;
+  for (const m of [...missed].reverse()) {
+    const files = chatMediaStore().preservableOne(m.messageId)?.files.map(f => f.name).join(", ");
+    const line = [`${users[m.userId]?.name || "Former member"}: ${[m.text, files && `[attached: ${files}]`].filter(Boolean).join(" ")}`, m.reply && `${cfg.agentName || "Agent"}: ${m.reply}`].filter(Boolean).join("\n\n");
+    if (size + line.length > limit) break;
+    kept.unshift(line); size += line.length;
+  }
+  return kept.length ? `(Since you last answered here, this was said in the chat and not to you:\n${kept.join("\n\n")})` : "";
+}
+function earlierTalk(chatId, nameOf, cfg, asking, limit = 12000) {
+  const lines = chatMediaStore().history(chatId).filter(m => m.text && m.id !== asking).map(m => `${m.role === "assistant" ? cfg.agentName || "Agent" : nameOf(m.id) || "Person"}: ${m.text}`);
   let kept = [], size = 0;
   for (const line of lines.reverse()) { if (size + line.length > limit) break; kept.unshift(line); size += line.length; }
   return kept.join("\n\n");
@@ -1837,7 +1876,7 @@ function connectParts(chatId, viewer, cfg) {
   return parts;
 }
 const withConnect = (message, parts) => parts.has(message?.id) ? { ...message, connect: parts.get(message.id) } : message;
-export const connectionsForTest = () => ({ store: connectionStore(), env: (cfg, userId, scope) => turnEnv(cfg, userId, scope), notes: connectionNotes });
+export const connectionsForTest = () => ({ store: connectionStore(), env: turnEnv, notes: connectionNotes });
 const usageStore = () => usageDb ??= createUsageStore(path.join(DATA_DIR, "usage.db"));
 // Tier 0 has no agent; otherwise the message names this person's own daily limit.
 const limitText = user => agentTierOf(user) === 0 ? noAgentMessage : limitMessage(usageStore().limitFor(user));
@@ -2371,7 +2410,8 @@ async function handle(req, res, cfg) {
     const state = readState();
     const current = requireAuth(req, state).user;
     const chat = a && state.chats[a.chat_id];
-    if (!canReadChat(chat, state.users[current.id] || current)) return fail(res, 404, "not_found", "That attachment is unavailable");
+    const reader = state.users[current.id] || current;
+    if (!canReadChat(chat, reader) || !(a.at >= chatVisibleFrom(chat, reader))) return fail(res, 404, "not_found", "That attachment is unavailable");
     if (a.file) {
       // Documents download in ranges; one response could never hold 100 MB.
       if (!documents().owns(a.file)) return fail(res, 404, "not_found", "That attachment is unavailable");
@@ -3235,24 +3275,25 @@ async function handle(req, res, cfg) {
     // into a running reply, or one that waited in the queue, lands in the
     // history without touching the turn or the chat record.
     const withActivity = (chat, view) => {
-      const turns = agentTurns.latest(chat.id);
-      const latestTurn = turns[0] || null;
-      const mirrored = chatMediaStore().last(chat.id);
+      // Someone let in to only part of the chat is not shown what came before it here either.
+      const from = chatVisibleFrom(chat, viewer);
+      const turns = agentTurns.latest(chat.id).filter(t => t.createdAt >= from);
+      const latestTurn = turnView(turns[0], viewer, currentState.users, mayTakePart(chat, viewer, currentState.users));
+      const last = chatMediaStore().last(chat.id), mirrored = last && (last.at || 0) >= from ? last : null;
       const lastMessage = chatLastMessage(latestTurn, mirrored);
       const updatedAt = Math.max(chat.updatedAt || 0, ...turns.map(t => t.updatedAt || 0), mirrored?.at || 0, lastMessage?.at || 0);
       return { ...view, updatedAt, latestTurn, lastMessage };
     };
     const sorted = list => list.sort((a, b) => b.updatedAt - a.updatedAt);
-    const unread = agentTurns.unreadByChat(user.id);
     const started = chat => chatStarted(chat, agentTurns.latest(chat.id)[0]);
     return send(res, 200, {
-      chats: sorted(mine.filter(started).map(chat => ({ ...withActivity(chat, chatView(chat, viewer)), unread: unread[chat.id] || 0 }))),
+      chats: (() => {
+        const shown = mine.filter(started), unread = agentTurns.unread(user.id, shown.map(chat => chat.id));
+        return sorted(shown.map(chat => ({ ...withActivity(chat, chatView(chat, viewer)), unread: unread[chat.id] || 0 })));
+      })(),
       ...(url.searchParams.get("scope") === "org" ? { orgChats: (() => {
-        const shown = others.filter(started), theirUnread = agentTurns.unreadOthers(user.id, shown.map(chat => chat.id));
-        return sorted(shown.map(chat => {
-          const { latestTurn, ...view } = withActivity(chat, chatView(chat, viewer, currentState.users));
-          return { ...view, unread: theirUnread[chat.id] || 0 };
-        }));
+        const shown = others.filter(started), theirUnread = agentTurns.unread(user.id, shown.map(chat => chat.id));
+        return sorted(shown.map(chat => ({ ...withActivity(chat, chatView(chat, viewer, currentState.users)), unread: theirUnread[chat.id] || 0 })));
       })() } : {}),
     });
   }
@@ -3262,8 +3303,7 @@ async function handle(req, res, cfg) {
     requireAuth(req, readState());
     const viewer = currentState.users[user.id] || user;
     const seen = Object.values(currentState.chats).filter(c => c.userId !== user.id && !c.deletedAt && canReadChat(c, viewer) && chatListedFor(c, viewer));
-    agentTurns.markAllChatsRead(user.id);
-    agentTurns.markViewed(user.id, seen.map(c => c.id));
+    agentTurns.markRead(user.id, [...mine, ...seen].map(c => c.id));
     return send(res, 200, { ok: true });
   }
 
@@ -3311,6 +3351,8 @@ async function handle(req, res, cfg) {
       title: String(body.title || "New chat").slice(0, 80),
       // Always private to start. Sharing with the server or the project is a later choice, per chat.
       shared: false,
+      // Whoever it is shared with later can write in it.
+      together: true,
       ...(projectId ? { projectId } : {}),
       ...(invitees.length ? { members: invitees.map(userId => ({ userId, since: 0, invitedAt: now(), invitedBy: creator.id })) } : {}),
       ...(vibe ? { mode: "vibe", vibeFolder: newFolder(), hosted: "server" } : {}),
@@ -3326,13 +3368,24 @@ async function handle(req, res, cfg) {
     });
     // The worktree, the install and the development server start now; the app asks how far they are.
     if (livePlan) live(cfg).open(chatId, livePlan.project);
+    tellPeople(chat, invitees, { eventId: `added:${chatId}`, title: "Added to a chat", body: `${creator.name} added you to a chat with the agent` });
     return send(res, 201, { chat: chatView(chat, creator, readState().users) });
   }
 
   const viewer = currentState.users[user.id] || user;
   const visible = currentState.chats[parts[2]];
-  const joining = !!visible && visible.userId !== user.id && mayTakePart(visible, viewer)
-    && ((parts[3] === "messages" && parts.length === 4 && method === "POST") || (parts[3] === "messages" && parts[5] === "reactions" && parts.length === 6) || parts[3] === "uploads" || parts[3] === "turns");
+  // What everyone who may write in a chat can do there. Its name, who can open it, archiving and deleting are its starter's.
+  const joining = !!visible && visible.userId !== user.id && mayTakePart(visible, viewer, currentState.users)
+    && ((parts.length === 3 && method === "GET") || ["messages", "uploads", "turns", "media", "read"].includes(parts[3]));
+  // Someone added to a chat can leave it.
+  if (visible && visible.userId !== user.id && chatMember(visible, viewer) && method === "DELETE" && parts[3] === "members" && parts[4] === user.id && parts.length === 5) {
+    mutateAuthenticated(req, (state, current) => {
+      const active = state.chats[visible.id];
+      active.members = (active.members || []).filter(m => m.userId !== current.user.id);
+      if (!active.members.length) delete active.members;
+    });
+    return send(res, 200, { ok: true });
+  }
   // A live prototype's preview, for anyone who can read the chat and see its project (docs/live-prototyping.md).
   if (visible && parts[3] === "live" && canReadChat(visible, viewer)) return handleLive(req, res, { chat: visible, viewer, device, parts, method, cfg, readAuthorizedBody });
   if (visible && visible.userId !== user.id && !joining && canReadChat(visible, viewer)) {
@@ -3341,28 +3394,43 @@ async function handle(req, res, cfg) {
     if (method === "POST" && parts[3] === "messages" && parts[5] === "forward" && parts.length === 6 && chatShared(visible)) {
       return forwardChatMessage(req, res, { chat: visible, author: currentState.users[visible.userId], user: viewer, device, messageId: parts[4], cfg, readAuthorizedBody });
     }
+    // They see the agent work as it happens, like everyone else there.
+    const from = chatVisibleFrom(visible, viewer), turnsSeen = () => agentTurns.latest(visible.id).filter(t => t.createdAt >= from);
+    if (method === "GET" && parts[3] === "turns") {
+      if (parts.length === 4) return send(res, 200, { turns: turnsSeen().map(t => turnView(t, viewer, currentState.users, false)) });
+      const look = () => {
+        const latest = readState(), current = requireAuth(req, latest), chat = latest.chats[visible.id], turn = agentTurns.get(parts[4]);
+        if (!canReadChat(chat, current.user) || turn?.chatId !== visible.id || turn.createdAt < chatVisibleFrom(chat, current.user)) throw requestError(404, "not_found", "No such turn");
+        return current;
+      };
+      look();
+      if (parts.length === 5) return send(res, 200, { turn: turnView(agentTurns.detail(parts[4]), viewer, currentState.users, false) });
+      if (parts[5] === "events" && parts.length === 6) {
+        const after = Number(url.searchParams.get("after") || 0);
+        if (!Number.isSafeInteger(after) || after < 0) return fail(res, 400, "cursor", "Invalid event cursor");
+        return streamPrivateTurn(req, res, parts[4], look, after);
+      }
+    }
     if (method !== "GET" || !["messages", "media", undefined].includes(parts[3]) || parts.length > 4) {
-      return fail(res, 403, "read_only", "Only the person who started this chat can do that");
+      return fail(res, 403, "read_only", openToOthers(visible) && visible.together !== true ? `Only ${currentState.users[visible.userId]?.name || "the person who started this chat"} can write here. They can let people write from Share` : "Only the person who started this chat can do that");
     }
     // Someone invited in sees only from the point the author chose; the rest stays, just not for them.
-    const from = chatVisibleFrom(visible, viewer);
     const history = chatMediaStore().history(visible.id).filter(m => (m.at || 0) >= from);
     if (parts.length === 3) return send(res, 200, { chat: chatView(visible, viewer, currentState.users) });
     if (parts[3] === "media") {
-      const author = currentState.users[visible.userId];
-      const items = chatMediaStore().media(visible.id, { id: visible.userId, name: author?.name || "Former member" }, cfg.agentName || "Agent").filter(m => (m.createdAt || 0) >= from);
-      return send(res, 200, mediaPage(items, url.searchParams));
+      return send(res, 200, mediaPage(chatMediaOf(visible, currentState.users, cfg).filter(m => (m.createdAt || 0) >= from), url.searchParams));
     }
     const sources = agentTurns.messageSources(visible.id);
     const posters = { byMessage: agentTurns.messagePosters(visible.id), users: currentState.users, authorId: visible.userId };
-    agentTurns.markViewed(user.id, [visible.id]);
+    agentTurns.markRead(user.id, [visible.id]);
     const connects = connectParts(visible.id, viewer, cfg);
-    return send(res, 200, { chat: chatView(visible, viewer, currentState.users), messages: history.map(message => withConnect(privateMessageView(message, viewer, sources, posters), connects)), latestTurn: null, upstreamUnavailable: false });
+    history.push(...draftMessages(visible.id).filter(m => m.at >= from));
+    return send(res, 200, { chat: chatView(visible, viewer, currentState.users), messages: history.map(message => withConnect(privateMessageView(message, viewer, sources, posters), connects)), latestTurn: turnView(turnsSeen()[0], viewer, currentState.users, false), upstreamUnavailable: false });
   }
   const chat = joining ? visible : mine.find((c) => c.id === parts[2]);
   if (!chat) return fail(res, 404, "not_found", "No such chat");
 
-  if (method === "GET" && parts.length === 3) return send(res, 200, { chat: chatView(chat, user) });
+  if (method === "GET" && parts.length === 3) return send(res, 200, { chat: chatView(chat, viewer, currentState.users) });
 
   if (method === "PATCH" && parts.length === 3) {
     const body = await readAuthorizedBody(req);
@@ -3374,7 +3442,8 @@ async function handle(req, res, cfg) {
     const hasTitle = Object.hasOwn(body, "title");
     const nextTitle = hasTitle ? cleanChatTitle(body.title) : "";
     if (hasTitle && (typeof body.title !== "string" || !nextTitle)) return fail(res, 400, "bad_request", "Give the chat a name");
-    if (typeof body.shared !== "boolean" && !hasProject && !hasProjectShared && !hasTitle) return fail(res, 400, "bad_request", "shared must be true or false");
+    if (body.together !== undefined && typeof body.together !== "boolean") return fail(res, 400, "bad_request", "together must be true or false");
+    if (typeof body.shared !== "boolean" && body.together === undefined && !hasProject && !hasProjectShared && !hasTitle) return fail(res, 400, "bad_request", "shared must be true or false");
     if (typeof body.shared !== "boolean" && body.shared !== undefined) return fail(res, 400, "bad_request", "shared must be true or false");
     if (hasProjectShared && typeof nextShared !== "boolean") return fail(res, 400, "bad_request", "projectShared must be true or false");
     if (hasProject && nextProject !== null && !validProjectId(nextProject)) return fail(res, 400, "bad_request", "projectId must be a project or null");
@@ -3385,6 +3454,7 @@ async function handle(req, res, cfg) {
     mutateAuthenticated(req, (state, current) => {
       updated = requireChat(state, current.user.id, chat.id);
       if (typeof body.shared === "boolean") updated.shared = body.shared;
+      if (typeof body.together === "boolean") updated.together = body.together;
       // Named by hand: the agent never renames it after this.
       if (hasTitle) { updated.title = nextTitle; updated.titledBy = "user"; }
       if (hasProject) {
@@ -3470,7 +3540,7 @@ async function handle(req, res, cfg) {
     }
     return fail(res, 404, "not_found", "No such route");
   }
-  // Invite people into the chat (read only), with how much of what came before they see:
+  // Add people to the chat, with how much of what came before they see:
   // none, the last day, the last week or all of it. Only the author invites or removes.
   if (method === "POST" && parts[3] === "members" && parts.length === 4) {
     const body = await readAuthorizedBody(req);
@@ -3483,18 +3553,19 @@ async function handle(req, res, cfg) {
       if (active.privateForward) throw requestError(409, "forward_private", "This chat includes a message from a private conversation, so it stays private");
       const at = now(), span = CHAT_HISTORY[history];
       const since = span === Infinity ? 0 : span === null ? at : at - span;
-      const members = [...(active.members || [])];
+      const members = [...(active.members || [])], fresh = [];
       for (const userId of new Set(ids)) {
         if (userId === active.userId) continue;
         const person = state.users[userId];
         if (!person || isRemoved(person)) throw requestError(404, "not_found", "That person isn't on this server");
         const existing = members.findIndex(m => m.userId === userId);
         const entry = { userId, since, invitedAt: at, invitedBy: current.user.id };
-        if (existing >= 0) members[existing] = entry; else members.push(entry);
+        if (existing >= 0) members[existing] = entry; else { members.push(entry); fresh.push(userId); }
       }
       active.members = members;
-      return { chat: { ...active }, users: state.users };
+      return { chat: { ...active }, users: state.users, fresh };
     });
+    tellPeople(updated.chat, updated.fresh, { eventId: `added:${chat.id}:${now()}`, title: updated.chat.title, body: `${user.name} added you to this chat` });
     return send(res, 200, { chat: chatView(updated.chat, user, updated.users) });
   }
   if (method === "DELETE" && parts[3] === "members" && parts.length === 5) {
@@ -3550,72 +3621,76 @@ async function handle(req, res, cfg) {
     return chatMediaStore().history(chat.id);
   };
 
-  // The author has seen every finished reply (others reading a shared chat never get here).
+  // They have seen everything finished in it.
   if (method === "POST" && parts[3] === "read" && parts.length === 4) {
     requireChatParticipant(readState(), requireAuth(req).user.id, chat.id);
-    agentTurns.markChatRead(chat.id, user.id);
+    agentTurns.markRead(user.id, [chat.id]);
     return send(res, 200, { unread: 0 });
   }
 
   if (method === "GET" && parts[3] === "messages" && parts.length === 4) {
     const messages = chatHistory();
-    const latestTurn = agentTurns.latest(chat.id)[0] || null;
-    for (const turn of agentTurns.drafts(chat.id)) messages.push({
-      id: `draft_${turn.id}`, role: "assistant", text: turn.assistantText, at: turn.updatedAt,
-      attachments: [], pending: !terminalTurn(turn), interrupted: terminalTurn(turn), turnId: turn.id,
-    });
+    // App builds from before people could write in each other's chats never say they read one: opening it says so.
+    if (joining) agentTurns.markRead(user.id, [chat.id]);
+    const latestTurn = turnView(agentTurns.latest(chat.id)[0], viewer, currentState.users);
+    messages.push(...draftMessages(chat.id));
     messages.sort((a, b) => a.at - b.at);
     const current = requireAuth(req);
     const sources = agentTurns.messageSources(chat.id);
     const posters = { byMessage: agentTurns.messagePosters(chat.id), users: readState().users, authorId: chat.userId };
     const connects = connectParts(chat.id, current.user, cfg);
-    return send(res, 200, { messages: messages.map(message => withConnect(privateMessageView(message, current.user, sources, posters), connects)), latestTurn, upstreamUnavailable: false });
+    return send(res, 200, { ...(joining ? { chat: chatView(chat, viewer, currentState.users) } : {}), messages: messages.map(message => withConnect(privateMessageView(message, current.user, sources, posters), connects)), latestTurn, upstreamUnavailable: false });
   }
 
   if (method === "GET" && parts[3] === "media" && parts.length === 4) {
     chatHistory();
-    const sender = { id: user.id, name: user.name };
-    return send(res, 200, mediaPage(chatMediaStore().media(chat.id, sender, cfg.agentName || "Agent"), url.searchParams));
+    return send(res, 200, mediaPage(chatMediaOf(chat, currentState.users, cfg), url.searchParams));
   }
 
-  const ownTurn = turnId => {
+  // A turn of this chat, for anyone who may write in it. `own`: only for the person who sent the message.
+  const turnHere = (turnId, { own = false } = {}) => {
     const latest = readState();
     const current = requireAuth(req, latest);
     requireChatParticipant(latest, current.user.id, chat.id);
-    if (!agentTurns.owns(turnId, chat.id, current.user.id)) throw requestError(404, "not_found", "No such turn");
-    return current;
+    const turn = agentTurns.get(turnId);
+    if (!turn || turn.chatId !== chat.id || (own && turn.userId !== current.user.id)) throw requestError(404, "not_found", "No such turn");
+    return { ...current, turn };
   };
+  const shownTurn = turn => turnView(turn, viewer, currentState.users);
   if (parts[3] === "turns") {
-    if (method === "GET" && parts.length === 4) return send(res, 200, { turns: agentTurns.latest(chat.id) });
-    const current = ownTurn(parts[4]);
+    if (method === "GET" && parts.length === 4) return send(res, 200, { turns: agentTurns.latest(chat.id).map(shownTurn) });
+    turnHere(parts[4]);
     // One turn with every step it took: what "Worked for 12 seconds" opens to once the reply is done.
     // The list above only counts a finished turn's steps, so the poll every device makes stays small.
-    if (method === "GET" && parts.length === 5) return send(res, 200, { turn: agentTurns.detail(parts[4]) });
+    if (method === "GET" && parts.length === 5) return send(res, 200, { turn: shownTurn(agentTurns.detail(parts[4])) });
     if (method === "GET" && parts[5] === "events" && parts.length === 6) {
       const after = Number(url.searchParams.get("after") || 0);
       if (!Number.isSafeInteger(after) || after < 0) return fail(res, 400, "cursor", "Invalid event cursor");
-      return streamPrivateTurn(req, res, parts[4], () => ownTurn(parts[4]), after);
+      return streamPrivateTurn(req, res, parts[4], () => turnHere(parts[4]), after);
     }
     if (method === "POST" && parts[5] === "stop" && parts.length === 6) {
       await readAuthorizedBody(req);
-      ownTurn(parts[4]);
-      return send(res, 200, { turn: agentTurns.requestStop(parts[4]) });
+      // Anyone in the chat can stop the reply; a message that is still waiting is its writer's to take back.
+      const { user: by, turn } = turnHere(parts[4]);
+      if (turn.status === "queued" && turn.userId !== by.id) return fail(res, 403, "forbidden", "Only the person who wrote that message can take it back");
+      return send(res, 200, { turn: shownTurn(agentTurns.requestStop(parts[4], by.id)) });
     }
     // Ask again for a reply that failed or was cut off: the same message, its files included.
     if (method === "POST" && parts[5] === "retry" && parts.length === 6) {
       await readAuthorizedBody(req);
-      const { user: asker, device: from } = ownTurn(parts[4]);
+      const { user: asker, device: from } = turnHere(parts[4]);
+      requireAgentHere(chat, asker);
       requireLiveProject(readState().chats[chat.id], asker);
       if (usageStore().overLimit(asker)) return fail(res, 429, "usage_limit", limitText(asker));
-      const turn = agentTurns.retry(parts[4], { device: from, attachments: chatMediaStore().resendable(agentTurns.messageOf(parts[4])) });
+      const turn = agentTurns.retry(parts[4], { device: from, user: asker, role: turnRole(chat, asker), attachments: chatMediaStore().resendable(agentTurns.messageOf(parts[4])) });
       if (privateTimer) void agentTurns.processNext();
-      return send(res, 202, { turn });
+      return send(res, 202, { turn: shownTurn(turn) });
     }
     if (method === "POST" && parts[5] === "steer" && parts.length === 6) {
       await readAuthorizedBody(req);
-      ownTurn(parts[4]);
-      if (agentRole(chat.role, cfg) !== "owner") return fail(res, 403, "forbidden", "Steering needs the full agent");
-      return send(res, 200, { turn: agentTurns.requestSteer(parts[4]) });
+      turnHere(parts[4], { own: true });
+      if (agentRole(turnRole(chat, viewer), cfg) !== "owner") return fail(res, 403, "forbidden", "Steering needs the full agent");
+      return send(res, 200, { turn: shownTurn(agentTurns.requestSteer(parts[4])) });
     }
   }
 
@@ -3639,7 +3714,7 @@ async function handle(req, res, cfg) {
   }
 
   if (method === "POST" && parts[3] === "messages" && parts[5] === "forward" && parts.length === 6) {
-    return forwardChatMessage(req, res, { chat, author: user, user, device, messageId: parts[4], cfg, readAuthorizedBody });
+    return forwardChatMessage(req, res, { chat, author: currentState.users[agentTurns.messagePosters(chat.id).get(parts[4]) || chat.userId], user, device, messageId: parts[4], cfg, readAuthorizedBody });
   }
 
   if (method === "POST" && parts[3] === "messages" && parts.length === 4) {
@@ -3648,7 +3723,7 @@ async function handle(req, res, cfg) {
     const inline = Array.isArray(body.attachments) ? body.attachments.filter(a => !a?.upload) : body.attachments;
     const uploaded = Array.isArray(body.attachments) ? body.attachments.filter(a => a?.upload) : [];
     if (Array.isArray(body.attachments) && body.attachments.length > 4) return fail(res, 400, "attachments", "Attach up to 4 files");
-    let attachments = [...validateUploads(inline, { mediaOnly: agentRole(chat.role, cfg) !== "owner" }), ...documents().resolve({ chatId: chat.id, userId: user.id, parts: uploaded })];
+    let attachments = [...validateUploads(inline, { mediaOnly: agentRole(turnRole(chat, viewer), cfg) !== "owner" }), ...documents().resolve({ chatId: chat.id, userId: user.id, parts: uploaded })];
     // Only the server writes forward headers; typed lookalikes don't render as one.
     if (/^Forwarded message from /.test(text)) text = `\u200B${text}`;
     const ownText = text;
@@ -3676,30 +3751,38 @@ async function handle(req, res, cfg) {
       if (warn) return fail(res, 409, "pii_warning", warn.message, { types: warn.types || [], ...(warn.business && reportingEnabled(cfg.piiWarning) ? { reportable: true } : {}) });
     }
     // Only the full agent can read a saved long message from disk.
-    const limit = agentRole(chat.role, cfg) === "owner" ? MAX_MESSAGE_CHARS : INLINE_MESSAGE_CHARS;
+    const limit = agentRole(turnRole(chat, viewer), cfg) === "owner" ? MAX_MESSAGE_CHARS : INLINE_MESSAGE_CHARS;
     if (text.length > limit) return fail(res, 413, "too_long", "That message is too long");
+    // `agent: false` is written to the people in the chat: it is kept and shown, and the agent doesn't answer it.
+    const said = body.agent === false;
+    const mentioned = [...new Set(Array.isArray(body.mentions) ? body.mentions : [])].filter(v => typeof v === "string" && v !== user.id && canReadChat(readState().chats[chat.id], readState().users[v]) && !isRemoved(readState().users[v])).slice(0, 50);
+    const keep = turn => chatMediaStore().accept(chat.id, "user", text, attachments, turn.id);
     const prior = agentTurns.replay({ chat, text, attachments, requestId: body.requestId });
-    if (prior) return streamPrivateTurn(req, res, prior.id, () => ownTurn(prior.id));
-    if (usageStore().overLimit(user)) return fail(res, 429, "usage_limit", limitText(user));
+    if (prior?.status === "said") return send(res, 200, { message: shownMessage(chat, keep(prior), viewer) });
+    if (prior) return streamPrivateTurn(req, res, prior.id, () => turnHere(prior.id));
+    if (!said) requireAgentHere(chat, viewer);
+    if (!said && usageStore().overLimit(user)) return fail(res, 429, "usage_limit", limitText(user));
     const turn = mutateAuthenticated(req, (state, current) => {
       const active = requireChatParticipant(state, current.user.id, chat.id);
       requireLiveProject(active, current.user);
       if (privateForward && openToOthers(active)) throw requestError(409, "forward_private", "Messages from private conversations go into a private chat");
-      const queued = agentTurns.enqueue({ chat: active, user: current.user, device: current.device, text, attachments, requestId: body.requestId });
+      const queued = agentTurns.enqueue({ chat: active, user: current.user, device: current.device, text, attachments, requestId: body.requestId, said, role: turnRole(active, current.user) });
       if (privateForward) active.privateForward = true;
-      if (active.title === "New chat" && active.titledBy !== "user") active.title = (ownText || (body.forward != null ? `About: ${text.split("\n")[1]?.replace(/^> /, "") || "a message"}` : "") || text || attachments[0].name).replace(/\s+/g, " ").slice(0, 60);
+      if (active.title === "New chat" && active.titledBy !== "user") active.title = titleFrom(ownText || (body.forward != null ? `About: ${text.split("\n")[1]?.replace(/^> /, "") || "a message"}` : "") || text || attachments[0].name);
       active.startedAt ??= now();
       active.updatedAt = now();
       delete active.archivedAt;
       return queued;
     });
+    if (mentioned.length) { const named = readState().chats[chat.id]; tellPeople(named, mentioned, { eventId: `mention:${turn.id}`, title: `${user.name} in ${named.title}`, body: ownText || "Sent a file" }); }
+    if (said) return send(res, 200, { message: shownMessage(chat, keep(turn), viewer) });
     if (privateTimer) void agentTurns.processNext();
     return streamPrivateTurn(req, res, turn.id, () => {
       // An already-open stream may finish after its chat is deleted. It never
       // makes deleted attachments downloadable or opens a new subscription.
       const latest = readState();
       const current = requireAuth(req, latest);
-      if (!mayTakePart(latest.chats[chat.id], current.user)) throw requestError(404, "not_found", "No such chat");
+      if (!mayTakePart(latest.chats[chat.id], current.user, latest.users)) throw requestError(404, "not_found", "No such chat");
       return current;
     });
   }
@@ -3707,6 +3790,26 @@ async function handle(req, res, cfg) {
   return fail(res, 404, "not_found", `This server has no ${method} ${url.pathname}. The app may be newer than the server`);
 }
 
+/** What has been written of replies that aren't finished, as messages. */
+const draftMessages = chatId => agentTurns.drafts(chatId).map(turn => ({
+  id: `draft_${turn.id}`, role: "assistant", text: turn.assistantText, at: turn.updatedAt,
+  attachments: [], pending: !terminalTurn(turn), interrupted: terminalTurn(turn), turnId: turn.id,
+}));
+/** A chat's pictures and files, each with the person who sent it. */
+function chatMediaOf(chat, users, cfg) {
+  const posters = agentTurns.messagePosters(chat.id), person = id => ({ id, name: users[id]?.name || "Former member" });
+  return chatMediaStore().media(chat.id, person(chat.userId), cfg.agentName || "Agent").map(item => item.sender.agent ? item : { ...item, sender: person(posters.get(item.messageId) || chat.userId) });
+}
+const shownMessage = (chat, message, viewer) => privateMessageView(message, viewer, agentTurns.messageSources(chat.id), { byMessage: agentTurns.messagePosters(chat.id), users: readState().users, authorId: chat.userId });
+/** The agent answers this person in this chat, or why not. What they write to the people there needs none of it. */
+function requireAgentHere(chat, user) {
+  if (chat.userId === user.id) return;
+  if (agentTierOf(user) === 0) throw requestError(403, "no_agent", noAgentMessage);
+  if (chat.role !== "researcher" && turnRole(chat, user) === "researcher") throw requestError(403, "no_agent", "Your access doesn't include the agent in this chat. You can still write to the people in it");
+  // What the agent changes there is the project's app, so it takes what starting the chat took.
+  const project = liveOpen(chat) ? projectFor(user, chat.projectId) : null;
+  if (project && !accessOf(project, user, readState().users, projects().read().people).canWrite) throw requestError(403, "forbidden", `Changing ${project.name}'s app needs write access to the project. You can still write to the people in this chat`);
+}
 function streamPrivateTurn(req, res, turnId, authorize, after = 0) {
   authorize();
   const sources = agentTurns.turnMessageSources(turnId);
@@ -3733,6 +3836,7 @@ function streamPrivateTurn(req, res, turnId, authorize, after = 0) {
         for (const event of events) {
           const payload = event.event === 'sent'
             ? { ...event.payload, message: privateMessageView(event.payload.message, current?.user, sources, posters) }
+            : event.event === 'turn' ? { ...event.payload, turn: turnView(event.payload.turn, current?.user, posters.users, mayTakePart(turnChat, current?.user, posters.users)) }
             : event.event === 'message' ? withConnect(privateMessageView(event.payload, current?.user, sources, posters), connectParts(turnChat?.id, current?.user, loadConfig())) : event.payload;
           res.write(`event: ${event.event}\ndata: ${JSON.stringify(payload)}\nid: ${event.seq}\n\n`);
           after = event.seq;
@@ -3769,7 +3873,7 @@ async function executePrivateTurn(turn, hooks, cfg) {
   const user = initial.users[turn.user_id];
   const device = Object.values(initial.devices).find(d => d.id === turn.device_id && d.userId === turn.user_id && !d.revokedAt);
   const chat = requireChatParticipant(initial, turn.user_id, turn.chat_id);
-  if (!user || !device || (chat.role === "owner" && user.role !== "owner")) throw requestError(403, "forbidden", "Access changed before this turn started");
+  if (!user || !device || (turn.role === "owner" && user.role !== "owner")) throw requestError(403, "forbidden", "Access changed before this turn started");
   // Someone moved to Researcher can't keep using an older chat that runs on the full or member agent.
   if (user.role !== "owner" && agentTierOf(user) === RESEARCHER_TIER && chat.role !== "researcher") throw requestError(403, "forbidden", "Your access changed. Start a new chat");
   // Kept from here on: whatever stops the reply, what the person said stays in the chat, and they can ask again.
@@ -3779,6 +3883,8 @@ async function executePrivateTurn(turn, hooks, cfg) {
   const lane = agentFor({ role: turn.role }, cfg);
   if (!lane) throw requestError(502, "agent_error", "The agent is unavailable");
   const full = lane === "owner";
+  // In a chat other people can open, a reply uses nobody's own connections: what it finds with them is there for everyone.
+  const personal = full && !openToOthers(chat);
   if (!turn.run_id && usageStore().overLimit(user)) throw requestError(429, "usage_limit", limitText(user));
   // Only the full agent is handed a path to a long message or a file. Restricted agents never are.
   const handover = createHandover({ person: turn.user_id, chatId: turn.chat_id, workdir: full && liveOpen(chat) ? chat.live.worktree : undefined });
@@ -3799,14 +3905,15 @@ async function executePrivateTurn(turn, hooks, cfg) {
   const logs = logChat(chat, turn.user_id);
   if (logs && !chat.logTalk && mentionsLog(turn.text)) mutateState(state => { if (state.chats[turn.chat_id]) state.chats[turn.chat_id].logTalk = true; });
   const logNotes = logs ? logAgent.notes({ id: turn.user_id, ...user }, { chatId: turn.chat_id, entries: !!chat.logTalk || mentionsLog(turn.text) }) : "";
-  const instructions = [chatContext(chat, turn.user_id, handover.at), viaNote(turn), full ? connectionNotes(turn.user_id, turn.chat_id) : "", logNotes].filter(Boolean).join("\n\n");
+  const instructions = [chatContext(chat, turn.user_id, handover.at), viaNote(turn), personal ? connectionNotes(turn.user_id, turn.chat_id) : "", openToOthers(chat) ? SHARED_CHAT_NOTE : "", logNotes].filter(Boolean).join("\n\n");
   let assistantMessage;
   let todoFinished = false;
   const saveAssistant = content => {
     if (assistantMessage) return;
     const latest = readState();
     const active = latest.chats[turn.chat_id];
-    if (!mayTakePart(active, latest.users[turn.user_id])) throw requestError(404, "not_found", "That chat is gone");
+    // A chat that stopped being shared while the agent worked keeps the reply: it is its starter's chat.
+    if (!active || active.deletedAt) throw requestError(404, "not_found", "That chat is gone");
     // Documents the full agent names (`MEDIA: /path/plan.docx`) go with the reply as files the person can open.
     const sent = full && !active.deletedAt ? agentDocuments(content, { person: user.id, adopt: source => documents().adopt({ chatId: turn.chat_id, source }) }) : { text: content, attachments: [] };
     const normalized = normalizeMediaContent(sent.text);
@@ -3826,7 +3933,7 @@ async function executePrivateTurn(turn, hooks, cfg) {
       : chatMediaStore().accept(turn.chat_id, "assistant", normalized.text, normalized.attachments, turn.id);
     // The agent asked for a connection this person doesn't have: the form goes on this message. Only the full agent
     // can use one, and a request that can't be recorded is dropped rather than failing the reply.
-    if (full && !active.deletedAt) for (const type of asked.types) {
+    if (personal && !active.deletedAt) for (const type of asked.types) {
       try { connectionStore().request(turn.user_id, turn.chat_id, type, assistantMessage.id); }
       catch (error) { console.error("[servant] connections: could not record the agent's request:", error.message); }
     }
@@ -3872,9 +3979,11 @@ async function executePrivateTurn(turn, hooks, cfg) {
     };
     await handover.ready();
     try {
-      result = await mote(cfg).run({ lane, session: turn.session_id, text: input.text, images: input.images, notes: instructions, who: writerOf(user), cwd: workdir,
-        earlier: mote(cfg).has(turn.session_id, lane, user) ? "" : earlierTalk(turn.chat_id, user.name, cfg, asking),
-        env: full ? turnEnv(cfg, turn.user_id, turn.chat_id) : {}, tools: full ? checkedTools(cfg, user) : undefined, onAccepted, onEvent, checkpoint: hooks.checkpoint, controls: hooks.controls, steered });
+      const known = mote(cfg).has(turn.session_id, lane, user), names = readState().users;
+      const heard = known ? missedTalk(hooks.missed?.(role => agentFor({ role }, cfg) === lane) ?? [], names, cfg) : "";
+      result = await mote(cfg).run({ lane, session: turn.session_id, text: [heard, input.text].filter(Boolean).join("\n\n"), images: input.images, notes: instructions, who: writerOf(user), cwd: workdir,
+        earlier: known ? "" : earlierTalk(turn.chat_id, id => names[hooks.posters?.().get(id) || chat.userId]?.name, cfg, asking),
+        env: full ? turnEnv(cfg, turn.user_id, turn.chat_id, { connections: personal }) : {}, tools: full ? checkedTools(cfg, user) : undefined, onAccepted, onEvent, checkpoint: hooks.checkpoint, controls: hooks.controls, steered });
     } catch (error) {
       // A reply that broke off keeps every word that arrived, the ones still held for cleaning included.
       const held = deltas.flush();
@@ -3950,7 +4059,7 @@ function createServices(fixedCfg, { externalWorker = false, autoDrain = true } =
       const up = agentFor(user, cfg);
       if (!up) throw new Error("the agent isn't set up");
       const chatId = id("cht"), hermesSessionId = `servant_${user.id}_${chatId}`;
-      const chat = { id: chatId, userId: user.id, role: agentLane(user, cfg) === "researcher" ? "researcher" : user.role, hermesSessionId, title: title.slice(0, 80), shared,
+      const chat = { id: chatId, userId: user.id, role: agentLane(user, cfg) === "researcher" ? "researcher" : user.role, hermesSessionId, title: title.slice(0, 80), shared, together: true,
         ...(project ? { projectId: project.id } : {}),
         startedAt: now(), createdAt: now(), updatedAt: now(), fromConversation: where };
       // Link and recheck the todo before publishing the chat or exposing its turn to a worker.
@@ -4039,7 +4148,7 @@ function createServices(fixedCfg, { externalWorker = false, autoDrain = true } =
         // A comment on an app preview they shared: it opens the app, with nowhere more exact to send them.
         if (typeof event.projectId === "string") return projectFor(user, event.projectId) ? { kind: "agent", title: event.title, body: event.body } : null;
         const chat = typeof event.chatId === "string" ? readState().chats[event.chatId] : null;
-        return chat && !chat.deletedAt && chat.userId === user.id ? { kind: "agent", title: event.title, body: event.body, chatId: chat.id } : null;
+        return canReadChat(chat, user) ? { kind: "agent", title: event.title, body: event.body, chatId: chat.id } : null;
       }
       if (event.kind === "entitlement") return Array.isArray(event.to) && event.to.includes(user.id) ? { kind: "agent", title: event.title, body: event.body, page: "entitlements" } : null;
       // A code request: only its own person, never after it expires, and never the code itself (there is none yet). The
@@ -4051,7 +4160,7 @@ function createServices(fixedCfg, { externalWorker = false, autoDrain = true } =
         return { kind: "agent", codeRequestId: event.requestId, title: "Code needed", body: `${event.device || "Automation"} is waiting for your ${event.label} code` };
       }
       const chat = readState().chats[event.chatId];
-      if (event.userId !== user.id || !chat || chat.deletedAt || chat.userId !== user.id) return null;
+      if (event.userId !== user.id || !mayTakePart(chat, user)) return null;
       return { kind: "agent", chatId: chat.id, title: "Agent · " + chat.title, body: event.text };
     },
     send: (target, notification) => (globalThis.__servantPushSend || pushTransport)(target, notification),

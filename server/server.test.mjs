@@ -581,7 +581,7 @@ test("agent chats: invite people at the start or later, choosing how much histor
   assert.equal((await listed(jo)).invited, true, "and marked as one they were added to, which the sidebar lists with their own");
   assert.equal(await listed(stranger), undefined, "not for anyone else");
   assert.equal((await api("GET", `/v1/chats/${chat.id}/messages`, { token: stranger })).status, 404);
-  assert.equal((await api("POST", `/v1/chats/${chat.id}/messages`, { token: jo, body: { text: "hi" } })).status, 403, "invited people read; only the author writes");
+  assert.equal((await api("POST", `/v1/chats/${chat.id}/messages`, { token: jo, body: { text: "hi" } })).status, 200, "someone added to the whole chat writes in it too");
   assert.equal((await api("POST", `/v1/chats/${chat.id}/members`, { token: jo, body: { userIds: [anaId] } })).status, 403, "only the author invites");
 
   // During the chat with no history: only what comes after.
@@ -596,6 +596,8 @@ test("agent chats: invite people at the start or later, choosing how much histor
   const seen = await texts(ana);
   assert.match(seen, /later question/);
   assert.doesNotMatch(seen, /early question/, "earlier messages are hidden from her");
+  assert.equal((await api("POST", `/v1/chats/${chat.id}/messages`, { token: ana, body: { text: "what was said?" } })).status, 403, "and she can't ask the agent, which remembers them");
+  assert.doesNotMatch(JSON.stringify((await api("GET", `/v1/chats/${chat.id}/turns`, { token: ana })).json), /early question/);
   assert.match(await texts(token), /early question/, "and still there for the author: hidden, never removed");
   assert.match(await texts(jo), /early question/);
 
@@ -924,7 +926,7 @@ test("projects made in the app: notes and files every chat in them sees; people 
   for (let last = -1, n = agent.sent().length; n !== last; await new Promise(r => setTimeout(r, 400))) { last = n; n = agent.sent().length; }
 });
 
-test("shared projects: people in a project share its notes and files, never each other's chats unless one is shared", async () => {
+test("shared projects: people in a project share its notes and files, and only the chats someone shares with it", async () => {
   const ann = await pair("member", "Ann Author");
   const ben = await pair("member", "Ben Buddy");
   const cy = await pair("member", "Cy Outsider");
@@ -973,7 +975,7 @@ test("shared projects: people in a project share its notes and files, never each
   assert.deepEqual(listed.sharedChats, []);
   assert.equal(listed.project.chatCount, 1);
   assert.equal((await api("GET", "/v1/chats?scope=org", { token: ben })).json.orgChats.some(c => c.id === annChat.id), false);
-  // Sharing with the project opens it, read only, to project people and nobody else.
+  // Sharing with the project opens it to project people and nobody else.
   assert.equal((await api("PATCH", `/v1/chats/${annChat.id}`, { token: cy, body: { projectShared: true } })).status, 404);
   const shared = (await api("PATCH", `/v1/chats/${annChat.id}`, { token: ann, body: { projectShared: true } })).json.chat;
   assert.equal(shared.projectShared, true);
@@ -982,10 +984,11 @@ test("shared projects: people in a project share its notes and files, never each
   assert.deepEqual(listed.sharedChats.map(c => c.id), [annChat.id]);
   assert.equal(listed.sharedChats[0].author.name, "Ann Author");
   assert.equal((await api("GET", `/v1/chats/${annChat.id}/messages`, { token: ben })).status, 200);
-  assert.equal((await api("POST", `/v1/chats/${annChat.id}/messages`, { token: ben, body: { text: "hijack" } })).status, 403);
+  assert.equal((await api("POST", `/v1/chats/${annChat.id}/messages`, { token: ben, body: { text: "Ben joins in" } })).status, 200);
   assert.equal((await api("GET", `/v1/chats/${annChat.id}/messages`, { token: cy })).status, 404);
   assert.equal((await api("GET", `/v1/projects/${project.id}`, { token: cy })).status, 404);
-  assert.equal((await api("GET", "/v1/chats?scope=org", { token: ben })).json.orgChats.some(c => c.id === annChat.id), false, "project sharing isn't server-wide sharing");
+  assert.equal((await api("GET", "/v1/chats?scope=org", { token: ben })).json.orgChats.some(c => c.id === annChat.id), true, "it is in the list of everyone in the project");
+  assert.equal((await api("GET", "/v1/chats?scope=org", { token: cy })).json.orgChats.some(c => c.id === annChat.id), false, "project sharing isn't server-wide sharing");
   // Taking it back, or moving it out of the project, closes it again.
   await api("PATCH", `/v1/chats/${annChat.id}`, { token: ann, body: { projectShared: false } });
   assert.equal((await api("GET", `/v1/chats/${annChat.id}/messages`, { token: ben })).status, 404);
@@ -1356,7 +1359,7 @@ test("agent list time is never earlier than the chat's newest message", async ()
   assert.equal(row.updatedAt, later);
 });
 
-test("a finished reply says how long the agent worked; its steps are fetched one turn at a time, by its author only", async () => {
+test("a finished reply says how long the agent worked; its steps are fetched one turn at a time, by people who can open the chat", async () => {
   const token = await pair("member", "Nell");
   const other = await pair("member", "Odo");
   const ask = async text => {
@@ -1379,10 +1382,10 @@ test("a finished reply says how long the agent worked; its steps are fetched one
   // On the full agent the author sees what each step was, as the agent named it.
   assert.deepEqual(detail.json.turn.steps.map(s => [s.label, s.detail]), [["Running a command", "cat ~/.ssh/id_rsa"], ["Writing", undefined]]);
   assert.equal((await api("GET", `/v1/chats/${chat.id}/turns/turn_missing`, { token })).status, 404);
-  // Nobody else can ask, shared or not.
+  // Anyone the chat is shared with can, and nobody else.
   assert.equal((await api("GET", `/v1/chats/${chat.id}/turns/${turn.id}`, { token: other })).status, 404);
   await api("PATCH", `/v1/chats/${chat.id}`, { token, body: { shared: true } });
-  assert.equal((await api("GET", `/v1/chats/${chat.id}/turns/${turn.id}`, { token: other })).status, 403);
+  assert.equal((await api("GET", `/v1/chats/${chat.id}/turns/${turn.id}`, { token: other })).status, 200);
   // On the restricted member agent the steps never say which tool ran.
   await withAgentAccess("limited", async () => {
     const limited = await ask("tidy them again");
@@ -1405,7 +1408,7 @@ test("a new agent chat stays out of every list until something is sent in it", a
   assert.equal(await inOrg(), true);
 });
 
-test("a chat the author chooses to share: others read, only the author writes", async () => {
+test("a chat the author chooses to share: everyone writes in it; its settings stay the author's", async () => {
   const a = await pair("member", "Cy");
   const b = await pair("member", "Di");
   const chat = (await api("POST", "/v1/chats", { token: a, body: {} })).json.chat;
@@ -1434,11 +1437,12 @@ test("a chat the author chooses to share: others read, only the author writes", 
   assert.equal(read.json.messages[0].text, "draft a memo");
   assert.equal(read.json.chat.author.name, "Cy");
 
-  // Read only for everyone else.
-  assert.equal((await api("POST", `/v1/chats/${chat.id}/messages`, { token: b, body: { text: "hi" } })).status, 403);
+  // Everyone it is shared with writes in it and sees the agent work; what it is called and who can open it stay the author's.
+  assert.equal(listed.canWrite, true);
+  assert.equal((await api("POST", `/v1/chats/${chat.id}/messages`, { token: b, body: { text: "make it shorter" } })).status, 200);
   assert.equal((await api("PATCH", `/v1/chats/${chat.id}`, { token: b, body: { shared: false } })).status, 403);
   assert.equal((await api("DELETE", `/v1/chats/${chat.id}`, { token: b })).status, 403);
-  assert.equal((await api("GET", `/v1/chats/${chat.id}/turns`, { token: b })).status, 403);
+  assert.equal((await api("GET", `/v1/chats/${chat.id}/turns`, { token: b })).status, 200);
 });
 
 test("people can't see chats the author made private", async () => {

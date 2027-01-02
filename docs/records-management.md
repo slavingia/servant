@@ -28,6 +28,7 @@ could not be saved"). People see no difference otherwise: an edited message show
 | A **DM or channel is deleted** (by a participant, the creator or the owner) | every message in it, with authors and times, its name and topic, whether it was private, and who was in it |
 | An **agent chat is deleted** | its messages and attachments, every prompt and reply, and the chat's title, owner and share state |
 | A chat message **disappears from the agent's own history** (the mirror used to delete its copy) | the message, archived first; if archiving fails the copy is left alone |
+| A message **waiting for the agent is taken back** | its text stays in the turn, with the names, types and sizes of what was attached |
 | An agent turn **ends** | the full approval record (what the agent asked to run, and the person's allow or deny decision) and the names, types and sizes of what was attached, which used to be blanked |
 | A **personal recording** is deleted | hidden from the person, but the audio, transcript and notes stay |
 | A **log entry** (a to-do, before the rename) is changed, deleted, or removed with its recording, by a person or by their agent | its full earlier row (type, priority, estimate, description, epic, proposal and blocked state included; for a deleted entry, its comments and its history too) is copied into `records_archive` in `messages.db`, in the same transaction as the to-do change; archive failure refuses the change |

@@ -35,7 +35,7 @@ test('persisted request IDs replay one turn, reject different input and serializ
     assert.equal(api.get(second.id).status, 'queued');
     assert.equal(api.get(turn.id).assistantText, 'Saved partial');
     assert.equal(api.get(turn.id).accepted, true);
-    assert.equal(api.owns(turn.id, 'chat', 'stranger'), false);
+    assert.equal(api.get(turn.id).userId, 'owner');
     const cursor = api.events(turn.id).at(-1).seq;
     finish.resolve(); await running;
     assert.equal(api.get(turn.id).status, 'completed');
@@ -126,13 +126,15 @@ test('stable delivery keys close the crash window between media persistence and 
   } finally { cache.close(); }
 });
 
-test('queue holds at most five waiting messages per chat', async t => {
+test('queue holds at most five waiting messages per person, and what people say to each other is never held up', async t => {
   const file = fixture(t), finish = deferred(), started = deferred();
   const worker = createAgentTurns({ file, execute: async () => { started.resolve(); await finish.promise; return {}; } });
   try {
     worker.enqueue(input()); const run = worker.processNext(); await started.promise;
     for (let i = 0; i < 5; i++) worker.enqueue({ ...input(), requestId: `request_q${i}`, text: `wait ${i}` });
-    assert.throws(() => worker.enqueue({ ...input(), requestId: 'request_q9', text: 'too many' }), { code: 'queue_full', message: 'Up to five messages can wait. Remove one, or wait for the reply' });
+    assert.throws(() => worker.enqueue({ ...input(), requestId: 'request_q9', text: 'too many' }), { code: 'queue_full', message: 'Up to five of your messages can wait. Remove one, or wait for the reply' });
+    assert.equal(worker.enqueue({ ...input(), requestId: 'request_q10', text: 'for Jo', said: true }).status, 'said');
+    assert.equal(worker.enqueue({ ...input(), requestId: 'request_q11', text: 'mine', user: { id: 'jo' } }).status, 'queued', 'someone else has five of their own');
     finish.resolve(); await run;
   } finally { finish.resolve(); await worker.whenIdle(); worker.close(); }
 });
@@ -235,7 +237,7 @@ test('upgrading never lights up replies people already had; new replies start un
   const worker = createAgentTurns({ file, execute: async (_t, { emit }) => { emit('message', { id: `answer_${_t.id}`, text: 'Done' }); return {}; } });
   try {
     worker.enqueue(input()); await worker.processNext();
-    assert.deepEqual(worker.unreadByChat('owner'), { chat: 1 });
+    assert.deepEqual(worker.unread('owner', ['chat']), { chat: 1 });
   } finally { await worker.whenIdle(); worker.close(); }
   // Simulate a journal from before unread tracking existed.
   const db = new DatabaseSync(file);
@@ -243,14 +245,14 @@ test('upgrading never lights up replies people already had; new replies start un
   db.close();
   const upgraded = createAgentTurns({ file, execute: async (_t, { emit }) => { emit('message', { id: `answer_${_t.id}`, text: 'Done' }); return {}; } });
   try {
-    assert.deepEqual(upgraded.unreadByChat('owner'), {}, 'existing replies count as read');
+    assert.deepEqual(upgraded.unread('owner', ['chat', 'other']), {}, 'existing replies count as read');
     upgraded.enqueue({ ...input(), requestId: 'request_after', text: 'Again' }); await upgraded.processNext();
     upgraded.enqueue({ ...input('other'), requestId: 'request_other' }); await upgraded.processNext();
-    assert.deepEqual(upgraded.unreadByChat('owner'), { chat: 1, other: 1 });
-    assert.deepEqual(upgraded.unreadByChat('stranger'), {});
-    assert.equal(upgraded.markChatRead('chat', 'stranger'), 0, 'only the author reads their replies');
-    assert.equal(upgraded.markChatRead('chat', 'owner'), 1);
-    assert.deepEqual(upgraded.unreadByChat('owner'), { other: 1 });
+    assert.deepEqual(upgraded.unread('owner', ['chat', 'other']), { chat: 1, other: 1 });
+    assert.deepEqual(upgraded.unread('stranger', ['chat', 'other']), {});
+    assert.equal(upgraded.markRead('stranger', ['chat']) && upgraded.unread('owner', ['chat']).chat, 1, 'someone else reading it leaves the author their own');
+    assert.equal(upgraded.markRead('owner', ['chat']), 1);
+    assert.deepEqual(upgraded.unread('owner', ['chat', 'other']), { other: 1 });
   } finally { await upgraded.whenIdle(); upgraded.close(); }
 });
 
@@ -422,22 +424,22 @@ test("other people's conversations: unread per reader, from first look, until op
     worker.enqueue(input('theirs')); await worker.processNext();
     // The reader first looks later: the reply that already existed is not unread.
     clockRef.now = 5000;
-    assert.deepEqual(worker.unreadOthers('reader', ['theirs']), {});
+    assert.deepEqual(worker.unread('reader', ['theirs']), {});
     clockRef.now = 6000;
     worker.enqueue({ ...input('theirs'), requestId: 'request_new', text: 'More' }); await worker.processNext();
-    assert.deepEqual(worker.unreadOthers('reader', ['theirs']), { theirs: 1 });
-    assert.deepEqual(worker.unreadOthers('other-reader', ['theirs']), {}, 'unread is per reader');
-    assert.deepEqual(worker.unreadOthers('owner', ['theirs']), {}, 'authors read their own through the existing path');
+    assert.deepEqual(worker.unread('reader', ['theirs']), { theirs: 1 });
+    assert.deepEqual(worker.unread('other-reader', ['theirs']), {}, 'unread is per reader');
+    assert.deepEqual(worker.unread('owner', ['theirs']), { theirs: 2 }, 'the person who asked has both, from the start');
     worker.enqueue({ ...input('second'), requestId: 'request_second' }); await worker.processNext();
-    assert.deepEqual(worker.unreadOthers('reader', ['theirs', 'second']), { theirs: 1, second: 1 });
-    assert.equal(worker.markViewed('reader', ['theirs']), 2, 'opening reads every finished reply in it');
-    assert.deepEqual(worker.unreadOthers('reader', ['theirs', 'second']), { second: 1 });
-    worker.markViewed('reader', ['theirs', 'second']);
-    assert.deepEqual(worker.unreadOthers('reader', ['theirs', 'second']), {});
+    assert.deepEqual(worker.unread('reader', ['theirs', 'second']), { theirs: 1, second: 1 });
+    assert.equal(worker.markRead('reader', ['theirs']), 2, 'opening reads every finished reply in it');
+    assert.deepEqual(worker.unread('reader', ['theirs', 'second']), { second: 1 });
+    worker.markRead('reader', ['theirs', 'second']);
+    assert.deepEqual(worker.unread('reader', ['theirs', 'second']), {});
     // Mark all as read for an author clears their own.
-    assert.deepEqual(worker.unreadByChat('owner'), { theirs: 2, second: 1 });
-    assert.equal(worker.markAllChatsRead('owner'), 3);
-    assert.deepEqual(worker.unreadByChat('owner'), {});
+    assert.deepEqual(worker.unread('owner', ['theirs', 'second']), { theirs: 2, second: 1 });
+    assert.equal(worker.markRead('owner', ['theirs', 'second']), 3);
+    assert.deepEqual(worker.unread('owner', ['theirs', 'second']), {});
   } finally { await worker.whenIdle(); worker.close(); }
 });
 
@@ -449,7 +451,7 @@ test('deleting a chat removes its prompts, replies, streamed events, outbox and 
   t.after(() => worker.close());
   const mine = worker.enqueue(input('chat-gone')), other = worker.enqueue({ ...input('chat-kept'), requestId: 'request_other' });
   await worker.processNext(); await worker.processNext(); await worker.whenIdle();
-  worker.markChatRead('chat-gone', 'owner');
+  worker.markRead('owner', ['chat-gone']);
   const db = new DatabaseSync(file);
   t.after(() => db.close());
   const count = (table, where = '1=1', ...args) => db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE ${where}`).get(...args).n;
@@ -534,4 +536,49 @@ test('a line from outside the worker shows on the reply running in that chat, an
     await worker.whenIdle();
     assert.equal(api.noteForChat('chat', 'Waiting'), false, 'a finished reply takes no more lines');
   } finally { worker.close(); api.close(); }
+});
+
+test('shared chats: the next reply is told what people said to each other, and what an agent it shares no memory with answered', async t => {
+  let heard;
+  const worker = createAgentTurns({ file: fixture(t), execute: async (turn, { emit, missed }) => { heard = missed(role => role === turn.role); emit('message', { id: `answer_${turn.id}`, text: `Re: ${turn.text}` }); return {}; } });
+  const say = (who, text, extra = {}) => worker.enqueue({ ...input(), requestId: undefined, user: { id: who }, text, ...extra });
+  try {
+    say('owner', 'First'); await worker.processNext();
+    assert.deepEqual(heard, []);
+    say('jo', 'Looks right to me', { said: true });
+    assert.equal(await worker.processNext(), false, 'nothing runs for a message to people');
+    assert.equal(worker.latest('chat')[0].text, 'First', 'and it is not the chat\'s latest reply');
+    say('jo', 'Ask the other agent', { role: 'researcher' }); await worker.processNext();
+    say('owner', 'Go on'); await worker.processNext();
+    assert.deepEqual(heard.map(m => [m.userId, m.text, m.reply]), [['jo', 'Looks right to me', ''], ['jo', 'Ask the other agent', 'Re: Ask the other agent']]);
+    say('owner', 'And now'); await worker.processNext();
+    assert.deepEqual(heard, [], 'told once');
+  } finally { await worker.whenIdle(); worker.close(); }
+});
+
+test('shared chats: someone else can stop a reply or try it again; the message stays its writer\'s', async t => {
+  const started = deferred(), finish = deferred();
+  let calls = 0;
+  const worker = createAgentTurns({ file: fixture(t), execute: async () => { if (calls++) return {}; started.resolve(); await finish.promise; throw new Error('went away'); } });
+  try {
+    const turn = worker.enqueue(input()), run = worker.processNext(); await started.promise;
+    assert.equal(worker.requestStop(turn.id, 'jo').stoppedBy, 'jo');
+    finish.resolve(); await run;
+    worker.enqueue({ ...input(), requestId: undefined, user: { id: 'jo' }, text: 'Hm', said: true });
+    const again = worker.retry(turn.id, { device: { id: 'd2' }, user: { id: 'jo' }, role: 'member' });
+    assert.equal(again.userId, 'jo', 'the reply is asked for by Jo');
+    assert.equal(worker.messagePosters('chat').get(worker.messageOf(turn.id)), 'owner', 'the message is still its writer\'s');
+    assert.equal(worker.turnMessagePosters(again.id).get(worker.messageOf(again.id)), 'owner');
+    await worker.processNext();
+  } finally { finish.resolve(); await worker.whenIdle(); worker.close(); }
+});
+
+test('with records preservation on, taking back a waiting message keeps what was attached', async t => {
+  const file = fixture(t), worker = createAgentTurns({ file, keepRecords: true, execute: async () => ({}) });
+  try {
+    const turn = worker.enqueue({ ...input(), attachments: [{ name: 'plan.pdf', mime: 'application/pdf', data: Buffer.from('1234') }] });
+    worker.requestStop(turn.id, 'owner');
+    const kept = worker.events(turn.id).find(e => e.event === 'record_snapshot');
+    assert.deepEqual(kept.payload.attachments, [{ name: 'plan.pdf', mime: 'application/pdf', bytes: 4 }]);
+  } finally { worker.close(); }
 });

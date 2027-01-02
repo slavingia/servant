@@ -313,6 +313,27 @@ test("a saved value the agent writes back is hidden before it is stored, streame
   }
 });
 
+test("a chat other people can open uses nobody's connections; those added or named are told, and can leave", async () => {
+  assert.ok([200, 201].includes((await api("pat", "PUT", "connections/github", { values: { token: PAT_TOKEN } })).status));
+  setReply("Done");
+  const chat = (await api("pat", "POST", "chats", {})).body.chat;
+  await say("pat", chat.id, "alone");
+  const own = mod.connectionsForTest().env(config, people.pat.id, chat.id), shared = mod.connectionsForTest().env(config, people.pat.id, chat.id, { connections: false });
+  assert.ok(JSON.stringify(own).includes(PAT_TOKEN)); holdsNoSecret(shared, "a shared chat's reply");
+  assert.ok(JSON.stringify(turns().at(-1).env).includes(PAT_TOKEN), "alone, Pat's own token is there");
+  const added = await api("pat", "POST", `chats/${chat.id}/members`, { userIds: [people.jo.id] });
+  assert.equal(added.status, 200, JSON.stringify(added.body));
+  for (const who of ["pat", "jo"]) { assert.equal((await say(who, chat.id, `together ${who}`)).status, 200); holdsNoSecret(turns().at(-1).env, `${who}'s reply there`); }
+  const note = await api("pat", "POST", `chats/${chat.id}/messages`, { text: "Jo, can you check?", agent: false, mentions: [people.jo.id, people.sam.id] });
+  assert.equal(note.status, 200);
+  const told = async match => { for (let i = 0; i < 100; i++) { const found = pushes.filter(p => match.test(p.body)); if (found.length) return found; await new Promise(r => setTimeout(r, 30)); } return []; };
+  assert.deepEqual((await told(/added you to this chat/)).map(p => p.to), ["push-jo"]);
+  assert.deepEqual((await told(/can you check/)).map(p => p.to), ["push-jo"], "only people who can open the chat");
+  assert.equal((await api("jo", "DELETE", `chats/${chat.id}/members/${people.pat.id}`)).status, 403);
+  assert.equal((await api("jo", "DELETE", `chats/${chat.id}/members/${people.jo.id}`)).status, 200);
+  assert.equal((await api("jo", "GET", `chats/${chat.id}`)).status, 404, "left");
+});
+
 test("someone removed from the server loses what they saved, and no reply starts with it again", async () => {
   const chat = (await api("jo", "POST", "chats", {})).body.chat;
   setReply("Done");

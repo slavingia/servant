@@ -52,6 +52,7 @@ Alerts show who sent the message and what they said (owner's decision, 11/2):
 - Channel: **Jordan Lee in #general** / the message
 - Direct message: **Jordan Lee** / the message
 - Agent chat: **Agent · <chat title>** / the reply
+- Someone added you to an agent chat: **<chat title>** / Pat Tester added you to this chat. Someone @mentioned you in one: **Pat Tester in <chat title>** / the message. Only to the people named, and only while they can open the chat; the routing value is its `chatId`
 - Build notes: **Build N is out** / the notes
 - Code request: **Code needed** / *<device> is waiting for your <label> code* (never the code; see [code-requests.md](code-requests.md))
 - Case (a visitor wrote to the secure inbox): **Ana Ruiz · CASE-000001** / the message

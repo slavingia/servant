@@ -115,7 +115,7 @@ export function createChatMediaStore(file) {
     // A stored message's files as they were sent, to ask the agent about it again.
     resendable: id => db.prepare("SELECT name,mime,size,data,file,width,height FROM chat_attachments WHERE message_id=? ORDER BY rowid").all(String(id || ""))
       .map(({ data, file, ...a }) => withPictureSize({ ...a, data: Buffer.from(data), ...(file ? { file } : {}) })),
-    attachment: id => db.prepare("SELECT a.*,m.chat_id FROM chat_attachments a JOIN chat_messages m ON m.id=a.message_id WHERE a.id=?").get(id),
+    attachment: id => db.prepare("SELECT a.*,m.chat_id,m.at FROM chat_attachments a JOIN chat_messages m ON m.id=a.message_id WHERE a.id=?").get(id),
     preservableOne: rowId => {
       const row = db.prepare("SELECT * FROM chat_messages WHERE id=?").get(String(rowId));
       if (!row) return null;
