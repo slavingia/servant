@@ -90,7 +90,7 @@ function SessionNavigation() {
     <LiveProvider>
     {/* The lists start loading behind the launch screen, so the first screen can open with them. */}
     {!firstScreensIn ? <LaunchScreen /> : <>
-    <StatusBar style={paired && account?.banner?.message ? "dark" : (paired && wide) || pathname === "/welcome" || scheme === "dark" ? "light" : "dark"} />
+    <StatusBar style={paired && account?.banner?.message ? "dark" : pathname === "/welcome" || scheme === "dark" ? "light" : "dark"} />
     <AppChrome enabled={paired}>
     <Stack
       screenOptions={{
@@ -151,9 +151,10 @@ function SessionNavigation() {
         <Stack.Screen name="channel-info" options={{ title: "Details", ...childScreen }} />
         <Stack.Screen name="person/[id]" options={{ title: "", ...childScreen }} />
         <Stack.Screen name="files" options={{ title: "Files", ...childScreen }} />
-        <Stack.Screen name="project" options={{ title: "Project", ...childScreen }} />
+        <Stack.Screen name="project" options={{ title: "Project", ...sidebarScreen }} />
         <Stack.Screen name="app-preview" options={{ title: "App preview", ...childScreen }} />
-        <Stack.Screen name="chat/[id]" options={{ title: "", ...childScreen }} />
+        <Stack.Screen name="chats" options={{ headerShown: false }} />
+        <Stack.Screen name="chat/[id]" options={{ title: "", ...sidebarScreen }} />
         {/* Where a share from another app lands (share.tsx); the share waits natively through sign-in. */}
         <Stack.Screen name="share" options={{ title: "Send to agent", ...childScreen }} />
         <Stack.Screen name="feedback" options={{ title: "Send feedback", ...childScreen }} />

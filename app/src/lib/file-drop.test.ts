@@ -60,7 +60,7 @@ test("File drop is a place only for an owner whose server offers it", () => {
   assert.equal(reachable(place, { features: ALL_FEATURES, owner: true, fileDrop: true }), true);
   assert.equal(reachable(place, { features: ALL_FEATURES, owner: true }), false, "an owner of a server without the folder");
   assert.equal(reachable(place, { features: ALL_FEATURES, owner: false, fileDrop: true }), false, "never a member");
-  const labels = (fileDrop: boolean) => destinationGroups("sidebar", { features: ALL_FEATURES, owner: true, fileDrop }).flatMap(group => group.places.map(p => p.label));
+  const labels = (fileDrop: boolean) => destinationGroups({ features: ALL_FEATURES, owner: true, fileDrop }).flatMap(group => group.places.map(p => p.label));
   assert.ok(labels(true).includes("File drop"));
   assert.ok(!labels(false).includes("File drop"));
   assert.ok(omnibarShortcuts("file drop", true, ALL_FEATURES, true).some(item => item.path === "/file-drop"));

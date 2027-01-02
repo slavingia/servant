@@ -35,7 +35,7 @@ test("everything a chat needs is asked for at once, and the screen's first load 
 });
 
 test("your own list opens a chat as yours and starts its requests at the press", () => {
-  const tab = read("app/(tabs)/agent.tsx");
+  const tab = read("components/ChatList.tsx");
   const open = tab.slice(tab.indexOf("const openChat = "), tab.indexOf("const act = async"));
   assert.ok(open.indexOf("openingChat(account, chat.id, chat.readOnly === true);") < open.indexOf("router.push("), "the requests leave before navigating");
   // Yours unless the list itself says it is someone else's.
@@ -71,7 +71,7 @@ test("a new chat opens at once: the phone names it, shows it empty and the serve
   assert.ok(made.indexOf("keepChat(account, id, { info, messages: [], turns: [] });") < made.indexOf("router.push("), "the empty chat is ready before the screen opens");
   assert.match(made, /entry\.promise = makeChat\(account, id, entry\.options\);/);
   assert.match(made, /api\.newChat\(account, \{ \.\.\.options, id \}\)/);
-  for (const file of ["app/(tabs)/agent.tsx", "app/project.tsx", "components/Messaging.tsx"]) {
+  for (const file of ["components/ChatList.tsx", "app/project.tsx", "components/NewChat.tsx", "components/Messaging.tsx"]) {
     const src = read(file);
     assert.match(src, /openNewChat\(account/, `${file} opens new chats at once`);
     assert.doesNotMatch(src, /await api\.newChat\(/, `${file} doesn't wait for the server`);

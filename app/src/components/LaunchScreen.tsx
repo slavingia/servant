@@ -4,8 +4,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import shape from "../../launch-skeleton.json";
 import { isDesktop } from "../lib/desktop";
 import { useWideLayout } from "../lib/layout";
-import { onBrandTint, radius, space, createThemedStyles, useTheme } from "../lib/theme";
-import { Bars, HomeListBars, RecentBars, SidebarRowBars } from "./HomeSkeleton";
+import { radius, space, createThemedStyles, useTheme } from "../lib/theme";
+import { Bars, HomeListBars, SidebarRowBars } from "./HomeSkeleton";
 import { SIDEBAR_WIDTH } from "./Sidebar";
 import { Pulse } from "./Skeleton";
 
@@ -44,10 +44,8 @@ function PhoneLaunch() {
   );
 }
 
-const PLACES = 9;
-
-// The wide layout: the sidebar on the brand color (its workspace, search, places and sections, then you at
-// the foot), beside Home's title, its three ways to start, and Recent.
+// The wide layout: the sidebar (its server's name, New chat and Search, a project, chats, then People and you at the
+// foot) beside the New chat page's question and box.
 function WideLaunch() {
   const styles = useStyles();
   return (
@@ -55,29 +53,18 @@ function WideLaunch() {
       <View style={styles.sidebar}>
         {/* The Mac app's window controls sit over the sidebar's first 38 points (Sidebar.tsx `titlebar`). */}
         <View style={isDesktop() ? styles.titlebar : styles.browserTop} />
-        <Pulse style={styles.workspace}><View style={styles.workspaceMark} /><View style={[styles.onBrandLine, styles.workspaceName]} /></Pulse>
-        <Pulse style={styles.search} />
+        <Pulse style={styles.workspace}><View style={[styles.line, styles.workspaceName]} /></Pulse>
         <Pulse style={styles.places}>
-          <SidebarRowBars count={PLACES} />
-          <View style={[styles.onBrandLine, styles.sectionName]} />
-          <SidebarRowBars count={1} offset={3} />
-          <View style={[styles.onBrandLine, styles.sectionName]} />
-          <SidebarRowBars count={3} offset={5} />
+          <SidebarRowBars count={2} />
+          <View style={[styles.line, styles.sectionName]} />
+          <SidebarRowBars count={1} offset={1} />
+          <View style={[styles.line, styles.sectionName]} />
+          <SidebarRowBars count={3} glyph={false} />
         </Pulse>
-        <Pulse style={styles.you}>
-          <View style={styles.youPicture} />
-          <View style={styles.youLines}><View style={[styles.onBrandLine, styles.youName]} /><View style={[styles.onBrandLine, styles.youRole]} /></View>
-        </Pulse>
+        <Pulse style={styles.foot}><SidebarRowBars count={2} /></Pulse>
       </View>
       <View style={styles.pane}>
-        <View style={styles.column}>
-          <Pulse style={styles.titleBox}><View style={styles.title} /></Pulse>
-          <Pulse style={styles.actions}>
-            {[0, 1, 2].map(i => <View key={i} style={styles.action}><View style={styles.actionIcon} /><View style={styles.actionTitleBox}><View style={[styles.line, styles.actionTitle]} /></View></View>)}
-          </Pulse>
-          <Pulse style={styles.recentTitleBox}><View style={[styles.line, styles.recentTitle]} /></Pulse>
-          <Pulse><RecentBars /></Pulse>
-        </View>
+        <Pulse style={styles.column}><View style={styles.title} /><View style={styles.box} /></Pulse>
       </View>
     </View>
   );
@@ -96,37 +83,22 @@ const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   tabIcon: { position: "absolute", top: 9, width: 24, height: 24, borderRadius: radius.sm, backgroundColor: colors.line },
   tabLabel: { position: "absolute", top: 38, width: 32, height: 10, borderRadius: radius.sm, backgroundColor: colors.line },
 
-  wide: { flex: 1, flexDirection: "row", backgroundColor: colors.navy },
-  sidebar: { width: SIDEBAR_WIDTH, flexShrink: 0 },
+  wide: { flex: 1, flexDirection: "row", backgroundColor: colors.background },
+  sidebar: { width: SIDEBAR_WIDTH, flexShrink: 0, backgroundColor: colors.surface, borderRightWidth: StyleSheet.hairlineWidth, borderRightColor: colors.line },
   titlebar: { height: 38 },
-  browserTop: { height: space.sm },
-  onBrandLine: { height: 12, borderRadius: radius.sm, backgroundColor: onBrandTint.field },
-  // Sidebar.tsx `workspace` and the server menu's 30-point mark.
-  workspace: { height: 44, flexDirection: "row", alignItems: "center", gap: space.sm, paddingLeft: space.sm, marginBottom: space.xs },
-  workspaceMark: { width: 30, height: 30, borderRadius: radius.sm, backgroundColor: onBrandTint.field },
-  workspaceName: { width: 84, height: 14 },
-  search: { height: 34, marginHorizontal: space.sm, marginBottom: space.sm, borderRadius: radius.pill, backgroundColor: onBrandTint.field },
+  browserTop: { height: space.xxs },
+  line: { height: 12, borderRadius: radius.sm, backgroundColor: colors.line },
+  // Sidebar.tsx `workspace`, a 44-point row, then its rows.
+  workspace: { height: 44, justifyContent: "center", paddingLeft: space.md },
+  workspaceName: { width: 96, height: 14 },
   places: { flex: 1, paddingHorizontal: space.xs, overflow: "hidden" },
   // A section's name: 16 points above it, a 26-point line, 2 below (Sidebar.tsx `section`).
   sectionName: { width: 56, height: 10, marginTop: space.lg, marginBottom: space.sm, marginLeft: space.xs },
-  // You at the foot, under the Deep work switch's 40 points.
-  you: { flexDirection: "row", alignItems: "center", gap: space.sm, margin: space.xs, padding: space.xs },
-  youPicture: { width: 30, height: 30, borderRadius: radius.pill, backgroundColor: onBrandTint.field },
-  youLines: { gap: space.xs },
-  youName: { width: 76, height: 10 },
-  youRole: { width: 44, height: 8 },
+  foot: { padding: space.xs, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
 
-  // AppChrome.tsx `widePane`, which meets the sidebar in a straight edge, and DesktopHome.tsx.
-  pane: { flex: 1, minWidth: 0, alignItems: "center", paddingHorizontal: space.lg, paddingTop: space.xxl, backgroundColor: colors.background, overflow: "hidden" },
-  column: { width: "100%", maxWidth: 680 },
-  line: { height: 12, borderRadius: radius.sm, backgroundColor: colors.line },
-  titleBox: { height: 34, justifyContent: "center" },
-  title: { width: 132, height: 24, borderRadius: radius.sm, backgroundColor: colors.line },
-  actions: { flexDirection: "row", gap: space.sm, marginTop: space.lg },
-  action: { flex: 1, minWidth: 0, padding: space.md, borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
-  actionIcon: { width: 32, height: 32, borderRadius: radius.md, backgroundColor: colors.line, marginBottom: space.sm },
-  actionTitleBox: { height: 22, justifyContent: "center" },
-  actionTitle: { width: "58%" },
-  recentTitleBox: { height: 18, justifyContent: "center", marginTop: space.xl, marginBottom: space.xs },
-  recentTitle: { width: 48, height: 10 },
+  // NewChat.tsx: the question, then the message box.
+  pane: { flex: 1, minWidth: 0, alignItems: "center", justifyContent: "center", paddingHorizontal: space.side, paddingBottom: space.xxl * 2, overflow: "hidden" },
+  column: { width: "100%", maxWidth: 728, alignItems: "center", gap: space.lg },
+  title: { width: 320, height: 28, maxWidth: "80%", borderRadius: radius.sm, backgroundColor: colors.line },
+  box: { width: "100%", height: 94, borderRadius: radius.lg + 4, borderWidth: 1, borderColor: colors.line },
 }));

@@ -14,9 +14,11 @@ const files = fs.readdirSync(root, { recursive: true, encoding: "utf8" }).filter
 // file: [how many line limits it may have, why they are previews and not content]
 const PREVIEWS: Record<string, [number, string]> = {
   "components/Messaging.tsx": [4, "a conversation row's last message, the message being acted on in a sheet, the dictation line, and the first message a reply shown in the conversation answers (the thread has all of it)"],
-  "app/(tabs)/agent.tsx": [2, "an agent chat row's last line; the chat opens in full"],
+  "components/ChatList.tsx": [2, "an agent chat row's last line; the chat opens in full"],
   "app/inbox.tsx": [2, "a case row's last message and next action; each opens its full conversation or task"],
   "app/inbox/[id].tsx": [1, "the next follow-up preview; View follow-ups opens the full task"],
+  "components/Sidebar.tsx": [1, "a chat's name in the sidebar; its page shows all of it"],
+  "app/project.tsx": [1, "the last message under a chat's name; the chat shows all of it"],
   "components/Omnibar.tsx": [1, "a search result's snippet; the result opens in full"],
   "app/saved.tsx": [2, "the source message and recording summary under a work log entry; Open message and Open note show them in full"],
   "components/SavedTaskRow.tsx": [1, "a saved message, with a control to show all of it"],

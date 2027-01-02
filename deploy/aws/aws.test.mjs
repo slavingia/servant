@@ -88,6 +88,8 @@ test("the gate lets in the named people the load balancer signed for, and nobody
   }
   assert.equal((await (await get("/v1/server")).json()).error.code, "sign_in_again");
   assert.equal((await get(`/l/${"a".repeat(32)}/`)).status, 200, "a preview's own token is Servant's to check");
+  for (const route of ["/", "/?chat=1"]) assert.equal(await (await get(route, token())).text(), "the app", "the address by itself is the app");
+  for (const route of ["/?code=abc", "/?__l=abc"]) assert.equal(await (await get(route, token())).text(), "servant", "an invite and a preview are Servant's");
   assert.equal((await get(`/l/${"a".repeat(32)}/../../v1/server`)).status, 403);
   assert.equal(await (await get("/some/screen", token())).text(), "the app"); assert.equal((await get("/admin/x", token())).status, 404);
   await get("/v1/x", token(), { cookie: "AWSELBAuthSessionCookie-0=abc; theme=dark", "x-forwarded-for": "6.6.6.6, 198.51.100.7", "x-servant-admin": "1" });
@@ -101,10 +103,10 @@ test("the team file is checked in plain words, and becomes Servant's settings wi
   for (const [change, said] of [[{ people: [] }, /"people"/], [{ people: ["a.b@example.gov", "ab@example.gov"] }, /dots/], [{ model: "global.anthropic.claude-x" }, /United States/], [{ certificateArn: "arn:x" }, /either/], [{ stack: "Bad Name" }, /"stack"/], [{ token: "x" }, /doesn't belong/], [{ name: 'a"b' }, /"name"/]]) assert.match(problems({ ...example, ...change }).join("\n"), said);
   const data = fs.mkdtempSync(path.join(os.tmpdir(), "settings-")); t.after(() => fs.rmSync(data, { recursive: true }));
   const read = name => JSON.parse(fs.readFileSync(path.join(data, name), "utf8")), run = team => configure({ team, publicUrl: "https://servant.example.gov", data, memoryGb: 15.4 });
-  run(example); assert.equal(read("config.json").livePrototypes.max, 3); assert.equal(read("config.json").publicUrl, "https://servant.example.gov"); assert.deepEqual(read("projects.json").projects[0].access, { merge: [], write: ["*"], read: [] });
+  run(example); assert.deepEqual(read("config.json").features, { channels: false, directMessages: false, secureInbox: false }); assert.equal(read("config.json").livePrototypes.max, 3); assert.equal(read("config.json").publicUrl, "https://servant.example.gov"); assert.deepEqual(read("projects.json").projects[0].access, { merge: [], write: ["*"], read: [] });
   const all = read("projects.json"); all.projects[0].owners = ["usr_pat"]; all.projects.push({ id: "theirs", name: "Made in the app" }); fs.writeFileSync(path.join(data, "projects.json"), JSON.stringify(all));
-  fs.writeFileSync(path.join(data, "config.json"), JSON.stringify({ ...read("config.json"), banner: "Hello" }));
-  run({ ...example, name: "New name" }); assert.equal(read("config.json").banner, "Hello"); assert.equal(read("config.json").name, "New name"); assert.deepEqual(read("projects.json").projects.map(p => p.id), ["example-app", "theirs"]); assert.deepEqual(read("projects.json").projects[0].owners, ["usr_pat"]);
+  fs.writeFileSync(path.join(data, "config.json"), JSON.stringify({ ...read("config.json"), banner: "Hello", features: { channels: true } }));
+  run({ ...example, name: "New name" }); assert.equal(read("config.json").banner, "Hello"); assert.deepEqual(read("config.json").features, { channels: true, directMessages: false, secureInbox: false }, "what an owner turned on stays on"); assert.equal(read("config.json").name, "New name"); assert.deepEqual(read("projects.json").projects.map(p => p.id), ["example-app", "theirs"]); assert.deepEqual(read("projects.json").projects[0].owners, ["usr_pat"]);
   assert.equal(agentHome(example).config.model, example.model);
 });
 

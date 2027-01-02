@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
-import { darkColors, lightColors, onBrandTint } from "./theme-colors.ts";
+import { darkColors, lightColors } from "./theme-colors.ts";
 
 const require = createRequire(import.meta.url);
 const app = path.join(import.meta.dirname, "../..");
@@ -111,15 +111,13 @@ test("the web page shows the same shapes before its script loads", () => {
   assert.deepEqual(drawn, markup, "public/index.html draws launch-skeleton.json's bars");
   assert.match(page, new RegExp(`#launch \\.rule \\{ left: 0; right: 0; top: ${shape.dividerY}px; height: 1px;`));
 
-  // The page's colors in each appearance, the brand color behind the sidebar, and its one strength of white.
+  // The page's colors in each appearance and the sidebar's.
   const { light, dark } = shape.colors;
-  assert.ok(page.includes(`html { background: ${light.background}; color-scheme: light; --page: ${light.background}; --bar: ${light.bar}; }`));
-  assert.ok(page.includes(`html { background: ${dark.background}; color-scheme: dark; --page: ${dark.background}; --bar: ${dark.bar}; }`));
-  assert.ok(page.includes(`#launch .wide { display: none; position: absolute; inset: 0; background: ${lightColors.navy}; }`));
-  assert.equal(lightColors.navy, darkColors.navy, "the sidebar is the same in light and dark");
-  assert.ok(page.includes(`--bar: ${onBrandTint.field}; }`));
+  assert.ok(page.includes(`html { background: ${light.background}; color-scheme: light; --page: ${light.background}; --bar: ${light.bar}; --side: ${lightColors.surface}; }`));
+  assert.ok(page.includes(`html { background: ${dark.background}; color-scheme: dark; --page: ${dark.background}; --bar: ${dark.bar}; --side: ${darkColors.surface}; }`));
+  assert.match(page, /#launch \.side \{[^}]*background: var\(--side\);/);
   const colors = new Set(page.match(/#[0-9A-Fa-f]{6}\b|rgba?\([^)]*\)/g));
-  assert.deepEqual([...colors].sort(), [light.background, light.bar, dark.background, dark.bar, lightColors.navy, onBrandTint.field].sort(), "no color of its own");
+  assert.deepEqual([...colors].sort(), [light.background, light.bar, dark.background, dark.bar, lightColors.surface, darkColors.surface].sort(), "no color of its own");
 
   // The wide layout starts where the app's does, with the app's sidebar.
   const wide = Number(read("src/lib/layout.ts").match(/WIDE_LAYOUT_MIN_WIDTH = (\d+)/)![1]);

@@ -1,125 +1,131 @@
 import { useCallback, useState } from "react";
-import { AppState, Pressable, StyleSheet, Text, View } from "react-native";
+import { AppState, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router, Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { Button } from "../components/Button";
+import { ChatMarks, chatPeople } from "../components/ChatMark";
+import { Documents } from "../components/Documents";
 import { IssueBoard } from "../components/IssueBoard";
 import { LivePreview } from "../components/LivePreview";
-import { Documents } from "../components/Documents";
 import { LogView } from "../components/LogView";
-import { useWideLayout } from "../lib/layout";
-import { rememberProject } from "../lib/projects-store";
-import { api, ServerError, type Project } from "../lib/server";
-import { useSession } from "../lib/session";
-import { radius, space, typography, createThemedStyles, pressedDim } from "../lib/theme";
+import { StartChat } from "../components/NewChat";
 import { ServeLoader } from "../components/ServeLoader";
-import { Button } from "../components/Button";
+import { openingChat } from "../lib/chat-cache";
+import { useChatLists } from "../lib/chats-store";
+import { useWideLayout } from "../lib/layout";
 import { openNewChat } from "../lib/new-chat";
+import { rememberProject, useProjects } from "../lib/projects-store";
+import { api, ServerError, type Chat, type Project } from "../lib/server";
+import { useSession } from "../lib/session";
+import { chatLine, chatMark, chatTitle, markWords, projectChats } from "../lib/sidebar-chats";
+import { createThemedStyles, space, typography } from "../lib/theme";
+import { shortTime } from "../lib/time-label";
 
-// Log first. ?tab= opens one directly; links from before (releases, chats, about) open the Log.
-// Only tabs with something in them show: Issues when the repo has issue files, Log when it has a line, Preview
-// when the project says how to run its app or has an exported app preview, Documents always (the project's
-// architecture, security and other documents, docs/projects.md#documents). One tab alone shows no tab bar.
-const TABS = ["log", "issues", "documents", "preview"] as const;
-type Tab = typeof TABS[number];
-const isTab = (v: unknown): v is Tab => TABS.includes(v as Tab);
+// One project: a box that starts a chat in it, and its chats. Its app, running from the server's own checkout of main
+// (docs/live-prototyping.md#preview-of-local-main), is one press away. ?tab= and ?page= open the app, or what links
+// from before open: the project's documents, issues and log.
+const PARTS = ["preview", "documents", "issues", "log"] as const;
+type Part = typeof PARTS[number];
 
-// One project: its repo's GitHub issues as a board (filtered by release), its log, and its app running live from the
-// server's own checkout of main (docs/live-prototyping.md#preview-of-local-main).
 export default function ProjectScreen() {
   const styles = useStyles();
   const { account } = useSession();
   const wide = useWideLayout();
-  const { id, tab: wanted, page: docPage } = useLocalSearchParams<{ id: string; tab?: string; page?: string }>();
+  const { id, tab, page: docPage } = useLocalSearchParams<{ id: string; tab?: string; page?: string }>();
+  const known = useProjects()?.list.find(p => p.id === id);
   // What's loaded is tagged with its project id, so moving to another project (the sidebar) starts clean.
   const [page, setPage] = useState<{ id: string; project: Project; hasPreview: boolean } | null>(null);
-  // Which tabs have something in them, so only those show: any issue files, any line of the log.
-  const [content, setContent] = useState<{ id: string; issues: boolean; log: boolean } | null>(null);
-  const [picked, setPicked] = useState<{ id: string; tab: Tab } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const project = page && page.id === id ? page.project : null;
+  const [failed, setFailed] = useState<{ id: string; message: string } | null>(null);
+  const loaded = page?.id === id ? page : null, project = loaded?.project ?? known;
+  const error = failed?.id === id ? failed.message : null;
+  const lists = useChatLists();
 
   const load = useCallback(async () => {
     if (!account || !id) return;
     try {
-      const detail = await api.project(account, String(id));
-      const p = detail.project;
-      setPage({ id: String(id), project: p, hasPreview: !!detail.appPreview });
-      const [board, log] = await Promise.all([
-        api.projectIssues(account, String(id)).catch(() => undefined),
-        api.logTimeline(account, { project: String(id), days: 1 }).catch(() => undefined),
-      ]);
-      // A probe that failed keeps what was known (or shows the tab), so a bad moment doesn't hide one.
-      setContent(prev => {
-        const was = prev?.id === String(id) ? prev : null;
-        return { id: String(id), issues: board === undefined ? was?.issues ?? true : !!board?.issues.length, log: log === undefined ? was?.log ?? true : log.days.length > 0 };
-      });
-      rememberProject(p, account);
-      setError(null);
-    } catch (e) { setError(e instanceof ServerError ? e.message : "Couldn't load this project"); }
+      const detail = await api.project(account, id);
+      setPage({ id, project: detail.project, hasPreview: !!detail.appPreview });
+      rememberProject(detail.project, account);
+      setFailed(null);
+    } catch (e) { setFailed({ id, message: e instanceof ServerError ? e.message : "Couldn't load this project" }); }
   }, [account, id]);
-  // Teammates' changes show up while the page is open: re-read every few seconds.
+  // Teammates' changes show up while the page is open.
   useFocusEffect(useCallback(() => {
     void load();
     const timer = setInterval(() => { if (AppState.currentState === "active") void load(); }, 5000);
     return () => clearInterval(timer);
   }, [load]));
   if (!account) return null;
-
-  const has = content && content.id === id ? content : null;
-  if (!project || !has) return <View style={styles.root}><Stack.Screen options={{ title: "Project" }} />
+  if (!project) return <View style={styles.root}><Stack.Screen options={{ title: "Project", headerRight: undefined }} />
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : <ServeLoader style={{ marginTop: space.xxl }} />}
   </View>;
 
-  const { hasPreview } = page!;
-  const filled = TABS.filter(t => t === "preview" ? !!project.live || hasPreview : t === "documents" ? true : has[t]);
-  // Nothing anywhere yet: the Log, with its empty state, and no tab bar.
-  // Documents always shows, so a project with nothing else yet still has its Log beside it.
-  const tabs: Tab[] = filled.some(t => t !== "documents") ? filled : ["log", "documents"];
-  // A link to one of the project's documents (?page=) opens the Documents tab.
-  const asked: Tab = picked?.id === id ? picked.tab : isTab(wanted) ? wanted : docPage ? "documents" : "log";
-  const shown: Tab = tabs.includes(asked) ? asked : tabs[0]!;
-  const labels: Record<Tab, string> = { issues: "Issues", log: "Log", documents: "Documents", preview: "Preview" };
-  // Something said about the preview (a comment, edits) becomes a new agent chat in this project, written out and waiting to be sent.
-  const ask = (text: string) => { openNewChat(account, { projectId: project.id }, {}, text); };
-  return (
-    <View style={styles.root}>
-      <Stack.Screen options={{ title: project.name }} />
-      {tabs.length < 2 && !error && !(shown === "preview" && (hasPreview || (project.live && project.canWrite))) ? null : <View style={styles.header}>
-        {tabs.length < 2 ? null : <View accessibilityRole="tablist" style={styles.tabs}>
-          {tabs.map(key => <Pressable key={key} testID={`project-tab-${key}`} accessibilityRole="tab" accessibilityState={{ selected: shown === key }} aria-selected={shown === key} onPress={() => setPicked({ id: String(id), tab: key })} style={({ pressed }) => [styles.tab, shown === key && styles.tabOn, pressed && pressedDim]}>
-            <Text style={[styles.tabText, shown === key && styles.tabTextOn]}>{labels[key]}</Text>
-          </Pressable>)}
-        </View>}
-        {error ? <Text accessibilityRole="alert" style={styles.inlineError}>{error}</Text> : null}
-        {shown === "preview" && (hasPreview || (project.live && project.canWrite)) ? <View style={styles.previewActions}>
-          {/* A chat with the app running beside it, from a checkout of its own (docs/live-prototyping.md). It starts a
-              development server on the server's computer, so it is for people who can write in the project. */}
-          {project.live && project.canWrite ? <Button testID="prototype-the-app" label="Prototype a change" kind="secondary" compact
-            onPress={() => { setError(null); openNewChat(account, { projectId: project.id, mode: "live" }); }} /> : null}
-          {hasPreview ? <Button testID="open-app-preview" label="Open app preview" kind="secondary" compact
-            onPress={() => router.push({ pathname: "/app-preview", params: { id: project.id } })} /> : null}
-        </View> : null}
-      </View>}
-      {shown === "documents" ? <Documents key={project.id} account={account} projectId={project.id} />
-        : shown === "log" ? <LogView key={project.id} account={account} params={{ project: project.id }} fixed />
-        : shown === "preview" ? (project.live
-          ? <LivePreview key={project.id} account={account} projectId={project.id} stacked={!wide} readOnly={false} onAsk={ask} />
-          : <Text style={styles.empty}>This project's app is exported, not run live. Open app preview shows what was on main when it was built.</Text>)
-        : <IssueBoard key={project.id} account={account} project={project} />}
+  const part: Part | null = PARTS.find(p => p === tab) ?? (docPage ? "documents" : null);
+  const hasApp = !!project.live || !!loaded?.hasPreview;
+  const seeApp = () => project.live ? router.setParams({ tab: "preview" }) : router.push({ pathname: "/app-preview", params: { id: project.id } });
+  const header = part ? <Button testID="project-chats" label="Show chats" kind="secondary" compact onPress={() => router.setParams({ tab: undefined, page: undefined })} />
+    : hasApp ? <Button testID="project-app" label="See the app" kind="secondary" compact onPress={seeApp} /> : null;
+  const chats = lists && projectChats(lists.mine, lists.others, project.id);
+  const open = (chat: Chat) => {
+    openingChat(account, chat.id, chat.readOnly === true);
+    router.push({ pathname: "/chat/[id]", params: { id: chat.id, title: chat.title, ...(chat.readOnly ? { readOnly: "1", author: chat.author?.name ?? "" } : { mine: "1" }) } });
+  };
+  return <View style={styles.root}>
+    <Stack.Screen options={{ title: project.name, headerRight: header ? () => <View style={styles.headerRight}>{header}</View> : undefined }} />
+    {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+    {part === "documents" ? <Documents key={project.id} account={account} projectId={project.id} />
+      : part === "log" ? <LogView key={project.id} account={account} params={{ project: project.id }} fixed />
+      : part === "issues" ? <IssueBoard key={project.id} account={account} project={project} />
+      : part === "preview" ? (project.live
+        // Something said about the app becomes a new chat in this project, written out and waiting to be sent.
+        ? <LivePreview key={project.id} account={account} projectId={project.id} stacked={!wide} readOnly={false} onAsk={text => openNewChat(account, { projectId: project.id }, {}, text)} />
+        : <Text style={styles.nothing}>This project doesn't say how to run its app.</Text>)
+      : <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.page, wide && styles.pageWide]}>
+        <View style={styles.column}>
+          {project.description ? <Text style={styles.description}>{project.description}</Text> : null}
+          <StartChat key={project.id} placeholder={`Start a chat in ${project.name}`} draftKey={`project:${project.id}`} choice={project.id} />
+          <Text accessibilityRole="header" style={styles.section}>Chats</Text>
+          {!chats ? <ServeLoader accessibilityLabel="Loading chats" style={{ marginTop: space.lg }} />
+            : chats.length ? chats.map(chat => <ChatRow key={chat.id} chat={chat} onPress={() => open(chat)} />)
+            : <Text style={styles.nothing}>No chats yet. Yours, and the ones people share with this project, will be here.</Text>}
+        </View>
+      </ScrollView>}
+  </View>;
+}
+
+function ChatRow({ chat, onPress }: { chat: Chat; onPress: () => void }) {
+  const styles = useStyles();
+  const mark = chatMark(chat), title = chatTitle(chat), people = chatPeople(chat), line = chatLine(chat), unread = mark === "unread";
+  return <Pressable testID={`project-chat-${chat.id}`} accessibilityRole="button" onPress={onPress}
+    accessibilityLabel={`${title}${mark ? `, ${markWords[mark]}` : ""}${people.length ? `, with ${people.map(p => p.name).join(", ")}` : ""}${line ? `. ${line}` : ""}`}
+    style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}>
+    <View style={styles.copy}>
+      <Text style={[styles.title, unread && styles.titleUnread]}>{title}</Text>
+      {line ? <Text numberOfLines={1} style={styles.line}>{line}</Text> : null}
     </View>
-  );
+    <View style={styles.end}>
+      <Text style={styles.when}>{shortTime(chat.updatedAt)}</Text>
+      <View style={styles.marks}><ChatMarks chat={chat} /></View>
+    </View>
+  </Pressable>;
 }
 
 const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.background },
+  headerRight: { paddingRight: space.side },
   error: { ...typography.caption, color: colors.red, marginHorizontal: space.side, marginVertical: space.sm },
-  inlineError: { ...typography.caption, color: colors.red, marginTop: space.xs },
-  previewActions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: space.xs, marginTop: space.sm },
-  // The same segmented control as Files.
-  header: { paddingHorizontal: space.side, paddingTop: space.sm, paddingBottom: space.xs },
-  tabs: { flexDirection: "row", backgroundColor: colors.surface, borderRadius: radius.pill, padding: 3, width: "100%", maxWidth: 400, alignSelf: "center" },
-  tab: { flex: 1, minHeight: 44, alignItems: "center", justifyContent: "center", borderRadius: radius.pill, paddingHorizontal: space.xs },
-  tabOn: { backgroundColor: colors.background, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
-  tabText: { ...typography.captionStrong, color: colors.muted },
-  tabTextOn: { color: colors.ink },
-  empty: { ...typography.caption, color: colors.muted, marginHorizontal: space.side, marginVertical: space.sm },
+  page: { alignItems: "center", paddingTop: space.md, paddingBottom: space.xxl },
+  pageWide: { paddingTop: space.xxl },
+  column: { width: "100%", maxWidth: 768 },
+  description: { ...typography.body, color: colors.muted, paddingHorizontal: space.side, marginBottom: space.md },
+  section: { ...typography.label, color: colors.muted, paddingHorizontal: space.side, marginTop: space.lg, marginBottom: space.xxs },
+  nothing: { ...typography.body, color: colors.muted, paddingHorizontal: space.side, paddingVertical: space.sm },
+  row: { minHeight: 60, flexDirection: "row", alignItems: "center", gap: space.md, paddingVertical: space.sm, marginHorizontal: space.side, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
+  rowPressed: { backgroundColor: colors.surface },
+  copy: { flex: 1, minWidth: 0 },
+  title: { ...typography.body, color: colors.ink },
+  titleUnread: { ...typography.bodyStrong },
+  line: { ...typography.caption, color: colors.muted, marginTop: space.xxs },
+  end: { alignItems: "flex-end", gap: space.xxs },
+  when: { ...typography.meta, color: colors.muted },
+  marks: { minHeight: 18, flexDirection: "row", alignItems: "center", gap: space.xxs },
 }));

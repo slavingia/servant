@@ -67,27 +67,6 @@ export const APP_ICON_COLOR = "#112E51";
 // filled button (ServeLoader, SendBall). This is the shadow it rests on, the same in both appearances.
 export const BALL_SHADOW = "#000000";
 
-// White at set strengths on the brand color: the wide layout's sidebar and the phone's header bar, which are the
-// same in light and dark. One scale, so a row under the pointer, the open page and the search field are the same
-// step wherever they appear. brandSurface below keeps `muted` readable on `selected`.
-export const onBrandTint = {
-  muted: "rgba(255,255,255,0.72)",
-  border: "rgba(255,255,255,0.45)",
-  hover: "rgba(255,255,255,0.12)",
-  field: "rgba(255,255,255,0.18)",
-  selected: "rgba(255,255,255,0.2)",
-  pressed: "rgba(255,255,255,0.26)",
-  track: "rgba(255,255,255,0.3)",
-  // An unread count: a darker navy pill under white numbers, quieter than a white pill on the sidebar.
-  badge: "rgba(0,0,0,0.32)",
-} as const;
-
-// A list's scrollbar on the brand color (the wide layout's sidebar), as CSS `scrollbar-color`: thumb, then track.
-// Where a browser draws scrollbars that take room (Windows), it drew its own light gray bar down the navy. The
-// thumb is the supporting-label white, which brandSurface below keeps readable on any brand color, and there is
-// no track, so the brand color shows through. The bar keeps the width the person's system gives it.
-export const onBrandScrollbar = `${onBrandTint.muted} transparent`;
-
 export const darkColors: ThemeColors = {
   ...lightColors,
   blue: "#80C7FF",

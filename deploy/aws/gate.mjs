@@ -88,6 +88,8 @@ export function createGate({ who, people, web = "", upstreamPort = 8787, tls, lo
     }
     if (/^\/admin(\/|$)/.test(pathname)) { res.writeHead(404); return res.end(); }
     if (page && (/^\/(_expo|assets)\//.test(pathname) || ["/sw.js", "/favicon.ico"].includes(pathname)) && !/[?&]__l=/.test(req.url)) { const at = file(pathname); if (at) return sendFile(req, res, at); }
+    // The address by itself is the app. Servant's own page there is for an invite (?code=) and a live preview (?__l=).
+    if (page && pathname === "/" && !/[?&](code|__l)=/.test(req.url)) { const at = file("/index.html"); if (at) return sendFile(req, res, at); }
     const upstream = http.request({ host: "127.0.0.1", port: upstreamPort, method: req.method, path: req.url, headers: headersFor(req), agent: false }, incoming => {
       // An address Servant doesn't know is a screen of the browser app, which routes it itself.
       if (incoming.statusCode === 404 && page && !/^\/(v1|api|l|p|a|ota)\//.test(pathname) && !/[?&]__l=/.test(req.url)) {

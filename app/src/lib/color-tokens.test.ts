@@ -1,11 +1,10 @@
 // Colors that sat outside the palette (docs/design-system.md, "Color"). Three different colors dimmed the page
-// behind a dialog, a sheet and search, and the navy one lightened a dark page instead of dimming it. Nine strengths
-// of white were written out in the sidebar, search, the server switcher and Deep work.
+// behind a dialog, a sheet and search, and the navy one lightened a dark page instead of dimming it.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { darkColors, lightColors, onBrandTint, APP_ICON_COLOR } from "./theme-colors.ts";
+import { darkColors, lightColors, APP_ICON_COLOR } from "./theme-colors.ts";
 
 const root = path.join(import.meta.dirname, "..");
 const read = (file: string) => fs.readFileSync(path.join(root, file), "utf8");
@@ -25,12 +24,11 @@ test("one scrim dims the page behind every dialog, sheet, menu and search", () =
   for (const file of sources) assert.doesNotMatch(read(file), /rgba\(17,\s*46,\s*81|rgba\(0,\s*0,\s*0,\s*0\.35\)|rgba\(20,\s*30,\s*45/, `${file} dims the page with a color of its own`);
 });
 
-test("white on the brand color comes from one scale", () => {
-  assert.deepEqual(onBrandTint, { muted: "rgba(255,255,255,0.72)", border: "rgba(255,255,255,0.45)", hover: "rgba(255,255,255,0.12)", field: "rgba(255,255,255,0.18)", selected: "rgba(255,255,255,0.2)", pressed: "rgba(255,255,255,0.26)", track: "rgba(255,255,255,0.3)", badge: "rgba(0,0,0,0.32)" });
-  for (const file of ["components/Sidebar.tsx", "components/Omnibar.tsx", "components/ServerSwitcher.tsx", "components/DeepWorkSwitch.tsx"]) {
-    assert.doesNotMatch(read(file), /rgba\(255,\s*255,\s*255/, `${file} writes out a white of its own`);
-    assert.match(read(file), /onBrandTint\./, file);
+test("the sidebar is a page like any other: it follows light and dark and has no colors of its own", () => {
+  for (const file of ["components/Sidebar.tsx", "components/Omnibar.tsx", "components/ServerSwitcher.tsx", "components/HomeSkeleton.tsx", "components/LaunchScreen.tsx"]) {
+    assert.doesNotMatch(read(file), /rgba\(|colors\.(navy|onBrand)\b/, file);
   }
+  assert.match(read("components/Sidebar.tsx"), /root: \{ width: SIDEBAR_WIDTH, flexShrink: 0, backgroundColor: colors\.surface,/);
 });
 
 test("the usage page uses palette colors only", () => {

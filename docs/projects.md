@@ -2,7 +2,7 @@
 
 A project is a body of work the team shares: a name and a line of description, notes and reference files that every agent chat in it sees, usually a GitHub repo and the path on the owner's Mac where the agent works on it, the rules both people and the agent follow, who can read, write or merge, and its releases: what ships when, and who owns each step of each item.
 
-Projects replaced folders (November 2026). Agent chats belong to a project instead of a folder, and sharing a chat with the project replaces sharing it with a folder. In the app, projects sit in the sidebar above Channels (on phones, a **Projects** section at the top of Home), and the Agent tab's New chat picker offers them. A project's page has three tabs: **Log** (first: the project's log, [log.md](log.md)), **Issues** (the repo's issues as a board, one column per release, with a row of releases to show just one) and **Preview** (the app running live from the server's own checkout of main, [live-prototyping.md](live-prototyping.md#preview-of-local-main); only for a project with a `live` block or an exported app preview). Its settings (description, workflow, repo, rules, stages, releases, people, notes, files, shortcuts, outside reviewers) have no screen of their own any more (December 2026): ask Agent, or edit `projects.json`. The sections below that describe the old **Releases** and **About** tabs describe the data, which is unchanged.
+Projects replaced folders (November 2026). Agent chats belong to a project instead of a folder, and sharing a chat with the project replaces sharing it with a folder. In the app, projects sit in the sidebar above your chats (on phones, a **Projects** section at the top of Home), and the Agent tab's New chat picker offers them. A project's page is a message box that starts a chat in it, and its chats below: yours, and the ones other people shared with the project, with everyone or with you. **See the app** opens the app running live from the server's own checkout of main ([live-prototyping.md](live-prototyping.md#preview-of-local-main)); it is there for a project with a `live` block or an exported app preview. The project's log, issues and documents have no tab any more; links to them still open (`/project?id=<id>&tab=log`, `&tab=issues`, `&tab=documents`). Its settings (description, workflow, repo, rules, stages, releases, people, notes, files, shortcuts, outside reviewers) have no screen of their own any more (December 2026): ask Agent, or edit `projects.json`. The sections below that describe the old **Releases** and **About** tabs describe the data, which is unchanged.
 
 ## Where projects live
 
@@ -78,7 +78,7 @@ Who can do what: anyone who can read sees releases; anyone who can write adds, r
 
 ## Issues
 
-A project with a `repo` gets an **Issues** tab: a board of the repo's issues, one column per release. It reads the issues from Markdown files in the repo's `issues/` folder on the default branch (not GitHub Issues, which a repo may have turned off), one file per issue named `<number>-<slug>.md`. Each file opens with a frontmatter block, one field per line, values as JSON where they need quoting:
+A project with a `repo` has a board of its issues at `/project?id=<id>&tab=issues`, one column per release. It reads the issues from Markdown files in the repo's `issues/` folder on the default branch (not GitHub Issues, which a repo may have turned off), one file per issue named `<number>-<slug>.md`. Each file opens with a frontmatter block, one field per line, values as JSON where they need quoting:
 
 ```
 ---
@@ -134,8 +134,8 @@ For one release the old `/v1/folders` routes answer as projects under the old na
 **Documents** (called Wiki before 12/4), in the sidebar and on **You**, keeps the team's written pages: handbooks and
 guides for the whole workspace, and each project's architecture, security notes, specs and decisions next to the
 project itself rather than in its repository. The list has one section per place: **Workspace** first (with the
-built-in Abbreviations page), then every project that has documents or that you can write to. A project's own page
-has a **Documents** tab with just its documents; `/project?id=<id>&page=<pageId>` opens one there. The old `/wiki`
+built-in Abbreviations page), then every project that has documents or that you can write to. `/project?id=<id>&tab=documents`
+has just one project's documents, and `/project?id=<id>&page=<pageId>` opens one there. The old `/wiki`
 address opens `/documents`.
 
 Pages nest under one another up to six levels, and a subpage always lives in its parent's place. Pages are added

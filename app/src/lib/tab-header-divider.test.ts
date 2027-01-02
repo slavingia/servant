@@ -15,8 +15,8 @@ const style = (file: string, key: string) => {
 const HEADERS: [string, string][] = [
   ["components/ChannelList.tsx", "filters"],
   ["app/(tabs)/messages.tsx", "filters"],
-  ["app/(tabs)/agent.tsx", "filters"],
-  ["app/(tabs)/agent.tsx", "markAll"],
+  ["components/ChatList.tsx", "filters"],
+  ["components/ChatList.tsx", "markAll"],
   ["app/(tabs)/members.tsx", "sorts"],
 ];
 
@@ -37,5 +37,5 @@ test("a row of three pills wraps when the screen is narrower than they are", () 
   // People sorts by Name, Last seen and Org chart; Agent shows Active, the team's chats and Archived. At 320 points
   // the third pill was cut off at the edge, with no way to scroll to it.
   assert.match(style("app/(tabs)/members.tsx", "sorts"), /flexWrap: "wrap"/);
-  assert.match(style("app/(tabs)/agent.tsx", "filters"), /flexWrap: "wrap"/);
+  assert.match(style("components/ChatList.tsx", "filters"), /flexWrap: "wrap"/);
 });

@@ -22,22 +22,19 @@ test("every flag is on unless the server said exactly false", () => {
   assert.ok(!sameFeatures(normalizeFeatures({ channels: false }), ALL_FEATURES));
 });
 
-test("tabs: Home first with channels; the agent first without; People stays unless Deep work hides it; You always stays", () => {
-  assert.deepEqual(tabsFor(ALL_FEATURES), ["channels", "messages", "agent", "members", "you"]);
-  assert.deepEqual(tabsFor({ ...ALL_FEATURES, directMessages: false }), ["channels", "agent", "members", "you"]);
+test("tabs: the agent first, then Home and messages where a server has them; People stays unless Deep work hides it; You always stays", () => {
+  assert.deepEqual(tabsFor(ALL_FEATURES), ["agent", "channels", "messages", "members", "you"]);
+  assert.deepEqual(tabsFor({ ...ALL_FEATURES, directMessages: false }), ["agent", "channels", "members", "you"]);
   assert.deepEqual(tabsFor({ ...ALL_FEATURES, channels: false, home: false }), ["agent", "messages", "members", "you"]);
   assert.deepEqual(tabsFor(off), ["agent", "members", "you"]);
-  // Deep work keeps Home (its projects) first and hides the rest of the talk.
-  assert.deepEqual(tabsFor(withDeepWork(ALL_FEATURES, true)), ["channels", "agent", "you"]);
+  // Deep work keeps Home (its projects) and hides the rest of the talk.
+  assert.deepEqual(tabsFor(withDeepWork(ALL_FEATURES, true)), ["agent", "channels", "you"]);
   assert.deepEqual(tabsFor(withDeepWork({ ...ALL_FEATURES, channels: false, home: false }, true)), ["agent", "you"], "a server without channels has no Home to keep");
   assert.deepEqual(tabsFor({ ...ALL_FEATURES, secureInbox: false }), tabsFor(ALL_FEATURES));
 });
 
-test("the landing screen follows Home: the agent when channels are off", () => {
-  assert.equal(landingHref(ALL_FEATURES), "/channels");
-  assert.equal(landingHref({ ...ALL_FEATURES, directMessages: false }), "/channels");
-  assert.equal(landingHref({ ...ALL_FEATURES, channels: false, home: false }), "/agent");
-  assert.equal(landingHref(off), "/agent");
+test("every server opens on the agent", () => {
+  for (const features of [ALL_FEATURES, off, withDeepWork(ALL_FEATURES, true), withDeepWork(normalizeFeatures({ channels: false }), true)]) assert.equal(landingHref(features), "/agent");
 });
 
 test("deep work hides channels and DMs on top of the server's flags, keeps Home, and never turns one back on", () => {
@@ -47,9 +44,8 @@ test("deep work hides channels and DMs on top of the server's flags, keeps Home,
   assert.deepEqual(withDeepWork(off, true), deepOff);
   const serverSaysNoChannels = { ...ALL_FEATURES, channels: false, home: false };
   assert.deepEqual(withDeepWork(serverSaysNoChannels, false), serverSaysNoChannels, "switching deep work off never grants what the server has off");
-  // Everything the hiding hangs on follows: only Home, Agent and You remain, the app lands on Home, and no channel or DM opens.
-  assert.deepEqual(tabsFor(withDeepWork(ALL_FEATURES, true)), ["channels", "agent", "you"], "People is hidden too");
-  assert.equal(landingHref(withDeepWork(ALL_FEATURES, true)), "/channels");
+  // Everything the hiding hangs on follows: only Agent, Home and You remain, and no channel or DM opens.
+  assert.deepEqual(tabsFor(withDeepWork(ALL_FEATURES, true)), ["agent", "channels", "you"], "People is hidden too");
   assert.ok(conversationHidden("ch_abc", withDeepWork(ALL_FEATURES, true)) && conversationHidden("dm_abc", withDeepWork(ALL_FEATURES, true)));
   assert.ok(!conversationHidden("cht_abc", withDeepWork(ALL_FEATURES, true)), "agent chats stay");
   assert.ok(!anyTalk(withDeepWork(ALL_FEATURES, true)));
@@ -73,10 +69,8 @@ test("secure inbox defaults on, can be hidden independently, and participates in
   assert.deepEqual(tabsFor({ ...ALL_FEATURES, secureInbox: false }), tabsFor(ALL_FEATURES));
 });
 
-test("Deep work keeps Home and lands there; a server without channels has none", () => {
+test("Deep work keeps Home; a server without channels has none", () => {
   assert.equal(normalizeFeatures({ channels: false }).home, false);
   assert.equal(withDeepWork(ALL_FEATURES, true).home, true);
   assert.equal(withDeepWork(ALL_FEATURES, true).channels, false);
-  assert.equal(landingHref(withDeepWork(ALL_FEATURES, true)), "/channels");
-  assert.equal(landingHref(withDeepWork(normalizeFeatures({ channels: false }), true)), "/agent");
 });

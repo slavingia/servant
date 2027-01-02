@@ -10,7 +10,7 @@ import path from "node:path";
 const read = (file: string) => fs.readFileSync(path.join(import.meta.dirname, "..", file), "utf8");
 
 test("the Agent tab's five-second read keeps the chats that did not change", () => {
-  const tab = read("app/(tabs)/agent.tsx");
+  const tab = read("components/ChatList.tsx");
   assert.match(tab, /setChats\(current => reuseEqual\(current, mine\)\);/);
   assert.match(tab, /setShared\(current => reuseEqual\(current, others\)\);/);
   assert.doesNotMatch(tab, /setChats\(mine\)|setShared\(others\)/);

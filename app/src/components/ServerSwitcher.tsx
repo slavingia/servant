@@ -4,7 +4,7 @@ import { router } from "expo-router";
 import { accountId } from "../lib/accounts-store";
 import { initials } from "../lib/initials";
 import { useSession } from "../lib/session";
-import { onBrandTint, radius, space, typography, createThemedStyles, useTheme } from "../lib/theme";
+import { radius, space, typography, createThemedStyles, useTheme } from "../lib/theme";
 import { AppIcon } from "./AppIcon";
 import { Button } from "./Button";
 
@@ -17,7 +17,6 @@ export function ServerSwitcher({ sidebar = false }: { sidebar?: boolean }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   if (!account) return null;
-  const color = sidebar ? colors.onBrand : colors.ink;
   const select = async (id: string) => {
     if (busy) return;
     setBusy(id); setError(null);
@@ -27,9 +26,10 @@ export function ServerSwitcher({ sidebar = false }: { sidebar?: boolean }) {
   };
   return <>
     <Pressable accessibilityRole="button" accessibilityLabel={`Switch server, ${account.serverName}`} accessibilityState={{ expanded: open }} aria-expanded={open} onPress={() => { setError(null); setOpen(true); }} style={({ pressed }) => [styles.trigger, pressed && { opacity: 0.75 }]}>
-      <View style={[styles.mark, sidebar && { backgroundColor: onBrandTint.field }]}><Text style={[styles.initial, { color }]}>{initials(account.serverName, 1) || "S"}</Text></View>
-      <Text style={[styles.name, { color }]}>{account.serverName}</Text>
-      <AppIcon name="chevronDown" size={16} color={color} />
+      {/* The sidebar has only the name: a letter in a square beside it said the same thing twice. */}
+      {sidebar ? null : <View style={styles.mark}><Text style={styles.initial}>{initials(account.serverName, 1) || "S"}</Text></View>}
+      <Text style={styles.name}>{account.serverName}</Text>
+      <AppIcon name="chevronDown" size={16} color={colors.muted} />
     </Pressable>
     <Modal visible={open} transparent animationType="fade" onRequestClose={() => { if (!busy) setOpen(false); }}>
       <View style={styles.scrim}>
@@ -58,8 +58,8 @@ export function ServerSwitcher({ sidebar = false }: { sidebar?: boolean }) {
 const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   trigger: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: "row", alignItems: "center", gap: space.sm },
   mark: { width: 30, height: 30, borderRadius: radius.sm, alignItems: "center", justifyContent: "center", backgroundColor: colors.subtle },
-  initial: { ...typography.bodyStrong },
-  name: { ...typography.bodyStrong, flex: 1, minWidth: 0 },
+  initial: { ...typography.bodyStrong, color: colors.ink },
+  name: { ...typography.bodyStrong, color: colors.ink, flex: 1, minWidth: 0 },
   scrim: { flex: 1, alignItems: "center", justifyContent: "center", padding: space.lg, backgroundColor: colors.scrim },
   dialog: { width: "100%", maxWidth: 440, maxHeight: "90%", padding: space.lg, borderRadius: radius.lg, backgroundColor: colors.background },
   title: { ...typography.heading, color: colors.ink },
