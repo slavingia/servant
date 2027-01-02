@@ -7,8 +7,6 @@ export type Account = {
   features?: { channels: boolean; directMessages: boolean; secureInbox: boolean };
   theme?: { primaryColor: string };
   recordsKept?: boolean;
-  /** The owner of a server with a file drop folder (server/file-drop.mjs). */
-  fileDrop?: boolean;
   deepWork?: boolean;
   banner?: { message: string };
   /** `jobRole` is the role they chose for themselves (server/job-roles.mjs). It describes them; `role` is what decides access. */

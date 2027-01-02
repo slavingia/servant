@@ -19,8 +19,7 @@ test("link with phone approval, then list, read, post and ask the agent through 
   const { FAKE_MOTE, fakeMote } = await import(path.join(root, "server/fake-mote-control.mjs"));
   const agent = fakeMote(data, { script: `export default ({ text }) => "Done: " + (text.startsWith("(From Servant") ? text.slice(text.lastIndexOf(")\\n\\n") + 3) : text);\n` });
   for (const k of Object.keys(process.env)) if (/^(SERVANT_|HERMES_|API_SERVER_KEY)/.test(k)) delete process.env[k];
-  const dropDir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "servant-mcp-drop-"));
-  const config = { fileDrop: { dir: dropDir }, host: "127.0.0.1", port: 0, name: "MCP test", agentName: "Agent", agentAccess: "full", publicUrl: "", discoveryUrl: "", adminKey: "",
+  const config = { host: "127.0.0.1", port: 0, name: "MCP test", agentName: "Agent", agentAccess: "full", publicUrl: "", discoveryUrl: "", adminKey: "",
     agent: { command: FAKE_MOTE, home: path.join(data, "agent", "home"), cwd: data } };
   fs.writeFileSync(path.join(data, "config.json"), JSON.stringify(config));
   fs.writeFileSync(path.join(data, "push.json"), "{}");
@@ -57,7 +56,7 @@ test("link with phone approval, then list, read, post and ask the agent through 
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(here, "index.ts")], env: env as Record<string, string> }));
   try {
     const tools = (await client.listTools()).tools.map(t => t.name);
-    for (const t of ["whoami", "list_conversations", "read_messages", "send_message", "ask_agent", "new_agent_chat", "request_code", "drop_file"]) assert.ok(tools.includes(t), t);
+    for (const t of ["whoami", "list_conversations", "read_messages", "send_message", "ask_agent", "new_agent_chat"]) assert.ok(tools.includes(t), t);
     const text = async (name: string, args: Record<string, unknown> = {}) => {
       const r: any = await client.callTool({ name, arguments: args });
       assert.ok(!r.isError, `${name}: ${r.content?.[0]?.text}`);
@@ -108,28 +107,6 @@ test("link with phone approval, then list, read, post and ask the agent through 
     assert.deepEqual([(await phoneCall("GET", `/v1/todos/${epic.id}`)).todo.jiraKey, (await phoneCall("GET", `/v1/todos/${bug.id}`)).todo.jiraKey], ["APP-7", "APP-8"]);
     await run(["jira-export", csvFile]);
     assert.match(fs.readFileSync(csvFile, "utf8"), new RegExp(`\\r\\nAPP-8,${bug.number},${epic.number},`), "the next export updates the issue it became");
-    // File drop: a file bigger than one chunk goes up through the tool, a second copy keeps the first, and the command
-    // line prints only the name it got. A folder is refused with how to zip it.
-    const zip = path.join(home, "repo.zip");
-    const bytes = Buffer.alloc(3 * 1024 * 1024 + 12345); for (let i = 0; i < bytes.length; i++) bytes[i] = (i * 31) % 251;
-    fs.writeFileSync(zip, bytes);
-    assert.deepEqual(await text("drop_file", { path: zip }), { saved: "repo.zip", bytes: bytes.length, note: "Saved in the file drop folder on the server's computer" });
-    assert.ok(fs.readFileSync(path.join(dropDir, "repo.zip")).equals(bytes), "the bytes arrive whole");
-    assert.equal(await run(["drop", zip]), "repo 2.zip\n");
-    assert.ok(fs.readFileSync(path.join(dropDir, "repo.zip")).equals(bytes), "the first copy is untouched");
-    const folder: any = await client.callTool({ name: "drop_file", arguments: { path: home } });
-    assert.ok(folder.isError && /Zip it first/.test(folder.content[0].text), "a folder is refused");
-    // A one-time code: the tool waits while the phone sees the request and answers it; the tool gets the code once.
-    const asked = client.callTool({ name: "request_code", arguments: { label: "Login.gov sign-in", hint: "Texted to the number ending 0000" } });
-    let waiting: any[] = [];
-    for (let i = 0; i < 100 && !waiting.length; i++) { await new Promise(r => setTimeout(r, 50)); waiting = (await phoneCall("GET", "/v1/code-requests")).requests; }
-    assert.equal(waiting[0]?.device, "Test laptop", "the phone sees which device is waiting");
-    assert.equal(waiting[0]?.label, "Login.gov sign-in");
-    await phoneCall("POST", `/v1/code-requests/${waiting[0].id}/answer`, { code: "554100" });
-    const got: any = await asked;
-    assert.ok(!got.isError, got.content?.[0]?.text);
-    assert.deepEqual(JSON.parse(got.content[0].text), { code: "554100" });
-    assert.deepEqual((await phoneCall("GET", "/v1/code-requests")).requests, [], "nothing is left waiting");
     // A revoked device stops working right away.
     const devs = (await phoneCall("GET", "/v1/devices")).devices || [];
     const laptop = devs.find((d: any) => d.label === "Test laptop" || d.name === "Test laptop");
@@ -141,6 +118,6 @@ test("link with phone approval, then list, read, post and ask the agent through 
     }
   } finally {
     await client.close(); await srv[["shut", "down"].join("")]?.();
-    fs.rmSync(data, { recursive: true, force: true }); fs.rmSync(home, { recursive: true, force: true }); fs.rmSync(dropDir, { recursive: true, force: true });
+    fs.rmSync(data, { recursive: true, force: true }); fs.rmSync(home, { recursive: true, force: true });
   }
 });

@@ -185,9 +185,9 @@ test('twelve hours after the email step every door closes with session_expired, 
     ['POST', '/v1/events', {}], ['GET', '/v1/events'], ['GET', '/v1/attachments/att_nothing'], ['GET', '/v1/people'], ['GET', '/v1/search?q=hi'],
     ['GET', '/v1/notifications'], ['PUT', '/v1/notifications', { platform: 'ios', token: 'a'.repeat(64), environment: 'production' }],
     ['GET', '/v1/recordings'],
-    ['GET', '/v1/chats'], ['GET', '/v1/chats/cht_nothing/messages'], ['POST', '/v1/chats', { title: 'x' }], ['GET', '/v1/projects'], ['GET', '/v1/leaderboard'], ['GET', '/v1/feedback'],
+    ['GET', '/v1/chats'], ['GET', '/v1/chats/cht_nothing/messages'], ['POST', '/v1/chats', { title: 'x' }], ['GET', '/v1/projects'], ['GET', '/v1/leaderboard'],
     ['POST', '/v1/sign-in-links', {}], ['GET', '/v1/sign-in-links'], ['GET', `/v1/device-links/${link.body.id}`], ['POST', `/v1/device-links/${link.body.id}/approve`, {}],
-    ['PATCH', '/v1/people/me', { name: 'Pat T' }], ['POST', '/v1/people/me/email', { email: 'other@example.gov' }], ['POST', '/v1/feedback', { text: 'x', requestId: 'r', context: {} }],
+    ['PATCH', '/v1/people/me', { name: 'Pat T' }], ['POST', '/v1/people/me/email', { email: 'other@example.gov' }],
   ];
   for (const [method, route, body] of paths) {
     const r = await api(method, route, body, pat.token);

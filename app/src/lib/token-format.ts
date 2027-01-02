@@ -1,4 +1,4 @@
-// "950", then "9.5K", "12.3K", "4.5M" — one style down a leaderboard column.
+// "950", then "9.5K", "12.3K", "4.5M" — one style down a usage column.
 export function formatTokens(n: number): string {
   const value = Math.max(0, Math.round(Number(n) || 0));
   if (value < 1_000) return value.toString();

@@ -32,7 +32,7 @@ test("the sidebar is a page like any other: it follows light and dark and has no
 });
 
 test("the usage page uses palette colors only", () => {
-  assert.doesNotMatch(read("app/leaderboard.tsx"), /#[0-9A-Fa-f]{6}/, "no color of its own");
+  assert.doesNotMatch(read("app/usage.tsx"), /#[0-9A-Fa-f]{6}/, "no color of its own");
 });
 
 test("Welcome and sign-in open on the page itself: no logo and no band above the title", () => {

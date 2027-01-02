@@ -19,7 +19,6 @@ import { landingHref, useFeatures } from "../lib/features";
 import { goBack, WideBack } from "../components/WideBack";
 import { SessionExpiryGate } from "../components/SessionExpiryGate";
 import { ShareGate } from "../components/ShareGate";
-import { CodeRequestOpener } from "../components/CodeRequestOpener";
 import { LaunchScreen } from "../components/LaunchScreen";
 import { useApplyUpdates } from "../lib/ota";
 import { useFirstScreens } from "../lib/use-first-screens";
@@ -159,8 +158,6 @@ function SessionNavigation() {
         <Stack.Screen name="chat/[id]" options={{ title: "", ...sidebarScreen }} />
         {/* Where a share from another app lands (share.tsx); the share waits natively through sign-in. */}
         <Stack.Screen name="share" options={{ title: "Send to agent", ...childScreen }} />
-        <Stack.Screen name="feedback" options={{ title: "Send feedback", ...childScreen }} />
-        <Stack.Screen name="queue" options={{ title: "Feedback", ...sidebarScreen }} />
         <Stack.Screen name="saved" options={{ title: "Saved", ...sidebarScreen }} />
         <Stack.Screen name="todos" options={{ title: "Log", ...sidebarScreen }} />
         <Stack.Screen name="documents" options={{ title: "Documents", ...sidebarScreen }} />
@@ -168,13 +165,10 @@ function SessionNavigation() {
         {/* Where Text shortcuts used to be; it redirects to the wiki's Abbreviations page. */}
         <Stack.Screen name="lexicon" options={{ title: "Documents", ...sidebarScreen }} />
         <Stack.Screen name="notifications" options={{ title: "Notifications", ...childScreen }} />
-        <Stack.Screen name="code/[id]" options={{ title: "Enter code", ...childScreen }} />
-        <Stack.Screen name="code/index" options={{ title: "Code from Messages", ...childScreen }} />
         <Stack.Screen name="entitlements" options={{ title: "Entitlements", ...childScreen }} />
-        <Stack.Screen name="file-drop" options={{ title: "File drop", ...sidebarScreen }} />
         <Stack.Screen name="connections" options={{ title: "Connections", ...childScreen }} />
         <Stack.Screen name="access-tokens" options={{ title: "Access tokens", ...childScreen }} />
-        <Stack.Screen name="leaderboard" options={{ title: "Agent usage", ...childScreen }} />
+        <Stack.Screen name="usage" options={{ title: "Agent usage", ...childScreen }} />
         <Stack.Screen name="invite" options={{ title: "Invite someone", ...childScreen }} />
         <Stack.Screen name="recordings/index" options={{ title: "Notetaker", ...sidebarScreen }} />
         <Stack.Screen name="recordings/[id]" options={{ title: "Note", ...childScreen }} />
@@ -182,7 +176,6 @@ function SessionNavigation() {
     </Stack>
     {paired ? <SessionExpiryGate /> : null}
     {paired ? <ShareGate /> : null}
-    {paired ? <CodeRequestOpener /> : null}
     </AppChrome>
     </>}
     </LiveProvider>

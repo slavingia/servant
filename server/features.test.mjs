@@ -130,13 +130,12 @@ test('all flags off: the gated routes refuse clearly and everything else still w
   assert.deepEqual(found.messages, []);
   assert.ok(found.people.some(p => p.id === 'member'));
 
-  // Kept: people, profile, agent chats, projects, notifications, feedback, presence, releases, the leaderboard.
+  // Kept: people, profile, agent chats, projects, notifications, presence, releases, the leaderboard.
   assert.ok((await api('/v1/people')).people.some(p => p.id === 'member'));
   assert.equal((await api('/v1/people/me', { method: 'PATCH', body: { name: 'owner Flags' } })).user.name, 'owner Flags');
   assert.ok(Array.isArray((await api('/v1/chats?scope=org')).chats));
   assert.ok(Array.isArray((await api('/v1/projects')).projects));
   assert.equal(typeof (await api('/v1/notifications')).registered, 'boolean');
-  assert.ok(Array.isArray((await api('/v1/feedback')).reports));
   assert.ok(await api('/v1/presence', { method: 'POST', body: { active: true, sessionId: 'features-session-1' } }));
   assert.ok('release' in await api('/v1/releases/latest'));
   assert.ok(Array.isArray((await api('/v1/leaderboard')).people));
@@ -147,6 +146,7 @@ test('a removed part says so to an app from before it was removed, whatever conf
   configure({ social: true });
   assert.deepEqual(await me(), ALL_ON);
   for (const [route, options] of [['/v1/social'], ['/v1/social/posts'], ['/v1/social/replies', { method: 'POST', body: { text: 'Hello' } }]]) await refused(route, 'social media', options);
+  for (const [address, name] of [['file-drop', 'file drop'], ['feedback', 'feedback'], ['code-requests', 'code requests']]) await refused(`/v1/${address}`, name);
   assert.equal((await request('/v1/social', { who: 'nobody' })).status, 401, 'only people on the server are answered');
 });
 

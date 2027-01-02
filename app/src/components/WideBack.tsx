@@ -12,7 +12,7 @@ function parentOf(pathname: string, params: { id?: string; conv?: string; kind?:
   if (pathname === "/files" && params.id) return params.kind === "chat" ? { pathname: "/chat/[id]", params: { id: params.id } } : { pathname: "/c/[id]", params: { id: params.id } };
   if (pathname.startsWith("/chat/")) return "/agent";
   if (pathname === "/invite") return "/members";
-  if (pathname === "/notifications" || pathname === "/leaderboard" || pathname === "/entitlements" || pathname === "/connections" || pathname === "/feedback") return "/you";
+  if (pathname === "/notifications" || pathname === "/usage" || pathname === "/entitlements" || pathname === "/connections") return "/you";
   return landingHref(features);
 }
 

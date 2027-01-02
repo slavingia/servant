@@ -74,7 +74,7 @@ export function configure({ team, publicUrl, data, memoryGb }) {
     // Projects and agent chats, and nothing beside them, until an owner turns something on.
     agentName: "Agent", ...config, features: { channels: false, directMessages: false, secureInbox: false, ...config.features }, name: team.name, publicUrl, webUrl: publicUrl, joinUrl: publicUrl, discovery: "off", discoveryUrl: "",
     // 3, software engineer: may prototype the app. Nobody merges from here; a pull request is opened and reviewed as usual.
-    defaultAgentTier: team.defaultAgentTier ?? config.defaultAgentTier ?? 3, agentAccess: "full", feedbackRepo: "",
+    defaultAgentTier: team.defaultAgentTier ?? config.defaultAgentTier ?? 3, agentAccess: "full",
     // A development server for a large app needs up to 3 GB. 4 GB is left for the system, the server and the agents.
     livePrototypes: { ...config.livePrototypes, max: team.previews ?? Math.max(1, Math.floor((memoryGb - 4) / 3)), idleMinutes: 20, marks: `${HOME}/marks`, gh: `${LIB}/bin/gh` },
     emailVerification: config.emailVerification ?? { enabled: false },

@@ -3,13 +3,13 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { BallRefreshControl } from "../components/BallRefreshControl";
 import { useFocusEffect } from "expo-router";
 import { Avatar } from "../components/Messaging";
-import { api, ServerError, type Leaderboard, type LeaderboardPeriod } from "../lib/server";
+import { api, ServerError, type UsageReport, type UsagePeriod } from "../lib/server";
 import { useSession } from "../lib/session";
 import { estimateCost, formatCost, formatTokens, sharePercent } from "../lib/token-format";
 import { createThemedStyles, radius, space, typography, pressedDim } from "../lib/theme";
 import { ServeLoader } from "../components/ServeLoader";
 
-const periods: { key: LeaderboardPeriod; label: string; caption: string }[] = [
+const periods: { key: UsagePeriod; label: string; caption: string }[] = [
   { key: "day", label: "Today", caption: "the last 24 hours" },
   { key: "week", label: "Week", caption: "the last 7 days" },
   { key: "month", label: "Month", caption: "the last 30 days" },
@@ -17,17 +17,17 @@ const periods: { key: LeaderboardPeriod; label: string; caption: string }[] = [
 ];
 
 // Built-in agent usage report: agent tokens used across the server and by person.
-export default function LeaderboardScreen() {
+export default function AgentUsageScreen() {
   const styles = useStyles();
   const { account } = useSession();
-  const [period, setPeriod] = useState<LeaderboardPeriod>("week");
-  const [board, setBoard] = useState<Leaderboard | null>(null);
+  const [period, setPeriod] = useState<UsagePeriod>("week");
+  const [board, setBoard] = useState<UsageReport | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
-  const load = useCallback(async (which: LeaderboardPeriod) => {
+  const load = useCallback(async (which: UsagePeriod) => {
     if (!account) return;
-    try { setBoard(await api.leaderboard(account, which)); setError(null); }
+    try { setBoard(await api.agentUsage(account, which)); setError(null); }
     catch (e) { setError(e instanceof ServerError ? e.message : "Couldn't load the agent usage report"); }
   }, [account]);
   useFocusEffect(useCallback(() => { void load(period); }, [load, period]));
@@ -64,9 +64,8 @@ export default function LeaderboardScreen() {
         {board.people.map(row => {
           const me = row.user.id === account.user.id;
           return <View key={row.user.id} accessible
-            accessibilityLabel={`Number ${row.rank}, ${me ? "you" : row.user.name}, ${formatTokens(row.total)} tokens, about ${formatCost(estimateCost(row.input, row.output))} estimated, ${sharePercent(row.total, board.totals.total)} of the total, ${row.turns} replies`}
+            accessibilityLabel={`${me ? "you" : row.user.name}, ${formatTokens(row.total)} tokens, about ${formatCost(estimateCost(row.input, row.output))} estimated, ${sharePercent(row.total, board.totals.total)} of the total, ${row.turns} replies`}
             style={[styles.row, me && styles.rowMe]}>
-            <Text style={[styles.rank, row.rank <= 3 && styles.rankTop]}>{row.rank}</Text>
             <Avatar name={row.user.name} userId={row.user.id} size={32} tapToMessage />
             <View style={styles.rowCopy}>
               <View style={styles.rowHead}>
@@ -104,8 +103,6 @@ const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   list: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
   row: { flexDirection: "row", alignItems: "center", gap: space.sm, paddingVertical: space.sm, paddingHorizontal: space.xs, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
   rowMe: { backgroundColor: colors.surface },
-  rank: { ...typography.bodyStrong, width: 24, textAlign: "center", color: colors.muted },
-  rankTop: { color: colors.blue },
   rowCopy: { flex: 1, minWidth: 0 },
   rowHead: { flexDirection: "row", alignItems: "baseline", gap: space.xs },
   name: { ...typography.bodyStrong, color: colors.ink, flex: 1, minWidth: 0 },

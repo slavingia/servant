@@ -87,10 +87,13 @@ export type Chat = { usage?: { input: number; output: number; total: number; tur
 export type Reaction = { emoji: string; userIds: string[] };
 export type Message = { /** The form the agent asked for, to connect a tool of your own (docs/connections.md). */ connect?: ConnectPart[]; id: string; role: "user" | "assistant"; text: string; reactions?: Reaction[]; at?: number | string | null; attachments?: Attachment[]; pending?: boolean; interrupted?: boolean; sourceDevice?: SourceDevice; postedBy?: { id: string; name: string } };
 
-// ----- token leaderboard -----
-export type LeaderboardPeriod = "day" | "week" | "month" | "all";
-export type LeaderboardRow = { rank: number; user: { id: string; name: string }; input: number; output: number; total: number; turns: number; chat: number; channel: number };
-export type Leaderboard = { period: LeaderboardPeriod; since: number; totals: { input: number; output: number; total: number; turns: number }; people: LeaderboardRow[] };
+// A build's notes, posted in #whats-new. Testers discuss it in the post's thread.
+export type Release = { build: string; conversationId: string; messageId: string; text: string; createdAt: number };
+
+// ----- agent usage -----
+export type UsagePeriod = "day" | "week" | "month" | "all";
+export type UsageRow = { rank: number; user: { id: string; name: string }; input: number; output: number; total: number; turns: number; chat: number; channel: number };
+export type UsageReport = { period: UsagePeriod; since: number; totals: { input: number; output: number; total: number; turns: number }; people: UsageRow[] };
 
 
 // ----- channels, direct messages, threads -----
@@ -479,13 +482,6 @@ export async function listen(account: Account, onEvent: (e: LiveEvent) => void, 
 }
 
 const json = <T,>(r: SecureResponse) => r.json() as Promise<T>;
-// A one-time code an automation signed in as you is waiting for (server: code-requests.mjs). Never holds the code.
-export type CodeRequest = { id: string; label: string; hint?: string; length?: number; device: string; status: "pending" | "answered" | "claimed" | "cancelled" | "expired"; createdAt: number; expiresAt: number };
-
-// A build's notes, posted in #whats-new. Testers discuss it in the post's thread.
-export type Release = { build: string; conversationId: string; messageId: string; text: string; createdAt: number };
-
-export type FeedbackReport = { id: string; text: string; status: string; result: string | null; createdAt: number; screenshots?: number };
 
 /** POST helper for chunked document uploads: JSON in, JSON out, ServerError on failure. */
 export const uploadPost = (account: Account, onMove?: (a: Account) => void) => (path: string, body: unknown) =>
@@ -521,15 +517,12 @@ export const api = {
   planLog: (a: Account, channelId: string) => request(a, "/v1/log/plan", { method: "POST", body: JSON.stringify({ channelId }) }).then(json<{ chatId: string }>),
   search: (a: Account, query: string, signal?: AbortSignal) =>
     request(a, `/v1/search?q=${encodeURIComponent(query)}`, { signal }).then(json<SearchResults>),
-  feedback: (a: Account) => request(a, "/v1/feedback").then(json<{ reports: FeedbackReport[] }>).then(d => d.reports),
-  sendFeedback: (a: Account, body: { text: string; requestId: string; context: Record<string, string>; attachments?: { name: string; data: string }[] }) =>
-    request(a, "/v1/feedback", { method: "POST", body: JSON.stringify(body) }).then(json<{ report: FeedbackReport }>).then(d => d.report),
-  retryFeedback: (a: Account, id: string) => request(a, `/v1/feedback/${id}/retry`, { method: "POST", body: "{}" }),
+
   me: (a: Account, m?: (a: Account) => void) => request(a, "/v1/me", {}, m).then((r) => r.json()),
   chats: (a: Account, m?: (a: Account) => void) => request(a, "/v1/chats", {}, m).then((r) => r.json()).then((d) => d.chats as Chat[]),
   // Your chats plus other people's shared ones (all of them, for the owner).
   orgChats: (a: Account, m?: (a: Account) => void) => request(a, "/v1/chats?scope=org", {}, m).then((r) => r.json()).then((d) => ({ mine: d.chats as Chat[], others: (d.orgChats ?? []) as Chat[] })),
-  leaderboard: (a: Account, period: LeaderboardPeriod) => request(a, `/v1/leaderboard?period=${period}`).then((r) => r.json()) as Promise<Leaderboard>,
+  agentUsage: (a: Account, period: UsagePeriod) => request(a, `/v1/leaderboard?period=${period}`).then((r) => r.json()) as Promise<UsageReport>,
   // The author has seen every finished reply in this agent conversation.
   // Mark every conversation read: yours and everyone else's you can see.
   readAllChats: (a: Account) => request(a, "/v1/chats/read-all", { method: "POST", body: "{}" }).then(() => undefined),
@@ -703,10 +696,6 @@ export const api = {
   },
   emailRequired: (a: Account) => request(a, "/v1/me").then(json<{ emailRequired?: boolean }>).then(d => d.emailRequired === true),
   // Sessions that end (server: session-expiry.mjs): a code to the email on file, then this same device is fresh again.
-  codeRequests: (a: Account) => request(a, "/v1/code-requests").then(json<{ requests: CodeRequest[] }>),
-  codeRequest: (a: Account, id: string) => request(a, `/v1/code-requests/${encodeURIComponent(id)}`).then(json<{ request: CodeRequest }>),
-  answerCodeRequest: (a: Account, id: string, code: string) => request(a, `/v1/code-requests/${encodeURIComponent(id)}/answer`, { method: "POST", body: JSON.stringify({ code }) }).then(json<{ request: CodeRequest }>),
-  cancelCodeRequest: (a: Account, id: string) => request(a, `/v1/code-requests/${encodeURIComponent(id)}/cancel`, { method: "POST", body: "{}" }).then(json<{ request: CodeRequest }>),
   sessionEmail: (a: Account) => request(a, "/v1/session/email", { method: "POST", body: "{}" }).then(json<{ challenge: string; email: string; expiresInSeconds: number; resendAfterSeconds: number }>),
   sessionVerify: (a: Account, challenge: string, code: string) => request(a, "/v1/session/verify", { method: "POST", body: JSON.stringify({ challenge, code }) }).then(json<{ ok: boolean; session: SessionInfo | null }>),
   sendMyEmailCode: (a: Account, email: string) => request(a, "/v1/people/me/email", { method: "POST", body: JSON.stringify({ email }) }).then(json<{ challenge: string; email: string }>),

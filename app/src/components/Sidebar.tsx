@@ -173,7 +173,7 @@ export function Sidebar() {
   );
 }
 
-const YOUR_PAGES = ["/you", "/notifications", "/feedback", "/leaderboard", "/entitlements", "/connections", "/access-tokens"];
+const YOUR_PAGES = ["/you", "/notifications", "/usage", "/entitlements", "/connections", "/access-tokens"];
 
 function Section({ title, open, onToggle, addLabel, onAdd, children }: { title: string; open: boolean; onToggle: () => void; addLabel?: string; onAdd?: () => void; children: ReactNode }) {
   const styles = useStyles();

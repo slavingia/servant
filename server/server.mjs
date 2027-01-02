@@ -46,13 +46,10 @@ import { createSecureInbox, INBOX_BODY_LIMIT, secureInboxPublicUrl } from "./sec
 import { secureInboxPage, secureInboxScript } from "./secure-inbox-page.mjs";
 import { createInboxNotices, inboxNoticeSettings } from "./secure-inbox-notices.mjs";
 import { createRecordings } from "./recordings.mjs";
-import { createFileDrop } from "./file-drop.mjs";
 import { createTodos, readDoneTag } from "./todos.mjs";
 import { createLogAgent, createLogStream, mentionsLog, readLogBlock } from "./log-agent.mjs";
 import { NOTES_PROMPT as RECORDING_NOTES_PROMPT } from "./transcription.mjs";
 import os from "node:os";
-import { execFile } from "node:child_process";
-import { createFeedback, fileIssue } from "./feedback.mjs";
 import { createBusinessReports, reportFalseAlarm, reportingEnabled } from "./business-reports.mjs";
 import { businessVerdict } from "./business-gate.mjs";
 import { createPushService, preferences, previewText, updatePushRegistration, updatePreferences } from "./push.mjs";
@@ -65,7 +62,7 @@ import { createStateStore } from "./state-store.mjs";
 import { createDeviceLink, previewDeviceLink, approveDeviceLink, denyDeviceLink, pollDeviceLink, createSignInLink } from "./device-links.mjs";
 import { privateMessageView } from "./source-device.mjs";
 import { createChatMediaStore } from "./chat-media.mjs";
-import { createUsageStore, limitMessage, agentTierOf, startOfDay, AGENT_TIERS, RESEARCHER_TIER, TOKEN_LIMIT_CHOICES, MAX_AGENT_TIER } from "./usage.mjs";
+import { createUsageStore, limitMessage, agentTierOf, AGENT_TIERS, RESEARCHER_TIER, TOKEN_LIMIT_CHOICES, MAX_AGENT_TIER } from "./usage.mjs";
 import { tierCosts } from "./usage-cost.mjs";
 import { jobRoleOf, validJobRole } from "./job-roles.mjs";
 import { onboardingNote } from "./onboarding-note.mjs";
@@ -77,7 +74,6 @@ import { capabilitySettings, createEntitlements, grantDaysSetting, NATIVE } from
 import { checkGithubToken, cleanValues, createConnections, createTextStream, publicTool, readConnectMarkers, redactor, stripConnectMarkers, tokenInChatMessage, tokenInText, toolCatalog } from "./connections.mjs";
 import { AUTO_WORK_PER_HOUR, commentRequest, createPrototypeReviews, maskEmail, reviewDomains } from "./prototype-reviews.mjs";
 import { reviewPage, reviewPageHeaders } from "./prototype-review-page.mjs";
-import { createCodeRequests } from "./code-requests.mjs";
 import { commandNeeds, targets as commandTargets, describe as describeCommand } from "./agent-capabilities.mjs";
 import { guardFile } from "./agent-guard.mjs";
 import { createMote } from "./mote.mjs";
@@ -184,9 +180,6 @@ function saveJson(file, value) {
   fs.renameSync(tmp, file);
 }
 
-// An absolute path, or one under the home folder ("~/Desktop"); anything else leaves file drop off.
-export const fileDropFolder = value => { const dir = typeof value === "string" ? expandPath(value.trim()) : ""; return path.isAbsolute(dir) ? path.resolve(dir) : ""; };
-
 export function loadConfig() {
   const cfg = loadJson(CONFIG_FILE, {});
   return {
@@ -214,8 +207,6 @@ export function loadConfig() {
     // Sessions end after this many hours and need a code sent to the work email on file (session-expiry.mjs). 0/absent: never.
     sessionMaxHours: cfg.sessionMaxHours,
     sessionGraceHours: cfg.sessionGraceHours,
-    // Where in-app feedback goes: a GitHub issue here, filed with the owner's gh login (no AI involved).
-    feedbackRepo: typeof cfg.feedbackRepo === "string" ? cfg.feedbackRepo : "slavingia/servant",
     // Shown on the public /privacy page for data deletion and questions. Optional: without it the page says to ask whoever runs the server.
     contactEmail: typeof cfg.contactEmail === "string" ? cfg.contactEmail.trim() : "",
     // The server reads a posted link's page for its title (link-preview.mjs). `"linkPreviews": false` stops it.
@@ -243,8 +234,6 @@ export function loadConfig() {
     theme: normalizeTheme(cfg.theme),
     piiWarning: cfg.piiWarning && typeof cfg.piiWarning === "object" ? cfg.piiWarning : undefined,
     recordsPreservation: cfg.recordsPreservation && typeof cfg.recordsPreservation === "object" ? cfg.recordsPreservation : undefined,
-    // File drop (file-drop.mjs): the folder on this computer where files the owner drops on the app land. Off unless set.
-    fileDropDir: fileDropFolder(process.env.SERVANT_FILE_DROP_DIR || cfg.fileDrop?.dir),
     // Lets build scripts on this Mac post release notes. Never leaves the Mac.
     adminKey: process.env.SERVANT_ADMIN_KEY || cfg.adminKey || "",
     // Where projects live (docs/projects.md). A relative path is inside the data dir.
@@ -259,8 +248,6 @@ export function loadConfig() {
   };
 }
 
-// Lazy initialization keeps the independent feedback worker from migrating or
-// opening account storage just because it imports runFeedback.
 let stateStore;
 const store = () => stateStore ??= createStateStore({ directory: DATA_DIR });
 // This server's signing key for browser push (web-push.mjs): made on first use, kept in the data directory.
@@ -554,8 +541,8 @@ function removePerson(state, targetId) {
   if (isRemoved(target)) return null;
   target.removedAt = now();
   for (const d of Object.values(state.devices)) if (d.userId === targetId && !d.revokedAt) revokeDevice(d);
-  // Everything they held is revoked and their code requests are dropped. Their agent's network tokens stop counting because they are no longer on the server.
-  entitlementStore().forget(targetId, "server"); codeRequests.forget(targetId); accessTokens().forget(targetId, "server");
+  // Everything they held is revoked. Their agent's network tokens stop counting because they are no longer on the server.
+  entitlementStore().forget(targetId, "server"); accessTokens().forget(targetId, "server");
   // The credentials they saved for their own agent go with them.
   connectionStore().forget(targetId);
   // Out of every project; projects they owned stay (admins can still edit them).
@@ -741,7 +728,6 @@ function notifyTeamOfVisitor(message) {
   try { if (message?.sender === "visitor") push?.enqueue({ kind: "case", eventId: `${message.conversationId}:${message.sequence}`, caseId: message.conversationId, sequence: message.sequence }); }
   catch (error) { console.warn("[inbox] could not queue the team's alert:", error?.code || error?.name || "error"); }
 }
-let feedback;
 let inboxStore;
 const inbox = () => inboxStore ??= createSecureInbox({ directory: DATA_DIR, users: () => activeUsers(readState()) });
 // Reply emails for visitors (secure-inbox-notices.mjs). The config is re-read like everywhere else; with the
@@ -946,8 +932,6 @@ function chatContextBase(chat, asker, at = file => file) {
 const documents = () => documentStore ??= createDocumentStore(path.join(DATA_DIR, "chat-files"), { keep: () => recordsPreservationEnabled(loadConfig().recordsPreservation) });
 let usageDb;
 let recordings = null;
-let fileDropStore;
-const fileDrop = () => fileDropStore ??= createFileDrop({ directory: path.join(DATA_DIR, "file-drop"), folder: () => loadConfig().fileDropDir });
 let todosStore = null;
 let messagingForLog = null;
 // The log is changed by chatting with the agent (log-agent.mjs): the agent's reply carries the changes, and they are
@@ -1164,8 +1148,6 @@ function reviewCommented(share, comment, sharer, cfg) {
  * or an email that invites them to review a prototype. With `joining`, it also says what joining would add.
  */
 export const servantFootnote = (team, joining) => `What is Servant? It is where ${team} works: secure team messaging with an AI agent that builds and changes prototypes like this one. Reviewing needs no account or install; your comments go straight to the person who built it.${joining ? " If you join, you can ask the agent for changes yourself, build prototypes of your own and talk with the team, in a browser or the phone and Mac apps." : ""}`;
-// What a report sent with an access token can be about (POST /api/v1/feedback).
-const FEEDBACK_KINDS = ["bug", "friction", "slow", "confusing", "idea"];
 // Why a chat can't go to a reviewer the way a prototype can (GET /api/v1/work).
 const NOTHING_TO_OPEN = "Nothing from this chat is on the server for a reviewer to open: the work is in the project's own folder or repository. To get comments on it, build it as a prototype in Servant, or put the project's app preview on the server";
 // The access level called "Business owner" (usage.mjs AGENT_TIERS): where someone invited to review a prototype starts.
@@ -1398,24 +1380,6 @@ async function handleTokenApi(req, res, url, parts, cfg) {
       const about = project ? { id: project.id, kind: "app", title } : { id: chat.id, title: chat.title, by: users[chat.userId].name };
       return send(res, results.some(r => r.sent) ? 201 : 400, { [any ? "work" : "prototype"]: any && !project ? { kind: "prototype", ...about } : about, results });
     }
-    // A report to the people who run Servant, from a person or from a coding agent working for them: something broke,
-    // was slow, got in the way or was confusing. It joins the same queue as feedback sent from the app (feedback.mjs)
-    // and becomes an issue for a person to read. The words are only ever data; nothing here hands them to an agent.
-    if (parts[2] === "feedback" && parts.length === 3) {
-      if (method === "GET") return send(res, 200, { reports: feedback.list(user.id).map(({ id, text, context, status, result, createdAt }) => ({ id, kind: context.kind || "", text, status, result, createdAt })) });
-      if (method === "POST") {
-        const given = await body();
-        const kind = given.kind === undefined ? "" : String(given.kind);
-        if (kind && !FEEDBACK_KINDS.includes(kind)) return fail(res, 400, "bad_request", `kind is one of: ${FEEDBACK_KINDS.join(", ")}`);
-        if (given.where !== undefined && typeof given.where !== "string") return fail(res, 400, "bad_request", "where is a few words: what you were doing, or which request");
-        const typed = typeof given.text === "string" ? tokenRefusal(given.text) : "";
-        if (typed) return fail(res, 400, "secret_in_chat", typed);
-        // Sending the same requestId again answers with the first report, so a retry after a lost answer files nothing twice.
-        const requestId = given.requestId === undefined ? `tok_${crypto.randomUUID()}` : String(given.requestId);
-        const report = feedback.submit(user.id, { text: given.text, requestId, context: { kind, screen: given.where, via: "access token" } });
-        return send(res, 202, { report: { id: report.id, kind: report.context.kind || "", text: report.text, status: report.status, createdAt: report.createdAt }, read: "/api/v1/feedback" });
-      }
-    }
     // A script, or a coding agent in another session, has only what the answer says: without this it starts a new chat
     // for each follow-up and names the earlier one in words, and the new chat knows nothing of it.
     const followUp = chatId => `To say more about this, send POST /api/v1/agent with "chatId": "${chatId}". A message without chatId starts a new chat, and the agent there knows nothing of this one.`;
@@ -1521,8 +1485,6 @@ async function handleTokenApi(req, res, url, parts, cfg) {
   return fail(res, 404, "not_found", `This server has no ${method} ${url.pathname}. GET /api/v1 says what there is`);
 }
 
-// One-time codes an automation asks its own person for (docs/code-requests.md). Memory only: a restart forgets them.
-const codeRequests = createCodeRequests({ clock: () => now(), agentName: () => (servedConfig || loadConfig()).agentName });
 // Entitlements (docs/entitlements.md): who holds which named access, and who decides. The agent's outbound gate asks here.
 // The settings this process was started with, when a test or an embedder passed them in instead of config.json.
 let servedConfig = null;
@@ -2289,26 +2251,10 @@ async function handle(req, res, cfg) {
   // Re-entry after a session ends: a code to the email on file, then this same device is fresh again.
   if (parts[1] === "session" && (await sessions.handle(req, res, { auth, ip: clientIp(req), settings: emailSettings(cfg), send, fail, readBody: readAuthorizedBody, pairAllowed, emailStartAllowed, pairFailed, mutateAuthenticated: fn => mutateAuthenticated(req, fn) }))) return undefined;
 
-  if (parts[1] === "feedback") {
-    if (method === "GET" && parts.length === 2) return send(res, 200, { reports: feedback.list(user.id) });
-    if (method === "POST" && parts.length === 2) {
-      const body = await readAuthorizedBody(req, MAX_UPLOAD_BODY);
-      const screenshots = validateUploads(body.attachments || [], { imagesOnly: true });
-      if (screenshots.length > 1) return fail(res, 400, "invalid_feedback", "Attach one screenshot");
-      return send(res, 202, { report: feedback.submit(user.id, body, screenshots) });
-    }
-    if (method === "POST" && parts.length === 4 && parts[3] === "retry") {
-      feedback.retry(user.id, parts[2]);
-      return send(res, 200, { ok: true });
-    }
-    return fail(res, 404, "not_found", "Not found");
-  }
-
-
   if (method === "GET" && url.pathname === "/v1/me") {
     mutateAuthenticated(req, (_state, current) => { current.device.lastSeenAt = now(); });
     return send(res, 200, { user: { id: user.id, name: user.name, role: user.role, ...(user.emailVerifiedAt ? { emailVerified: true } : {}), ...(jobRoleOf(user) ? { jobRole: jobRoleOf(user) } : {}) },
-      emailRequired: emailSettings(cfg).enabled && !user.emailVerifiedAt, device: { id: device.id, label: device.label }, session: sessions.view(device, user), server: { name: cfg.name }, hub: { name: cfg.name }, features: normalizeFeatures(cfg.features), banner: cfg.banner ?? null, theme: normalizeTheme(cfg.theme), deepWork: inDeepWork(user), ...(recordsPreservationEnabled(cfg.recordsPreservation) ? { recordsKept: true } : {}), ...(user.role === "owner" && cfg.fileDropDir ? { fileDrop: true } : {}) });
+      emailRequired: emailSettings(cfg).enabled && !user.emailVerifiedAt, device: { id: device.id, label: device.label }, session: sessions.view(device, user), server: { name: cfg.name }, hub: { name: cfg.name }, features: normalizeFeatures(cfg.features), banner: cfg.banner ?? null, theme: normalizeTheme(cfg.theme), deepWork: inDeepWork(user), ...(recordsPreservationEnabled(cfg.recordsPreservation) ? { recordsKept: true } : {}) });
   }
 
   if (method === "POST" && url.pathname === "/v1/signout") {
@@ -2862,35 +2808,6 @@ async function handle(req, res, cfg) {
       return send(res, 200, { person: out });
     } catch (error) { if (!error.status) throw error; return fail(res, error.status, error.code, error.message); }
   }
-  // Code requests (docs/code-requests.md): an automation signed in as you asks for a one-time code; your phone answers.
-  if (parts[1] === "code-requests") {
-    const guard = fn => { try { return fn(); } catch (error) { if (!error.status) throw error; return fail(res, error.status, error.code, error.message), undefined; } };
-    if (method === "GET" && parts.length === 2) return send(res, 200, { requests: codeRequests.list(user) });
-    if (method === "POST" && parts.length === 2) {
-      const body = await readAuthorizedBody(req);
-      const made = guard(() => codeRequests.create(user, device, body));
-      if (!made) return;
-      // The alert names the device and what the code is for; the worker that sends it cannot see this process's memory.
-      try { push?.enqueue({ kind: "code", eventId: made.id, to: user.id, requestId: made.id, device: made.device, label: made.label, expiresAt: made.expiresAt }); } catch (error) { console.error("[servant] code request alert", error.message); }
-      // And straight onto the screen of any Servant app they have open.
-      try { messaging?.codeRequested(user.id, made.id); } catch (error) { console.error("[servant] code request live event", error.message); }
-      return send(res, 201, { request: made });
-    }
-    if (method === "GET" && parts.length === 3) return guard(() => send(res, 200, { request: codeRequests.get(parts[2], user) }));
-    if (method === "POST" && parts.length === 4 && parts[3] === "answer") {
-      const body = await readAuthorizedBody(req);
-      return guard(() => send(res, 200, { request: codeRequests.answer(parts[2], user, device, body?.code) }));
-    }
-    if (method === "POST" && parts.length === 4 && parts[3] === "claim") {
-      await readAuthorizedBody(req);
-      return guard(() => send(res, 200, codeRequests.claim(parts[2], user, device)));
-    }
-    if (method === "POST" && parts.length === 4 && parts[3] === "cancel") {
-      await readAuthorizedBody(req);
-      return guard(() => send(res, 200, { request: codeRequests.cancel(parts[2], user) }));
-    }
-    return fail(res, 404, "not_found", "Not found");
-  }
   // Personal connections (docs/connections.md): a person's own credentials for the tools their agent works with.
   // Everyone sees the tool types and where they stand themselves. No route returns a value, to anyone.
   if (parts[1] === "connections") {
@@ -3106,7 +3023,6 @@ async function handle(req, res, cfg) {
     return send(res, 200, { items });
   }
   if (todosStore && ["todos", "log"].includes(parts[1]) && (await todosStore.handle(req, res, { user, device, method, parts, url, send, fail, readBody: readAuthorizedBody }))) return undefined;
-  if (parts[1] === "file-drop" && (await fileDrop().handle(req, res, { user, method, parts, send, fail, readBody: readAuthorizedBody }))) return undefined;
   if (recordings && parts[1] === "recordings" && (await recordings.handle(req, res, { user, device, method, parts, send, fail, readBody: readAuthorizedBody }))) return undefined;
   if (messaging && (await messaging.handle(req, res, { user, device, method, parts, url, send, fail, readBody: readAuthorizedBody, cors: CORS,
     isAuthorized: () => authenticate(req, readState())?.user.id === user.id,
@@ -3889,15 +3805,6 @@ async function executePrivateTurn(turn, hooks, cfg) {
   } : undefined };
 }
 
-// Runs in a separate worker so deploying/restarting the API cannot lose a report. No AI: the report becomes a GitHub issue.
-const ghExec = (args, input) => new Promise((resolve, reject) => {
-  const child = execFile("gh", args, { timeout: 30000, maxBuffer: 1024 * 1024 }, (error, stdout) => error ? reject(error) : resolve(stdout));
-  if (input !== undefined) child.stdin.end(input);
-});
-export async function runFeedback(report) {
-  return fileIssue(report, { repo: loadConfig().feedbackRepo, exec: ghExec });
-}
-
 function createServices(fixedCfg, { externalWorker = false, autoDrain = true } = {}) {
   process.umask(0o077); // messages.db and its WAL files are private to this user
   glossaryConfig = fixedCfg;
@@ -4037,14 +3944,6 @@ function createServices(fixedCfg, { externalWorker = false, autoDrain = true } =
         return canReadChat(chat, user) ? { kind: "agent", title: event.title, body: event.body, chatId: chat.id } : null;
       }
       if (event.kind === "entitlement") return Array.isArray(event.to) && event.to.includes(user.id) ? { kind: "agent", title: event.title, body: event.body, page: "entitlements" } : null;
-      // A code request: only its own person, never after it expires, and never the code itself (there is none yet). The
-      // separate worker process that sends alerts cannot see the requests held in the API's memory, so the alert is built
-      // from the event; the process that made the request also drops it once the request is answered or cancelled.
-      if (event.kind === "code") {
-        if (event.to !== user.id || !(event.expiresAt > now()) || typeof event.label !== "string" || !event.label) return null;
-        if (codeRequests.known(event.requestId) && !codeRequests.pending(event.requestId, user.id)) return null;
-        return { kind: "agent", codeRequestId: event.requestId, title: "Code needed", body: `${event.device || "Automation"} is waiting for your ${event.label} code` };
-      }
       const chat = readState().chats[event.chatId];
       if (event.userId !== user.id || !mayTakePart(chat, user)) return null;
       return { kind: "agent", chatId: chat.id, title: "Agent · " + chat.title, body: event.text };
@@ -4149,7 +4048,6 @@ export function startServer(fixedCfg) {
   // Checked every few seconds; a short configured delay (a test or a demonstration) is checked as often as it asks.
   if (!inboxNoticeTimer) { inboxNoticeTimer = setInterval(() => void inboxNotices.sweep(), Math.max(1000, Math.min(5000, inboxNoticeSettings(cfg).delayMs))); inboxNoticeTimer.unref(); }
   sessions.start(() => fixedCfg || loadConfig());
-  feedback ??= createFeedback({ file: path.join(DATA_DIR, "feedback.db"), interval: 0, recover: false });
   migrateProjects();
   messaging.ensureGeneral();
   messaging.joinEveryone(Object.keys(activeUsers(readState())));
@@ -4215,7 +4113,6 @@ export function startServer(fixedCfg) {
     await messaging?.whenIdle();
     await push?.shutdown();
     push = null;
-    feedback?.close(); feedback = null;
     inboxStore?.close(); inboxStore = null;
     businessReports?.close(); businessReports = null;
     glossaryStore?.close(); glossaryStore = null;

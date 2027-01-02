@@ -55,18 +55,12 @@ export function apiSchema({ origin, name = "Servant" }) {
         parameters: [id("chatId", "From POST /agent"), { name: "wait", in: "query", required: false, schema: { type: "integer", minimum: 0, maximum: 60 }, description: "Seconds to hold the answer until no reply is running" }],
         responses: { 200: ok("The chat", ref("AgentChat")), ...errors },
       } },
-      "/feedback": {
-        get: { summary: "Your own reports", responses: { 200: ok("Reports", { type: "object", properties: { reports: { type: "array", items: ref("Report") } } }), ...errors } },
-        post: { summary: "Report something that got in the way", requestBody: { required: true, ...json({ type: "object", required: ["text"], properties: { kind: { type: "string" }, text: { type: "string" }, where: { type: "string" }, requestId: { type: "string" } } }) },
-          responses: { 202: ok("Filed", { type: "object", properties: { report: ref("Report"), read: { type: "string" } } }), ...errors } },
-      },
     },
     components: {
       securitySchemes: { token: { type: "http", scheme: "bearer", description: "A personal access token, svt_…" } },
       responses: { Error: ok("An error", { type: "object", required: ["error"], properties: { error: { type: "object", required: ["code", "message"], properties: { code: { type: "string" }, message: { type: "string" } } } } }) },
       schemas: {
         Work: { type: "object", required: ["id", "title"], properties: { kind: { type: "string", enum: ["prototype", "app", "chat"] }, id: { type: "string" }, title: { type: "string" }, by: { type: "string" }, url: { type: "string" }, canShare: { type: "boolean" }, why: { type: "string" } }, additionalProperties: true },
-        Report: { type: "object", properties: { id: { type: "string" }, kind: { type: "string" }, text: { type: "string" }, status: { type: "string" }, createdAt: { type: "integer" } }, additionalProperties: true },
         AgentChat: { type: "object", required: ["chatId", "working", "turns"], properties: {
           chatId: { type: "string" }, title: { type: "string" }, working: { type: "boolean" }, now: { type: "integer" }, lastActivityAt: { type: ["integer", "null"] },
           turns: { type: "array", items: ref("Turn") },

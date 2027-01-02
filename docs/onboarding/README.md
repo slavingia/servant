@@ -22,7 +22,7 @@ messages. The test invite QR code is covered. The dev-only error toast was
 hidden before capture.
 
 The shots in `shots/` are `home.jpg`, `home-dark.jpg`, `agent.jpg`,
-`feedback.jpg`, `invite.jpg` and `new-channel.jpg`. Screens that showed a real
+`invite.jpg` and `new-channel.jpg`. Screens that showed a real
 server name or colleagues were removed before publication; re-capture them
 against a test server with made-up people before adding new ones.
 
