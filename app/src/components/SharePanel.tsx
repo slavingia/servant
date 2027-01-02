@@ -27,7 +27,8 @@ export function SharePanel({ account, chat, people, project, onChange, onClose }
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   useEffect(() => { if (!copied) return; const timer = setTimeout(() => setCopied(false), 2000); return () => clearTimeout(timer); }, [copied]);
-  const mine = !chat.readOnly, me = account.user.id, members = chat.members ?? [];
+  // Its starter decides who can open it, or a server owner once the starter is gone.
+  const own = !chat.readOnly, mine = own || chat.manages === true, me = account.user.id, members = chat.members ?? [];
   const starter = chat.author ?? { id: me, name: account.user.name };
   const audience = audienceOf(chat);
   const change = async (run: () => Promise<Chat>, failed: string) => {
@@ -65,7 +66,7 @@ export function SharePanel({ account, chat, people, project, onChange, onClose }
           <View style={styles.person}>
             <Avatar name={starter.name} userId={starter.id} size={28} />
             <Text style={styles.name}>{starter.name}</Text>
-            <Text style={styles.detail}>{mine ? "You, started this chat" : "Started this chat"}</Text>
+            <Text style={styles.detail}>{own ? "You, started this chat" : "Started this chat"}</Text>
           </View>
           {members.map(m => <View key={m.id} style={styles.person}>
             <Avatar name={m.name} userId={m.id} size={28} />

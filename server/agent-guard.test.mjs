@@ -33,6 +33,12 @@ async function fixture(t, answer = () => [200, '']) {
   return { dir, asked, shell, guard, checked: { SERVANT_DOOR: String(door.address().port), SERVANT_TURN_TOKEN: 'turn-token' } };
 }
 
+test("the guard can be read by the agent's own user, whatever the server's umask, and written only by the server", t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'servant-guard-')), before = process.umask(0o077);
+  t.after(() => { process.umask(before); fs.rmSync(dir, { recursive: true, force: true }); });
+  assert.equal(fs.statSync(guardFile(dir)).mode & 0o777, 0o644);
+});
+
 test('Servant is sent the command, where it runs and whose turn it is, and a yes lets it run', async t => {
   const f = await fixture(t);
   const command = `printf '%s' "it's 100% & \\"quoted\\"\nline two" > out.txt`;
@@ -86,7 +92,7 @@ test('the guard file is exactly what Servant wrote, and is put back if it was ch
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = guardFile(dir);
   assert.equal(fs.readFileSync(file, 'utf8'), GUARD_SHELL);
-  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assert.equal(fs.statSync(file).mode & 0o777, 0o644);
   fs.writeFileSync(file, '# nothing stands here now\n');
   assert.equal(guardFile(dir), file);
   assert.equal(fs.readFileSync(file, 'utf8'), GUARD_SHELL);

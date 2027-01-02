@@ -97,7 +97,7 @@ Servant starts mote for each reply with that person's own things in its environm
 
 When the reply ends, the process ends. Nothing is handed over a socket, and no long-running agent holds two people's credentials at once.
 
-mote has no hook for checking a command and needs none. It runs every command with bash, and bash reads the file named in `BASH_ENV` first. Servant names its guard there (`agent/guard.sh` in the data folder, written by Servant when it starts). The guard sends Servant the command; Servant reads what it needs and answers. Anything but yes ends the shell before the command starts, and Servant's words are what the agent reads. The details, and the limits, are in [entitlements.md](entitlements.md#how-a-command-is-decided).
+mote has no hook for checking a command and needs none. It runs every command with bash, and bash reads the file named in `BASH_ENV` first. Servant names its guard there (`agent/guard.sh` in the data folder, or in `SERVANT_GUARD_DIR` where the agent is another user of the computer, written by Servant when it starts). The guard sends Servant the command; Servant reads what it needs and answers. Anything but yes ends the shell before the command starts, and Servant's words are what the agent reads. The details, and the limits, are in [entitlements.md](entitlements.md#how-a-command-is-decided).
 
 ### One file for each person
 

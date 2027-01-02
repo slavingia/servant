@@ -239,7 +239,7 @@ export function createTeam({ file, users, agentName, managerOf = () => null, ema
       if (!isAuthorized()) return fail(res, 401, 'unauthorized', 'This device is no longer paired'), true;
       // A device that keeps reopening the connection is refused before any work is done for it (live-opens.mjs).
       // The app waits longer after each refusal, so a server that fell behind gets room to catch up.
-      const opening = liveOpens.take(device?.id);
+      const opening = liveOpens.take(device?.id, url.searchParams.get("page"));
       if (!opening.ok) {
         res.setHeader("Retry-After", String(opening.retryAfter));
         return fail(res, 429, "reconnecting_too_often", `This device reconnected too many times in a minute. It will try again in ${opening.retryAfter} seconds`), true;

@@ -54,7 +54,7 @@ It is off by default. It needs nothing beside mote, `bash` and `curl` on the ser
 
 ### How a command is decided
 
-The agent runs every command with bash, and bash reads Servant's guard first (`server/agent-guard.mjs`; the file is `agent/guard.sh` in the data folder, named in `BASH_ENV` for each reply of the full agent). The guard sends Servant the command itself, the folder it runs in and the turn's token (`POST /use` on the local listener, as a form). Servant reads what the command needs (`server/agent-capabilities.mjs`) and decides (`agentUse` in `server/server.mjs`). The agent has no say in what its command is taken to need.
+The agent runs every command with bash, and bash reads Servant's guard first (`server/agent-guard.mjs`; the file is `agent/guard.sh` in the data folder, or in `SERVANT_GUARD_DIR` where the agent is another user of the computer, named in `BASH_ENV` for each reply of the full agent). The guard sends Servant the command itself, the folder it runs in and the turn's token (`POST /use` on the local listener, as a form). Servant reads what the command needs (`server/agent-capabilities.mjs`) and decides (`agentUse` in `server/server.mjs`). The agent has no say in what its command is taken to need.
 
 Servant answers 200 for yes, and the command runs. Any other answer ends the shell before the command starts, with exit status 126, and Servant's words are the output the agent reads and passes on. It fails closed: when there is no `curl`, nobody answers, or the answer can't be understood, the command does not run.
 

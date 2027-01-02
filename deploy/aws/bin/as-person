@@ -73,6 +73,9 @@ def main():
         shutil.copyfile(f"{SETTINGS}/config.json", f"{home}/mote/config.json")
         if not os.path.exists(f"{home}/mote/SOUL.md"):
             shutil.copyfile(f"{SETTINGS}/SOUL.md", f"{home}/mote/SOUL.md")
+    # A shell that can't open its guard runs without one (server/agent-guard.mjs), so nothing starts without it.
+    if "BASH_ENV" in env and not os.access(env["BASH_ENV"], os.R_OK):
+        stop("the agent's guard can't be read")
     # The agent's own folder in the server's settings is a name for "the person's".
     try:
         os.chdir(f"{home}/work" if folder == "/srv/servant/agent" else folder)

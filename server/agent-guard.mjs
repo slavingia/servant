@@ -37,14 +37,15 @@ if [ -n "\${MOTE_CMD+x}" ]; then
 fi
 `;
 
-/** The guard as a file in `dir`, for BASH_ENV. Written when it is missing or is not exactly this text. */
+/** The guard as a file in `dir`, for BASH_ENV. Written when it is missing or is not exactly this text. It holds no secret, and the agent may be another user: anyone who can open the folder can read it. */
 export function guardFile(dir) {
   const file = path.join(dir, 'guard.sh');
   let current = '';
   try { current = fs.readFileSync(file, 'utf8'); } catch { /* first start */ }
   if (current !== GUARD_SHELL) {
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    fs.writeFileSync(`${file}.${process.pid}.new`, GUARD_SHELL, { mode: 0o600 });
+    fs.writeFileSync(`${file}.${process.pid}.new`, GUARD_SHELL, { mode: 0o644 });
+    fs.chmodSync(`${file}.${process.pid}.new`, 0o644); // whatever the server's umask is
     fs.renameSync(`${file}.${process.pid}.new`, file);
   }
   return file;

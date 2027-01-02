@@ -23,7 +23,7 @@ could not be saved"). People see no difference otherwise: a deleted chat disappe
 
 | What happens | What is kept |
 |---|---|
-| An **agent chat is deleted** | its messages and attachments, every prompt and reply, and the chat's title, owner and share state |
+| An **agent chat is deleted** | its messages and attachments, each under the name of whoever wrote it, every prompt and reply, and the chat's title, owner and share state |
 | A chat message **disappears from the agent's own history** (the mirror used to delete its copy) | the message, archived first; if archiving fails the copy is left alone |
 | A message **waiting for the agent is taken back** | its text stays in the turn, with the names, types and sizes of what was attached |
 | An agent turn **ends** | the full approval record (what the agent asked to run, and the person's allow or deny decision) and the names, types and sizes of what was attached, which used to be blanked |

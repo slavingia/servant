@@ -154,3 +154,9 @@ test("asking the agent to fix an app that won't start sends what it printed", ()
   assert.equal(liveFixAsk("a ``` b").match(/`{3}/g)?.length, 2, "what it printed can't end the block early");
   assert.equal(liveFixAsk(""), "The app didn't start. Find out why and fix it.");
 });
+
+test("an open preview comes back by itself after the server restarts, once, and not after it stopped for lack of use", () => {
+  const panel = fs.readFileSync(path.join(import.meta.dirname, "..", "components/LivePreview.tsx"), "utf8");
+  assert.match(panel, /if \(next\.state === "stopped" && !next\.stoppedFor && !open && !revived\.current\) \{ revived\.current = true; next = await opening\(\); \}/);
+  assert.match(panel, /if \(next\.state === "running"\) revived\.current = false;/);
+});

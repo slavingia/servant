@@ -55,6 +55,27 @@ test("Servant's notes are said once and again only when they change; earlier tal
   assert.match((await mote.run({ session: 's', text: 'third', notes: 'Pat connected GitHub.' })).answer, /Pat connected GitHub\.\)\n\nthird$/);
 });
 
+test("each note is its own: another writer is announced without the project's instructions being said again", async t => {
+  const { mote } = fixture(t, `export default ({ text }) => text`);
+  const pat = { id: 'usr_pat', name: 'Pat Tester', role: 'owner' }, jo = { id: 'usr_jo', name: 'Jo Park', role: 'member' };
+  const say = async (who, notes) => (await mote.run({ session: 's', text: 'hi', who, notes })).answer;
+  const first = await say(pat, ['Project: example-app.', 'Others can read this.']);
+  assert.match(first, /usr_pat[\s\S]*Project: example-app\.\n\nOthers can read this\.\)\n\nhi$/);
+  const second = await say(jo, ['Project: example-app.', 'Others can read this.']);
+  assert.match(second, /usr_jo/); assert.doesNotMatch(second, /Project|Others/);
+  const third = await say(jo, ['Project: example-app, in Spanish.', 'Others can read this.']);
+  assert.match(third, /in Spanish/); assert.doesNotMatch(third, /usr_jo|Others/);
+  // It is private again: a note that is gone can't be taken back in words, so what holds is said again.
+  assert.match(await say(jo, ['Project: example-app, in Spanish.']), /in Spanish/);
+  assert.equal(await say(jo, ['Project: example-app, in Spanish.']), 'hi');
+});
+
+test('a reply that goes quiet is ended with a reason, and one that keeps working is not', async t => {
+  const stuck = fixture(t, `export default () => new Promise(() => {})`);
+  await assert.rejects(stuck.mote.run({ session: 's', text: 'hi', quietMs: 300, pollMs: 20 }), /did nothing for 1 minutes?, so Servant stopped it\. Send your message again/);
+  assert.equal((await fixture(t, `export default () => 'done'`).mote.run({ session: 's', text: 'hi', quietMs: 60_000 })).answer, 'done');
+});
+
 test('the agent is told whose account a message is from, again when another person writes, and a message cannot change it', async t => {
   const { mote } = fixture(t, `export default ({ text, user }) => (user || 'nobody') + ' | ' + text`);
   const pat = { id: 'usr_pat', name: 'Pat Tester', role: 'owner' }, jo = { id: 'usr_jo', name: 'Jo Park', role: 'member', manager: 'Pat Tester' };

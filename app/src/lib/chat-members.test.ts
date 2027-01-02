@@ -64,4 +64,7 @@ test("the Share panel says what sharing does, and removing someone names them", 
   assert.match(panel, /Everyone who can open it can write in it, and see what the agent finds or makes here\. "\}Server owners can open every chat\./);
   assert.match(panel, /label=\{`Remove \$\{m\.name\} from this chat`\}/);
   assert.match(panel, /<Radio /);
+  // A removed person can't decide any more: a server owner does, and is not called the one who started it.
+  assert.match(panel, /mine = own \|\| chat\.manages === true/);
+  assert.match(panel, /\{own \? "You, started this chat" : "Started this chat"\}/);
 });

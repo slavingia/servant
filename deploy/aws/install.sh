@@ -49,6 +49,7 @@ for u in servant servant-broker servant-gate servant-build; do id "$u" >/dev/nul
 install -d -m 0755 /srv/servant /srv/servant/people /srv/servant/repos /srv/servant/agent /usr/local/libexec/servant
 chown servant:servant /srv/servant/repos
 install -d -o servant -g servant -m 0700 /srv/servant/data /srv/servant/marks /srv/servant/server-home
+install -d -o servant -g servant -m 0755 /srv/servant/guard
 install -d -m 0755 /etc/servant; install -d -o servant-gate -g servant-gate -m 0700 /etc/servant/gate
 # The disk may come from another computer, where these users had other numbers.
 chown -R servant:servant /srv/servant/data /srv/servant/marks /srv/servant/server-home /srv/servant/repos

@@ -15,7 +15,8 @@ import { createThemedStyles, pressedDim, radius, space, typography, useTheme } f
 // saves a file. One toolbar holds everything: Comment and Edit (neither on means the app is simply used), a menu, and
 // the button that lands the work. Comments and edits come from the frame (AppFrame.tsx); what they produce
 // is sent as a message in this chat. The panel starts the development server when the chat is opened and shows how far along it
-// is; one that stopped for lack of use is started again with a button, not by a panel left open.
+// is; one that stopped for lack of use is started again with a button, not by a panel left open. One that stopped because
+// the server was restarted comes back by itself.
 // With `projectId` instead of a chat, it is the project's preview of local main: the app running from the server's own
 // checkout, which nobody merges or discards.
 export function LivePreview({ account, chatId, projectId, stacked, readOnly, hidden, onAsk, onState, onSize }: {
@@ -53,6 +54,7 @@ export function LivePreview({ account, chatId, projectId, stacked, readOnly, hid
   // Starting is asked for once: when the chat is opened, and on Start again. After that the panel only looks, so a
   // development server that stopped for lack of use, or failed, stays that way while the panel is merely open.
   const start = useRef(true);
+  const revived = useRef(false);
   const last = useRef<LiveState["state"] | null>(null);
   const failed = useRef<number | undefined>(undefined);
   const address = useRef<string | null>(null);
@@ -68,6 +70,9 @@ export function LivePreview({ account, chatId, projectId, stacked, readOnly, hid
       const opening = () => projectId ? api.openProjectLive(account, projectId) : api.openLive(account, chatId ?? "");
       let next = open ? await opening() : projectId ? await api.projectLive(account, projectId) : await api.live(account, chatId ?? "");
       if (next.state === "running" && !next.path && !address.current) next = await opening();
+      // Stopped with no reason given: the server itself was restarted. It is started again, once, for whoever has it open.
+      if (next.state === "stopped" && !next.stoppedFor && !open && !revived.current) { revived.current = true; next = await opening(); }
+      if (next.state === "running") revived.current = false;
       last.current = next.state;
       setLive(next); setError(null); told.current?.(next);
       // A merge that did not finish is said once, when it is first seen; the chat has the whole story.

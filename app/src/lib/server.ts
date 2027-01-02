@@ -38,7 +38,7 @@ export type Project = { id: string; name: string; description: string; notes: st
 export type LiveState = { state: "preparing" | "installing" | "starting" | "running" | "waiting" | "stopped" | "failed" | "merging" | "merged" | "discarded"; error?: string; stoppedFor?: string; /** With stoppedFor "idle": how long this server lets one go unused. */ idleMinutes?: number; /** Whether there is anything to merge yet; absent when it can't be told. */ changed?: boolean; branch: string; workflow: "main" | "pr"; viewers?: number; path?: string; url?: string; expiresAt?: number; projectName?: string; /** The app is made for a wide screen: the preview fills the panel instead of a phone's outline. */ frame?: "desktop"; /** While merging: what it is doing now. */ step?: string; canMerge?: boolean; canDiscard?: boolean; /** The access Merge needs, when this person lacks it. */ mergeNeeds?: "write" | "merge"; result?: LiveResult; /** The last Merge did not finish. */ failed?: { step: string; error: string; output?: string; at: number } };
 /** How a live prototype ended: pushed to main, a pull request opened, or discarded. */
 export type LiveResult = { kind: "main" | "pr" | "discarded"; sha?: string; url?: string; branch?: string; by: string; at: number };
-export type Chat = { usage?: { input: number; output: number; total: number; turns: number }; projectId?: string; projectShared?: boolean; project?: { id: string; name: string }; mode?: "live"; /** A live prototype: open while it is worked on, then merged or discarded. */ live?: { status: "open" | "merging" | "merged" | "discarded"; branch: string; result?: LiveResult }; files?: boolean; id: string; title: string; titledBy?: "user" | "agent"; createdAt: number; updatedAt: number; lastMessage?: ChatLastMessage | null; unread?: number; shared?: boolean; author?: { id: string; name: string }; readOnly?: boolean; /** Someone added you to this chat of theirs. */ invited?: boolean; archived?: boolean; latestTurn?: AgentTurn | null; members?: ChatMember[]; /** The people it is shared with may write in it (chats shared before they could say false). */ together?: boolean; /** Someone else's chat: whether you may write in it. */ canWrite?: boolean };
+export type Chat = { usage?: { input: number; output: number; total: number; turns: number }; projectId?: string; projectShared?: boolean; project?: { id: string; name: string }; mode?: "live"; /** A live prototype: open while it is worked on, then merged or discarded. */ live?: { status: "open" | "merging" | "merged" | "discarded"; branch: string; result?: LiveResult }; files?: boolean; id: string; title: string; titledBy?: "user" | "agent"; createdAt: number; updatedAt: number; lastMessage?: ChatLastMessage | null; unread?: number; shared?: boolean; author?: { id: string; name: string }; readOnly?: boolean; /** Its starter was removed, and this server owner decides who can open it. */ manages?: boolean; /** Someone added you to this chat of theirs. */ invited?: boolean; archived?: boolean; latestTurn?: AgentTurn | null; members?: ChatMember[]; /** The people it is shared with may write in it (chats shared before they could say false). */ together?: boolean; /** Someone else's chat: whether you may write in it. */ canWrite?: boolean };
 export type Reaction = { emoji: string; userIds: string[] };
 export type Message = { /** The form the agent asked for, to connect a tool of your own (docs/connections.md). */ connect?: ConnectPart[]; id: string; role: "user" | "assistant"; text: string; reactions?: Reaction[]; at?: number | string | null; attachments?: Attachment[]; pending?: boolean; interrupted?: boolean; postedBy?: { id: string; name: string } };
 
@@ -296,6 +296,10 @@ export async function sendMessage(
   } finally { await reader.cancel(); }
 }
 
+// This open page or app, by a name made up when it loads. Tabs of one browser are one device to the server, which limits
+// how often each page may reconnect (server/live-opens.mjs).
+const PAGE = Math.random().toString(36).slice(2, 14) || "page";
+
 // Opens the server's live event stream. Resolves when the stream ends; throws on
 // connection errors so the caller can back off and reconnect.
 export async function listen(account: Account, onEvent: (e: LiveEvent) => void, signal: AbortSignal,
@@ -303,7 +307,7 @@ export async function listen(account: Account, onEvent: (e: LiveEvent) => void, 
 ): Promise<void> {
   // POST, not GET: Cloudflare's quick tunnel holds streamed GET responses until they end.
   const decoder = createLiveEventDecoder(frame => onEvent(frame as LiveEvent), resume);
-  const route = `/v1/events${resume.cursor === undefined ? "" : `?after=${encodeURIComponent(resume.cursor)}`}`;
+  const route = `/v1/events?page=${PAGE}${resume.cursor === undefined ? "" : `&after=${encodeURIComponent(resume.cursor)}`}`;
   const res = await secureFetch(account.serverUrl, account.serverKey, route, {
     method: "POST",
     body: "{}",

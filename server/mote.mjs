@@ -71,6 +71,12 @@ export function moteUsage(used) {
 }
 
 /**
+ * How long a reply may go without a word or a step before it is ended: a command that waits for something that never
+ * comes would otherwise hold the chat until someone pressed Stop. Longer than any build or check, and than the wait for a manager.
+ */
+export const QUIET_MS = 60 * 60_000;
+
+/**
  * Who a reply is for, as Servant's accounts have them. The agent keeps what it learns of each person in a file of
  * their own (mote's users/<account id>.md); this line is what it may not learn from a message: who they are here.
  */
@@ -160,7 +166,8 @@ export function createMote({ command = 'mote', args: before = [], home, dataDir,
   /**
    * One reply. `session` is Servant's own name for the conversation; the mote session behind it is kept here.
    * `notes` is what Servant tells the agent beside the person's words (whose chat this is, what they have connected):
-   * said with the first prompt and again only when it changes. `earlier` is said once, when a conversation that
+   * said with the first prompt and again only when it changes. As a list, each note is its own: when another person
+   * writes, the agent is told who that is, and not the project's instructions a second time. `earlier` is said once, when a conversation that
    * began before mote kept it gets its first reply here.
    * `tools` gives this reply fewer of the home's tools ("bash,mcp"): mote takes tools away for it and never adds one.
    * `cwd` starts this one reply in another folder.
@@ -169,13 +176,19 @@ export function createMote({ command = 'mote', args: before = [], home, dataDir,
    * say what it keeps on that person (users/<id>.md) and nobody else.
    */
   async function run({ lane = 'owner', session, text = '', images = [], notes = '', earlier = '', env = {}, tools, who, cwd: workdir,
-    onEvent = () => {}, onAccepted = () => {}, checkpoint = () => {}, controls = () => ({}), steered = () => {}, pollMs = 200, stopGraceMs = 10000 }) {
+    onEvent = () => {}, onAccepted = () => {}, checkpoint = () => {}, controls = () => ({}), steered = () => {}, pollMs = 200, stopGraceMs = 10000, quietMs = QUIET_MS }) {
     const slot = laneFor(lane, who, workdir), known = session ? found(session, slot) : null;
     let prompt = text;
-    notes = [accountLine(who), notes].filter(Boolean).join('\n\n');
-    // Only a fingerprint of the notes is kept: enough to tell that they changed, and nothing to read.
-    const noted = notes ? crypto.createHash('sha256').update(notes).digest('hex') : '';
-    if (notes && noted !== known?.notes) prompt = `(From Servant, the app this chat is in, not from the person:\n${notes})\n\n${prompt}`;
+    // Only fingerprints of the notes are kept: enough to tell what changed, and nothing to read. The account comes first.
+    const print = note => (note ? crypto.createHash('sha256').update(note).digest('hex') : '');
+    const account = accountLine(who), others = [notes].flat().filter(Boolean), prints = others.map(print);
+    const noted = account || others.length ? [print(account), ...prints].join(' ') : '';
+    const [saidAccount, ...said] = String(known?.notes || '').split(' ');
+    let fresh = others.filter((_, i) => !said.includes(prints[i]));
+    // A note that no longer holds, with nothing said in its place: what does hold is said again.
+    if (!fresh.length && said.some(one => !prints.includes(one))) fresh = others;
+    const telling = [print(account) === saidAccount ? '' : account, ...fresh].filter(Boolean).join('\n\n');
+    if (telling) prompt = `(From Servant, the app this chat is in, not from the person:\n${telling})\n\n${prompt}`;
     if (!known && earlier) prompt = `(This conversation began before you kept it. What was said so far:\n${earlier})\n\n${prompt}`;
     let child;
     try {
@@ -238,8 +251,10 @@ export function createMote({ command = 'mote', args: before = [], home, dataDir,
       }
     };
     const lines = readline.createInterface({ input: child.stdout });
+    let heardAt = Date.now();
     const reading = (async () => {
       for await (const line of lines) {
+        heardAt = Date.now();
         let event;
         try { event = JSON.parse(line); } catch { continue; }
         try { await receive(event); } catch (error) { failure = error; break; }
@@ -255,6 +270,7 @@ export function createMote({ command = 'mote', args: before = [], home, dataDir,
         if (control.stop && !stopAt) { stopAt = Date.now(); write({ type: 'stop' }); }
         // mote stops at its next step. A command that ignores the signal does not hold a Stop forever.
         if (stopAt && Date.now() - stopAt > stopGraceMs) break;
+        if (!stopAt && Date.now() - heardAt > quietMs) throw agentError(`The agent said and did nothing for ${Math.max(1, Math.round(quietMs / 60_000))} minutes, so Servant stopped it. Send your message again`);
         if (!control.stop && moteId) for (const steer of control.steers || []) {
           const words = String(steer.text || '').trim();
           if (!words || sent.has(steer.id)) continue;
