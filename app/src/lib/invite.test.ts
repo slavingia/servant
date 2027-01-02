@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { INVITE_EXAMPLE, parseInvite, pairHref } from "./invite.ts";
+import { INVITE_EXAMPLE, parseInvite, parseSignedIn, pairHref } from "./invite.ts";
 
 const D = "https://gist.githubusercontent.com/u/abc/raw/hub.json";
 
@@ -73,5 +73,27 @@ test("the joining page asks the server what the link is for, and the agreement i
   const pair = fs.readFileSync(path.join(import.meta.dirname, "../app/pair.tsx"), "utf8");
   assert.match(pair, /previewInvite\(\{ code, serverKey: key, discovery, server \}\)/);
   assert.match(pair, /agreed\.length === TERMS_CHECKS\.length/, "every box has to be ticked");
-  assert.match(pair, /const askName = wantsName \|\| \(!!link\?\.known && !signIn && !link\.name && !askEmail && !proof\)/, "a name is asked for only when the link has none");
+  assert.match(pair, /const askName = wantsName \|\| \(!!link\?\.known && !signIn && !link\.name && !askEmail && !proof && !back\?\.name\)/, "a name is asked for only when the link has none");
+});
+
+test("a server people sign in to with Login.gov has a link with no code, and it still names the server's key", () => {
+  const key = "02" + "ab".repeat(32), at = encodeURIComponent("https://team.example.gov");
+  for (const link of [`servant://pair?key=${key}&hub=${at}`, `https://team.example.gov/join?key=${key}&hub=${at}`])
+    assert.deepEqual(parseInvite(link), { serverKey: key, code: "", server: "https://team.example.gov", discovery: undefined });
+  assert.equal(parseInvite(`servant://pair?hub=${at}`), null, "without a key there is nothing to trust");
+  assert.equal(parseInvite(`servant://pair?code=nope&key=${key}&hub=${at}`), null, "a broken code is not an open link");
+});
+
+test("only the exact way back from a sign-in is read as one", () => {
+  const done = "a".repeat(43);
+  assert.equal(parseSignedIn(`servant://pair?done=${done}`), done);
+  for (const link of [`servant://pair?done=${done}&code=ABCDE-FGH23`, "servant://pair?done=short", `https://pair?done=${done}`, `servant://chat?done=${done}`, ""]) assert.equal(parseSignedIn(link), null, link);
+});
+
+test("the sign-in starts on this device, keeps its secret here, and comes before the agreement", () => {
+  const pair = fs.readFileSync(path.join(import.meta.dirname, "../app/pair.tsx"), "utf8");
+  assert.ok(pair.indexOf("if (provider) return page(") < pair.indexOf("TERMS_CHECKS.map("), "who you are, then what you agree to");
+  assert.match(pair, /await keepSignIn\(\{[^}]+\}\);\n\s+if \(Platform\.OS === "web"/, "kept before leaving");
+  assert.match(pair, /void forgetSignIn\(\)/, "and forgotten once used");
+  assert.match(pair, /openAuthSessionAsync\(started\.url, "servant:\/\/pair"\)/, "phones use the system's sign-in window");
 });

@@ -12,10 +12,11 @@ export function externalUrl(value) {
   catch { return null; }
 }
 // servant://pair invite links opened from Terminal, Mail or a browser. The app
-// treats them exactly like a pasted invite.
+// treats them exactly like a pasted invite. Login.gov sends people back the same way, with `done` (docs/login-gov.md),
+// and a server that uses it has a link with no code, only its address and key.
 export function inviteLink(value) {
   if (typeof value !== 'string' || value.length > 4096) return null;
-  try { const url = new URL(value); return url.protocol === 'servant:' && url.host === 'pair' && url.searchParams.get('code') ? value : null; }
+  try { const url = new URL(value); return url.protocol === 'servant:' && url.host === 'pair' && ['code', 'done', 'key'].some(name => url.searchParams.get(name)) ? value : null; }
   catch { return null; }
 }
 export function assetPath(root, value) {

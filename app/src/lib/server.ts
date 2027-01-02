@@ -150,7 +150,7 @@ export function deviceLabel() {
 export type SignInLinkStatus = { status: "live" | "used" | "expired"; createdAt: number; expiresAt: number; usedAt?: number; device?: string };
 
 /** What an invite or sign-in link is for. `known` is false when the server is from before it could say. */
-export type InvitePreview = { serverUrl: string; known: boolean; team: string; signIn: boolean; name: string; needsEmail: boolean };
+export type InvitePreview = { serverUrl: string; known: boolean; team: string; signIn: boolean; name: string; needsEmail: boolean; signInWith?: string };
 
 export async function previewInvite(invite: Invite): Promise<InvitePreview> {
   if (!validServerKey(invite.serverKey)) throw new ServerError("This invite needs an encryption key. Ask your admin for a new invite.", 0, "encryption_required");
@@ -163,13 +163,36 @@ export async function previewInvite(invite: Invite): Promise<InvitePreview> {
   }
   if (res.ok) {
     const said = await res.json();
-    return { serverUrl, known: true, team: String(said.team || ""), signIn: said.signIn === true, name: String(said.name || ""), needsEmail: said.needsEmail === true };
+    return { serverUrl, known: true, team: String(said.team || ""), signIn: said.signIn === true, name: String(said.name || ""), needsEmail: said.needsEmail === true, ...(said.signInWith ? { signInWith: String(said.signInWith) } : {}) };
   }
   const error = await readError(res);
   // These are about the link. Anything else is an older server that has no such question: joining asks as it goes.
   if (/^(invite_|invalid_invite$|rate_limited$|encryption_required$)/.test(error.code)) throw error;
   return { serverUrl, known: false, team: "", signIn: false, name: "", needsEmail: false };
 }
+
+// Signing in with Login.gov (docs/login-gov.md): `id` and `secret` stay here, `done` comes back with the person.
+export type SignInProof = { id: string; secret: string; done: string };
+export type SignInStart = { id: string; secret: string; url: string; expiresInSeconds: number };
+async function askSignIn<T>(invite: Invite, path: string, body: object): Promise<T> {
+  if (!validServerKey(invite.serverKey)) throw new ServerError("This invite needs an encryption key. Ask your admin for a new invite.", 0, "encryption_required");
+  const serverUrl = invite.discovery ? await discover(invite.discovery) : trim(invite.server!);
+  let res: SecureResponse;
+  try {
+    res = await secureFetch(serverUrl, invite.serverKey, path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: invite.code, ...body }) });
+  } catch {
+    throw new ServerError("The server isn't reachable right now");
+  }
+  if (!res.ok) throw await readError(res);
+  return res.json();
+}
+export async function startSignIn(invite: Invite): Promise<SignInStart> {
+  const out = await askSignIn<SignInStart>(invite, "/v1/pair/sign-in", { client: Platform.OS === "web" && !isDesktop() ? "web" : "app" });
+  // The address is opened in a browser, so it has to be one.
+  if (!/^(https:\/\/|http:\/\/(127\.0\.0\.1|localhost)[:/])/.test(out.url)) throw new ServerError("The server sent an address that can't be opened", 0, "sign_in_unavailable");
+  return out;
+}
+export const finishSignIn = (invite: Invite, proof: SignInProof) => askSignIn<{ email: string; name: string; known: boolean }>(invite, "/v1/pair/sign-in/finish", proof);
 
 // Email code sign-in: `emailChallenge` comes from sendEmailCode, `emailCode` is what the person typed.
 export type EmailProof = { challenge: string; code: string };
@@ -190,7 +213,7 @@ export async function sendEmailCode(invite: Invite, email: string): Promise<{ ch
   return res.json();
 }
 
-export async function pair(invite: Invite, name?: string, terms: TermsAcceptance = termsAcceptance(), email?: EmailProof): Promise<Account> {
+export async function pair(invite: Invite, name?: string, terms: TermsAcceptance = termsAcceptance(), email?: EmailProof, signIn?: SignInProof): Promise<Account> {
   if (!validServerKey(invite.serverKey)) throw new ServerError("This invite needs an encryption key. Ask your admin for a new invite.", 0, "encryption_required");
   const serverUrl = invite.discovery ? await discover(invite.discovery) : trim(invite.server!);
   let res: SecureResponse;
@@ -198,7 +221,7 @@ export async function pair(invite: Invite, name?: string, terms: TermsAcceptance
     res = await secureFetch(serverUrl, invite.serverKey, "/v1/pair", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code: invite.code, device: deviceLabel(), terms, ...(name ? { name } : {}), ...(email ? { emailChallenge: email.challenge, emailCode: email.code } : {}) }),
+      body: JSON.stringify({ code: invite.code, device: deviceLabel(), terms, ...(name ? { name } : {}), ...(email ? { emailChallenge: email.challenge, emailCode: email.code } : {}), ...(signIn ? { signIn } : {}) }),
     });
   } catch {
     throw new ServerError("The server isn't reachable right now");

@@ -1,6 +1,6 @@
 # Sign in with a federal identity (Login.gov first, PIV and Active Directory later)
 
-Status: proposal with research. Nothing here is built yet.
+Status: research from before it was built. Login.gov sign-in now exists: [login-gov.md](login-gov.md) says how it works and how to set it up. It differs from this proposal in three ways: the server signs in with `private_key_jwt` rather than PKCE, the owner lists the allowed domains instead of using the federal `.gov` list, and an allowed address is enough to join.
 
 ## Recommendation
 

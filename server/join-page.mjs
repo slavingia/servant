@@ -49,10 +49,10 @@ ${stores}
     if (!match) return null;
     var p = new URLSearchParams(match[0].slice(match[0].indexOf("?") + 1));
     var code = p.get("code") || "", direct = p.get("server") || p.get("hub"), discovery = p.get("d"), key = p.get("key");
-    if (!/^[0-9a-z]{5}-?[0-9a-z]{5}$/i.test(code) || (!direct && !discovery)) return null;
+    if ((code ? !/^[0-9a-z]{5}-?[0-9a-z]{5}$/i.test(code) : !key) || (!direct && !discovery)) return null;
     if ((direct && !/^https?:\\/\\//.test(direct)) || (discovery && !/^https:\\/\\//.test(discovery))) return null;
     if (key && !/^(02|03)[0-9a-f]{64}$/.test(key)) return null;
-    var clean = new URLSearchParams({ code: code.toUpperCase() });
+    var clean = new URLSearchParams(code ? { code: code.toUpperCase() } : {});
     ["key", "d", "hub", "server"].forEach(function (k) { var v = p.get(k); if (v) clean.set(k, v); });
     return clean;
   }

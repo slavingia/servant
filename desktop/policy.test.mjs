@@ -6,6 +6,7 @@ import { allowedPermission, assetPath, contentSecurityPolicy, desktopPage, exter
 test('only servant://pair invite links reach the app', () => {
   const link = 'servant://pair?code=ABCDE-FGH23&server=http%3A%2F%2F127.0.0.1%3A8787&key=02' + 'a'.repeat(64);
   assert.equal(inviteLink(link), link);
+  for (const back of ['servant://pair?done=abc', link.replace('code=ABCDE-FGH23&', '')]) assert.equal(inviteLink(back), back);
   for (const url of ['servant://pair', 'servant://chat?code=X', 'https://pair?code=X', 'javascript:alert(1)', 'servant://pair?code=' + 'A'.repeat(5000), undefined, 42]) assert.equal(inviteLink(url), null);
 });
 

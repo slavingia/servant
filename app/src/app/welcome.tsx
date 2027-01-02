@@ -8,7 +8,7 @@ import { DesktopSignIn } from "../components/DesktopSignIn";
 import { JoinLink } from "../components/JoinLink";
 import { ProjectCredit } from "../components/ProjectCredit";
 import { getDesktopWorkspace, getWebWorkspace, watchDesktopInvites } from "../lib/desktop";
-import { pairHref, parseInvite } from "../lib/invite";
+import { pairHref, parseInvite, parseSignedIn } from "../lib/invite";
 import { useSession } from "../lib/session";
 import { createThemedStyles, space } from "../lib/theme";
 
@@ -29,6 +29,8 @@ export default function Welcome() {
   // On the Mac, an invite link opened from Terminal, Mail or a browser (such as
   // the one `servant invite --owner` prints) signs in with no phone or QR code.
   useEffect(() => watchDesktopInvites(link => {
+    const done = parseSignedIn(link);
+    if (done) { router.navigate({ pathname: "/pair", params: { done } }); return; }
     const invite = parseInvite(link);
     if (invite) router.push(pairHref(invite));
   }), []);
