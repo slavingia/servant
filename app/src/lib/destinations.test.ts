@@ -5,12 +5,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { DESTINATIONS, reachable, settingsPlaces } from "./destinations.ts";
-import { ALL_FEATURES } from "./features.ts";
 import { omnibarShortcuts } from "./omnibar.ts";
 
 const read = (file: string) => fs.readFileSync(path.join(import.meta.dirname, "..", file), "utf8");
-const everyone = { features: ALL_FEATURES, owner: true };
-const member = { features: ALL_FEATURES, owner: false };
+const everyone = { owner: true }, member = { owner: false };
 
 test("every place has one name, its own icon and its own address", () => {
   for (const key of ["id", "label", "icon", "path"] as const) assert.equal(new Set(DESTINATIONS.map(place => place[key])).size, DESTINATIONS.length, `no two places share a ${key}`);
@@ -24,26 +22,23 @@ test("Settings lists the places that are settings, and nothing else", () => {
   for (const place of settingsPlaces(everyone)) assert.ok(place.settings, `${place.label} says what it is for`);
 });
 
-test("a place a server has turned off is not reachable", () => {
-  const find = (id: string) => DESTINATIONS.find(place => place.id === id)!;
-  const quiet = { ...everyone, features: { channels: false, directMessages: false, home: false } };
-  for (const id of ["archive", "messages"]) assert.equal(reachable(find(id), quiet), false, id);
-  assert.equal(reachable(find("archive"), { ...everyone, features: { ...ALL_FEATURES, channels: false, home: false } }), true, "the archive needs channels or direct messages");
-  assert.equal(reachable(find("invite"), member), false, "a member sees no invites in search");
+test("only the owner has the places that are the owner's", () => {
+  const owners = DESTINATIONS.filter(place => !reachable(place, member));
+  assert.deepEqual(owners.map(place => place.id), ["invite"]);
+  assert.ok(DESTINATIONS.every(place => reachable(place, everyone)));
 });
 
 test("search finds every place by its name", () => {
   for (const place of DESTINATIONS) {
-    const found = omnibarShortcuts(place.label, true, ALL_FEATURES, true);
+    const found = omnibarShortcuts(place.label, true);
     assert.ok(found.some(item => item.path === place.path), `"${place.label}" finds ${place.path}`);
   }
 });
 
 test("Settings draws the list, and the sidebar has only what every day needs", () => {
   const sidebar = read("components/Sidebar.tsx"), you = read("app/(tabs)/you.tsx");
-  assert.match(you, /settingsPlaces\(\{ features, owner \}\)\.map/);
+  assert.match(you, /settingsPlaces\(\{ owner \}\)\.map/);
   assert.doesNotMatch(you, /<Row label="(Saved messages|Saved|To-dos|Log|Surveys|People|Recordings|Notetaker|Cases|Text shortcuts|Wiki|Documents)"/, "no old place is written into Settings by hand");
   assert.deepEqual([...sidebar.matchAll(/<NavItem icon="\w+" label="([^"]+)"/g)].map(match => match[1]), ["New chat", "People"]);
-  assert.deepEqual([...sidebar.matchAll(/<Section title="([^"]+)"/g)].map(match => match[1]), ["Projects", "Chats", "Channels", "Direct messages"]);
-  assert.match(sidebar, /\{features\.channels \? <Section title="Channels"/, "channels only where a server has them");
+  assert.deepEqual([...sidebar.matchAll(/<Section title="([^"]+)"/g)].map(match => match[1]), ["Projects", "Chats"]);
 });

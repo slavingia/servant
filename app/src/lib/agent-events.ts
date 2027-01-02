@@ -1,6 +1,5 @@
 import type { Attachment, Message } from "./server";
 import { parseAgentTurn, type AgentTurn } from './agent-turns.ts';
-import { parseSourceDevice } from './message-device.ts';
 import { parsePoster } from './message-poster.ts';
 import { parseConnectParts, type ConnectPart } from './connections.ts';
 
@@ -66,9 +65,8 @@ export function parseAgentEvent(name: string, payload: Record<string, unknown>):
   const body = typeof value.text === "string" ? value.text : "";
   if (name === "sent") {
     if (!id || value.role !== "user" || (!body && !files?.length)) return null;
-    const sourceDevice = parseSourceDevice(value.sourceDevice);
     const postedBy = parsePoster(value.postedBy);
-    return { type: "sent", message: { id, role: "user", text: body, at, attachments: files, ...(sourceDevice ? { sourceDevice } : {}), ...(postedBy ? { postedBy } : {}) } };
+    return { type: "sent", message: { id, role: "user", text: body, at, attachments: files, ...(postedBy ? { postedBy } : {}) } };
   }
   const connect = parseConnectParts(value.connect);
   return { type: "message", id, text: body, at, attachments: files, ...(connect.length ? { connect } : {}) };

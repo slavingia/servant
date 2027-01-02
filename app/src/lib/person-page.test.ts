@@ -20,18 +20,14 @@ test("the chart around someone: their managers top first, and their reports A to
   assert.deepEqual(managerChain(people, "a").map(p => p.id), ["b"], "a loop stops instead of running forever");
 });
 
-test("shared chats: the direct message first, then the rest newest first; not your agent chat or archived ones", () => {
-  const chats = [
-    { id: "c1", kind: "channel" as const, title: "general", members: [{ id: "me" }, { id: "pat" }], updatedAt: 5 },
-    { id: "c2", kind: "channel" as const, title: "design", members: [{ id: "me" }, { id: "pat" }], updatedAt: 9 },
-    { id: "dm", kind: "dm" as const, title: "Pat Tester", members: [{ id: "me" }, { id: "pat" }], updatedAt: 1 },
-    { id: "big", kind: "channel" as const, title: "everyone", updatedAt: 10 },
-    { id: "old", kind: "channel" as const, title: "old", archived: true, members: [{ id: "me" }, { id: "pat" }], updatedAt: 11 },
-    { id: "agent", kind: "dm" as const, title: "Agent", agentDm: true, members: [{ id: "me" }], updatedAt: 12 },
-    { id: "jo", kind: "channel" as const, title: "jo only", members: [{ id: "me" }, { id: "jo" }], updatedAt: 13 },
-  ];
-  assert.deepEqual(sharedChats(chats, "pat", "me").map(c => c.id), ["dm", "c2", "c1"]);
-  assert.deepEqual(sharedChats(chats, "me", "me"), [], "your own page lists no chats with yourself");
+test("your chats with someone: ones either of you added the other to, or that they started; newest first, no archived ones", () => {
+  const chat = (id: string, updatedAt: number, extra: object = {}) => ({ id, updatedAt, ...extra }), pat = { id: "pat" };
+  const lists = {
+    mine: [chat("private", 9), chat("with-pat", 2, { members: [pat] }), chat("with-jo", 8, { members: [{ id: "jo" }] }), chat("old", 7, { members: [pat], archived: true })],
+    others: [chat("pats", 5, { author: pat }), chat("jos-with-pat", 4, { author: { id: "jo" }, members: [{ id: "me" }, pat] }), chat("jos", 6, { author: { id: "jo" } })],
+  };
+  assert.deepEqual(sharedChats(lists, "pat").map(c => c.id), ["pats", "jos-with-pat", "with-pat"]);
+  assert.deepEqual(sharedChats({ mine: [], others: [] }, "pat"), []);
 });
 
 // People opens this page; the chat is one tap further, on the page or on the row's own chat button.

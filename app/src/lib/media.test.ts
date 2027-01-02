@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createMediaCache, isPreviewImage, isPreviewVideo, jpegPhotoUpload, MAX_FILE_BYTES, MAX_UPLOAD_BYTES, MAX_VIDEO_BYTES, mediaFromMessages, mediaFromPosts, mediaRoute, mergeMediaItems, readMediaPage, uploadImageUri, uploadMediaMime, validateAttachmentSelection, type MediaItem } from "./media.ts";
-import type { Post } from "./server.ts";
+import { createMediaCache, isPreviewImage, isPreviewVideo, jpegPhotoUpload, MAX_FILE_BYTES, MAX_UPLOAD_BYTES, MAX_VIDEO_BYTES, mediaFromMessages, mediaRoute, mergeMediaItems, readMediaPage, uploadImageUri, uploadMediaMime, validateAttachmentSelection, type MediaItem } from "./media.ts";
 
 const photo = (id: string, messageId = id, createdAt = Number(messageId)): MediaItem => ({ id, messageId, createdAt, name: `${id}.png`, mime: "image/png", size: 100, sender: { id: "hermes", name: "Hermes", agent: true } });
 const deferred = <T,>() => {
@@ -34,13 +33,6 @@ test("equal-timestamp chat attachments retain server sequence rather than opaque
   assert.deepEqual(items.map(item => item.id), ["first", "second"]);
 });
 
-test("channel seeds include human and completed agent files while omitting deleted and working replies", () => {
-  const base: Post = { id: "2", conversationId: "c1", user: { id: "s", name: "Pat" }, threadRoot: null, text: "A photograph", deleted: false, pending: false, replyCount: 0, lastReplyAt: null, createdAt: 2, editedAt: null, attachments: [photo("human")] };
-  const items = mediaFromPosts([base, { ...base, id: "3", user: { id: "h", name: "Hermes", agent: true }, attachments: [photo("agent")] }, { ...base, id: "4", deleted: true, attachments: [photo("deleted")] }, { ...base, id: "5", user: { id: "h", name: "Hermes", agent: true }, pending: true, attachments: [photo("unfinished")] }]);
-  assert.deepEqual(items.map(item => [item.id, item.sender.name]), [["human", "Pat"], ["agent", "Hermes"]]);
-  assert.equal(items[0].text, "A photograph");
-});
-
 test("chat seeds handle both roles and number, ISO, and unavailable timestamps", () => {
   const items = mediaFromMessages([
     { id: "1", role: "user", text: "Look", at: 10, attachments: [photo("first")] },
@@ -57,9 +49,9 @@ test("chat seeds handle both roles and number, ISO, and unavailable timestamps",
   assert.equal(items[2].createdAt, 0);
 });
 
-test("gallery routes encode conversation IDs and opaque cursors", () => {
-  assert.equal(mediaRoute({ kind: "conversation", id: "one/two" }, "a+=b"), "/v1/conversations/one%2Ftwo/media?limit=100&after=a%2B%3Db");
-  assert.equal(mediaRoute({ kind: "chat", id: "chat" }), "/v1/chats/chat/media?limit=100");
+test("gallery routes encode chat IDs and opaque cursors", () => {
+  assert.equal(mediaRoute("one/two", "a+=b"), "/v1/chats/one%2Ftwo/media?limit=100&after=a%2B%3Db");
+  assert.equal(mediaRoute("chat"), "/v1/chats/chat/media?limit=100");
 });
 
 test("malformed metadata is rejected before it reaches gallery rendering", () => {

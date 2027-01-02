@@ -64,8 +64,7 @@ reason and refuses a limit anywhere else.
 Text in a row gives way to what is beside it. A text style that takes the room
 left over or may shrink (`flex: 1`, `flexShrink: 1`) also sets `minWidth: 0`. In
 a browser and the Mac app a text box is otherwise never narrower than its longest
-word, and a word with nowhere to break (an email typed as a name, a 40-character
-channel name, a link that became a chat's title) pushes the time, the unread
+word, and a word with nowhere to break (an email typed as a name, a link that became a chat's title) pushes the time, the unread
 count or the row's menu off the screen (`text-columns.test.ts`).
 A name in a list of people or conversations spreads `nameDirection`, so a name
 written right to left stays beside its avatar; a message keeps the direction it
@@ -171,8 +170,7 @@ square.
 Controls have at least a 44-point target by their own size. Do not use
 `hitSlop`: it does nothing in a browser or the Mac app, so a control that leans
 on it is as small there as it is drawn. When the visible shape is smaller (a
-stage chip, the About pill above the agent's composer, a reaction, an avatar
-that opens a direct message), the smaller shape sits inside a 44-point control.
+stage chip, the About pill above the agent's composer, a reaction), the smaller shape sits inside a 44-point control.
 `touch-targets.test.ts` refuses `hitSlop` and any control whose own style sets a
 height under 44. The one exception is the wide layout's sidebar, which stays a
 dense list: rows are 32 points and section headers 26 for every pointer. Taller
@@ -207,8 +205,7 @@ Agent avatars use rounded squares. A stable name hash selects one of five
 | `#EEEAF5` | `#584574` |
 | `#E9EDF2` | `#3B4B63` |
 
-Compact DM rows use 26-point avatars, standard conversation rows use 40, and
-message authors use 34. Agent avatars show `AI` in white on the brand blue.
+Message authors use 34-point avatars. Agent avatars show `AI` in white on the brand blue.
 
 ### Values that are not tokens
 
@@ -268,17 +265,13 @@ apart.
   Combine it with `inputMultiline` or `inputFocused` as needed. Always give fields
   persistent labels and an accessible name, not only a placeholder.
 - `ConfirmDialog`: consistent cancel/confirm interaction, busy state, and errors
-  for actions such as deleting, signing out, or leaving a channel. The content
+  for actions such as deleting or signing out. The content
   scrolls when large text or a small viewport requires it.
-- `ConversationRow`: standard rows show an avatar or channel glyph, title,
-  timestamp, and one-line preview. `compact` rows show only a hash/lock or small
-  avatar, name, and unread count. Unread names use weight 700. Optional trailing
-  actions are siblings of the row button, avoiding nested interactive controls.
-- `SwipeChannelRow`: archive/restore and permitted delete actions, reachable by
+- `SwipeRow`: archive/restore and delete actions behind a chat's row, reachable by
   swipe, long press, assistive actions, or the web overflow button. Revealed
   controls follow the trigger in keyboard order.
 - `Composer`: a bordered message box with a multiline field above a small
-  toolbar. The plus control opens Photos & videos/Files choices, and the send
+  toolbar. The plus control opens Photos & videos and Documents, and the send
   icon reflects disabled and sending states. People to mention (typing `@`) and
   commands (typing `/`) are one list drawn over the conversation, just above
   the box, on the same raised surface as a menu: opening and closing it moves
@@ -286,9 +279,7 @@ apart.
   the box, and scrolls. With a keyboard, Up and Down move through it, Tab and
   Enter pick, and Escape closes it until the text changes; in a command list
   Enter sends what was typed until an arrow key has chosen a command
-  (`lib/suggestion-list.ts`). Attachment previews remain inside the box. Agent chats accept photos and videos
-  through the same composer; channel and direct messages also accept files.
-  Editing adds a clear label and Cancel action. An `@name` in the field is blue:
+  (`lib/suggestion-list.ts`). Attachment previews remain inside the box. An `@name` in the field is blue:
   a colored copy of the text sits under a see-through field, and the field is
   the one on top, so its caret and the highlight of selected text show. A name
   in the copy differs by color alone; any change of weight or size moves the
@@ -302,7 +293,7 @@ apart.
   than 2:5 or flatter than 4:1. Its spinner waits a quarter of a second, like
   the other loaders, and is not drawn at all for a picture that is already here. Tapping media opens a full-screen gallery
   with horizontal paging, sender information, and a position indicator. The
-  gallery includes earlier conversation media and thread attachments, with
+  gallery includes media from earlier in the chat, with
   explicit loading and retry states. Video pages use native playback controls,
   with only the current item loaded and playback stopped on navigation or app
   backgrounding. File pages retain open/share actions.
@@ -322,45 +313,19 @@ sheet is the one thing that does not answer: it closes the sheet.
 
 A phone has no tab bar. Its first screen (`PhoneHome.tsx`) is the sidebar's list:
 the team's name with Search, People and your picture beside it, then your
-projects, then your chats, with **New chat** over the bottom corner. On a server
-that still has channels or direct messages, a row for each sits between projects
-and chats. **All chats** opens the whole list, with other people's chats and the
+projects, then your chats, with **New chat** over the bottom corner. **All chats** opens the whole list, with other people's chats and the
 archived ones.
 
 Every other page on a phone has Back at the top left. Opened from a link, with
 nothing before it, a page goes back to the one it belongs under (`WideBack.tsx`).
 **New chat** opens a page with one question and the message box at the bottom;
 the chat it starts takes that page's place, so Back from it is the list. Route
-names remain `channels`, `messages`, `agent`, `members` and `you`.
+names remain `agent`, `members` and `you`.
 
-Home begins with **All** and **Unread** beneath the fixed search strip. These
-filter active channels and direct messages; the Unread filter count
-is the number of unread conversations. Both sections can be collapsed with
-labelled disclosure controls. Their plus buttons create a channel or message.
-**Add channels** expands public discovery inline, with preview navigation,
-Create new, loading/error feedback, and an explicit Load more action when another
-page exists. Pagination does not depend on scrolling past the DM section.
-The DMs screen also supports All/Unread and a compact compose action; Agent has
-a matching header and recent-conversation list.
-
-The fixed omnibar is available above all signed-in tabs and detail screens. It
-offers recent conversations and quick actions before typing, then groups results
-into Channels, Direct messages, People, Agent chats, Messages, and Quick actions.
-Typing two characters searches the server; local navigation still works if that
-request fails. Message results open the thread at the matching message and
-highlight it, preserving that position during initial layout.
-Agent chats are searched by title. Search only returns messages in conversations
-the current person has joined, including their personally archived channels.
-Private unjoined channels, deleted messages, and other people's DMs are excluded.
-Public channel results can be previewed before joining. Search is debounced,
-bounded, and uses the existing encrypted transport; the server must include the
-`/v1/search` endpoint for message and people results.
-
-Archived channels are a secondary screen reached through a quiet row below
-the expanded **Channels** section on Home. They do not appear as a competing
-filter or contribute unread emphasis. Their messages remain accessible, and
-existing restore and delete actions remain available. `/browse` continues to
-open Home; **Add channels** opens discovery.
+Search is a row at the top of the sidebar and an icon on a phone's first screen.
+Before typing it offers your newest chats and three pages; typing groups what
+matches into Chats, Projects, People and Go to. It looks through the lists the
+app already has, so there is no wait and no search request (`lib/omnibar.ts`).
 
 Every other place a person can go is listed once, in
 `app/src/lib/destinations.ts`, with its one name, icon, address and group.
@@ -381,36 +346,14 @@ and describe their consequence before confirmation.
 
 ## Message streams
 
-Channels, DMs, threads, and private agent chats use a left-aligned author/avatar
-stream on the content background. Author names lead, timestamps stay secondary, and body text uses
-15/22 system type. Channel and thread streams use date separators. Consecutive
-messages by the same person within five minutes can share a compact author group;
-day changes and thread context preserve the appropriate separation.
+A chat is a left-aligned author/avatar stream on the content background. Author
+names lead, timestamps stay secondary, and body text uses 15/22 system type. A
+person's words are shown as typed, with `@mentions` standing out; the agent's are
+rendered (`MessageText`). Reaction chips keep 44-point targets around their
+smaller shape. Failed messages use the error surface, and the draft stays after a
+failed send. Do not add decorative toolbar actions that have no working behavior.
 
-A person's message is formatted as they typed it: `*bold*` or `**bold**`,
-`_italics_`, `~~strikethrough~~`, `` `code` `` and fenced code, `>` quotes and
-lists, with `@mentions` standing out. It is the agent's renderer (`MessageText`)
-with `chat` set, which leaves a line starting with `#`, a row of dashes or a
-line with bars as typed rather than making a heading, a rule or a table.
-
-A channel or DM with unread messages shows one **New** line above the first of
-them (`UnreadLine`, placed by `lib/unread-line.ts`): a rule across the stream in
-`primary`, ending in a filled "New" like the unread badges. It is above the date
-when both fall on one message, and the message under it always shows its author.
-It marks where reading started for this visit. It is placed as the conversation
-opens, in the first frame, and stays there until the visit ends: it does not
-appear, move or go as messages are read, as they arrive, or when a fresh copy of
-the conversation loads. A thread, Details or Files opened over the conversation
-is the same visit; leaving the conversation ends it, and so does being away from
-the app for more than five minutes.
-
-Replies, mentions, reaction chips, delivery/read status, typing, and presence
-remain contextual to their conversation. Reaction chips retain 44-point hit
-targets around their smaller visible shape. Failed agent messages use the error
-surface, and the current draft remains available after failed sends. Do not add
-decorative toolbar actions that have no working behavior.
-
-In an agent chat the reply in progress is one muted line in the stream
+The reply in progress is one muted line in the stream
 (`AgentProgress`): what the agent is doing, in plain words, with a soft light
 passing over it and no counter or stopwatch. It opens to the steps so far. The
 finished reply keeps a caption-sized summary above it ("Worked for 12 seconds",
@@ -457,30 +400,29 @@ sets `aria-pressed`. The open page in the sidebar and the open server set
 a sheet compete for room, make them sections with one open at a time: the closed
 one says what is chosen, the open one has room to explain each choice. When a
 person or thing has more to show than a sheet holds, give it a page, as People
-does: tapping someone opens their page with the org chart, log, chats, role and
-daily limit in cards, and the row keeps a one-tap Message button.
+does: tapping someone opens their page with the org chart, the chats you share,
+role and daily limit in cards.
 
 ## Screen states
 
-- Opening the app shows the signed-in app's shape, never a logo: Home's title,
-  filters and rows on a phone, the sidebar beside the message box in the wide
+- Opening the app shows the signed-in app's shape, never a logo: the
+  first screen's title and rows on a phone, the sidebar beside the message box in the wide
   layout. Four
   places draw it, each handing over to the next without anything moving: the
   iOS launch screen (`plugins/with-launch-skeleton.js`), the web page before
   its script loads (`public/index.html`, which the Mac app shows too), the
   launch screen while the saved account is read (`LaunchScreen.tsx`), and then
-  Home, the sidebar and the wide Home while their lists load
+  the first screen and the sidebar while their lists load
   (`HomeSkeleton.tsx`). The phone's shapes and the page colors come from one
   file, `launch-skeleton.json`; change a shape there, and in the page when it
   is the wide layout's (`launch-skeleton.test.ts`). Android's launch screen
   can only be a color, so it is the page color in light and dark.
 - Nothing moves unless the person moved it. A part of a list that is asked for
-  separately is in place from the list's first frame: Home waits for the first
-  word on its projects (`first-answers.ts`; three seconds at most) before it
-  draws the channels under them, and the sidebar holds one row for them.
-  Nothing is drawn below a list whose length is not known yet: on a server with
-  channels the sidebar ends at the rows that hold their place until they arrive,
-  and "Browse channels" and the messages come with them. A clock
+  separately is in place from the list's first frame: one row holds the place of
+  the first project until the first word on the projects is in
+  (`first-answers.ts`; three seconds at most). Nothing is drawn below a list whose
+  length is not known yet: the sidebar ends at the rows that hold the chats'
+  place, and "Show more" comes with the chats. A clock
   that ticks each second is drawn in digits of one width (`tabular-nums`). The
   page gives `body` no margin of its own, so it is the size it will be before
   the script runs.

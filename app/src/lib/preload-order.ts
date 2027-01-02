@@ -7,7 +7,7 @@
 // page is quiet.
 
 /** Opened most, and often within a second of the app appearing: loaded straight away. */
-export const FIRST = ["./c/[id].tsx", "./chat/[id].tsx", "./thread.tsx", "./(tabs)/messages.tsx", "./(tabs)/agent.tsx", "./(tabs)/members.tsx", "./(tabs)/you.tsx"];
+export const FIRST = ["./chat/[id].tsx", "./(tabs)/agent.tsx", "./project.tsx", "./(tabs)/you.tsx"];
 
 /** Screens for signing in and pairing: someone using the app is past them, so they are left for when they are needed. */
 const NOT_NEEDED = /^\.\/(welcome|pair|sign-in|join-server|invite|scan|reverify|index)\.tsx$/;

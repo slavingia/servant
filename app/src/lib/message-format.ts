@@ -83,7 +83,7 @@ function cells(line: string): string[] {
 }
 
 /**
- * `chat`: a person's message in a channel, a direct message or a thread. It gets what people type by hand
+ * `chat`: a person's message. It gets what people type by hand
  * (bold, italics, strikethrough, code, quotes and lists) and not what would turn an ordinary line into
  * something else: a line that starts with # stays a line, and so do a row of dashes and a line with bars.
  */

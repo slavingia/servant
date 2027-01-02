@@ -74,22 +74,19 @@ test('Android positive badge updates still apply without dismissing notification
   sync.dispose();
 });
 
-test('badge totals sum reported counts, exclude archived conversations, and tolerate unavailable legacy agent counts', async () => {
+test('badge totals sum reported counts, exclude archived chats, and tolerate unavailable legacy agent counts', async () => {
   assert.equal(await loadIconBadge(async () => [
-    { unread: 2 }, { unread: 3, archived: false }, { unread: 90, archived: true },
-  ], async () => [{ unread: 4 }, {}, { unread: 0 }]), 9);
+    { unread: 2 }, { unread: 3, archived: false }, { unread: 90, archived: true }, {}, { unread: 0 },
+  ]), 5);
 });
 
 test('failed or incomplete inbox loads preserve the current badge', async () => {
   const incomplete = undefined as unknown as { unread: number }[];
   const scenarios = [
-    () => loadIconBadge(async () => { throw new Error('offline'); }, async () => []),
-    () => loadIconBadge(async () => [], async () => { throw new Error('offline'); }),
-    () => loadIconBadge(async () => incomplete, async () => []),
-    () => loadIconBadge(async () => [], async () => incomplete),
-    () => loadIconBadge(async () => [{}], async () => []),
-    () => loadIconBadge(async () => [{ unread: -1 }], async () => []),
-    () => loadIconBadge(async () => [], async () => [{ unread: NaN }]),
+    () => loadIconBadge(async () => { throw new Error('offline'); }),
+    () => loadIconBadge(async () => incomplete),
+    () => loadIconBadge(async () => [{ unread: -1 }]),
+    () => loadIconBadge(async () => [{ unread: NaN }]),
   ];
   for (const load of scenarios) {
     const written: number[] = [];

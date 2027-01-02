@@ -7,19 +7,17 @@
     "components/Messaging.tsx": 3,
     "components/PhotoCropper.web.tsx": 3,
     "components/ProjectCredit.tsx": 1,
-    "components/ReorderableList.tsx": 1,
     "components/ServerBanner.tsx": 1,
     "components/VideoMedia.tsx": 16,
     "lib/notifications.native.tsx": 1,
     "lib/share-sample.ts": 8
   },
   "type": {
-    "components/ChatList.tsx": 2,
-    "app/c/[id].tsx": 1,
     "app/chat/[id].tsx": 3,
     "app/files.tsx": 1,
+    "components/ChatList.tsx": 2,
     "components/MessageText.tsx": 4,
-    "components/Messaging.tsx": 4,
+    "components/Messaging.tsx": 1,
     "components/Sidebar.tsx": 2,
     "components/VideoMedia.tsx": 1
   },
@@ -27,26 +25,20 @@
     "components/PhotoCropper.web.tsx": 1
   },
   "spacing": {
-    "components/ChatList.tsx": 1,
-    "app/c/[id].tsx": 1,
     "app/chat/[id].tsx": 6,
     "app/files.tsx": 3,
-    "app/usage.tsx": 1,
-    "app/new-message.tsx": 1,
     "app/pair.tsx": 1,
     "app/share.tsx": 1,
+    "app/usage.tsx": 1,
     "components/ApproveFromPhone.tsx": 1,
     "components/Attachments.tsx": 1,
-    "components/ChannelList.tsx": 1,
-    "components/ForwardSheet.tsx": 2,
-    "components/Messaging.tsx": 6,
+    "components/ChatList.tsx": 1,
     "components/Omnibar.tsx": 1,
     "components/PiiConfirm.tsx": 2,
     "components/ProjectSheet.tsx": 1,
     "components/Sidebar.tsx": 1,
     "components/Toggle.tsx": 1,
     "components/TweetEmbed.tsx": 1,
-    "components/VideoMedia.tsx": 4,
-    "lib/typing.tsx": 1
+    "components/VideoMedia.tsx": 4
   }
 }

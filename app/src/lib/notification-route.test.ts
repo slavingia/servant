@@ -1,32 +1,20 @@
-import { test } from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import { notificationRoute } from './notification-route.ts';
-test('notification taps route to conversations, threads and agent chats only for the registered account', () => {
-  const base = { userId: 'u', deviceId: 'd', conversationId: 'ch_test' };
-  assert.deepEqual(notificationRoute(base, 'u', 'd'), { pathname: '/c/[id]', params: { id: 'ch_test' } });
-  assert.deepEqual(notificationRoute({ ...base, threadRoot: '42' }, 'u', 'd'), { pathname: '/thread', params: { conv: 'ch_test', root: '42' } });
-  assert.deepEqual(notificationRoute({ ...base, threadRoot: '42', messageId: '57' }, 'u', 'd'), { pathname: '/thread', params: { conv: 'ch_test', root: '42', focus: '57', from: 'push' } });
-  assert.deepEqual(notificationRoute({ ...base, threadRoot: '42', messageId: '42' }, 'u', 'd'), { pathname: '/thread', params: { conv: 'ch_test', root: '42' } });
-  assert.deepEqual(notificationRoute({ ...base, threadRoot: '42', messageId: 'x;y' }, 'u', 'd'), { pathname: '/thread', params: { conv: 'ch_test', root: '42' } });
-  assert.deepEqual(notificationRoute({ userId: 'u', deviceId: 'd', chatId: 'cht_test' }, 'u', 'd'), { pathname: '/chat/[id]', params: { id: 'cht_test' } });
-  assert.equal(notificationRoute(base, 'other', 'd'), null);
-  assert.equal(notificationRoute(base, 'u', 'other'), null);
-  assert.equal(notificationRoute({ ...base, conversationId: 'https://example.com' }, 'u', 'd'), null);
-});
-test('a server that turned a feature off: no tap opens its channel or DM', () => {
-  const off = { channels: false, directMessages: false };
-  assert.equal(notificationRoute({ userId: 'u', deviceId: 'd', conversationId: 'ch_test' }, 'u', 'd', off), null);
-  assert.equal(notificationRoute({ userId: 'u', deviceId: 'd', conversationId: 'dm_test', threadRoot: '4' }, 'u', 'd', { ...off, channels: true }), null);
-  assert.deepEqual(notificationRoute({ userId: 'u', deviceId: 'd', conversationId: 'dm_test' }, 'u', 'd', { ...off, directMessages: true }), { pathname: '/c/[id]', params: { id: 'dm_test' } });
-  assert.deepEqual(notificationRoute({ userId: 'u', deviceId: 'd', chatId: 'cht_test' }, 'u', 'd', off), { pathname: '/chat/[id]', params: { id: 'cht_test' } }, 'agent chats always open');
-});
-// An entitlement request, decision or refused host: the alert opens the Entitlements screen.
-test('an entitlement notification opens Entitlements, only for the person and device it was sent to', () => {
-  const base = { userId: 'u', deviceId: 'd', page: 'entitlements' };
-  assert.deepEqual(notificationRoute(base, 'u', 'd'), { pathname: '/entitlements' });
-  assert.equal(notificationRoute(base, 'other', 'd'), null);
-  assert.equal(notificationRoute(base, 'u', 'other'), null);
-  assert.equal(notificationRoute({ ...base, page: 'settings' }, 'u', 'd'), null, 'no other page can be opened this way');
-  assert.equal(notificationRoute({ ...base, page: 'https://example.gov' }, 'u', 'd'), null);
+
+const base = { userId: 'u', deviceId: 'd' };
+
+test('an alert opens the chat or the page it is about', () => {
+  assert.deepEqual(notificationRoute({ ...base, chatId: 'cht_abc' }, 'u', 'd'), { pathname: '/chat/[id]', params: { id: 'cht_abc' } });
+  assert.deepEqual(notificationRoute({ ...base, page: 'entitlements' }, 'u', 'd'), { pathname: '/entitlements' });
 });
 
+test('an alert for someone else, for another device or with a made-up id opens nothing', () => {
+  assert.equal(notificationRoute({ ...base, chatId: 'cht_abc' }, 'other', 'd'), null);
+  assert.equal(notificationRoute({ ...base, chatId: 'cht_abc' }, 'u', 'other'), null);
+  assert.equal(notificationRoute({ ...base, chatId: '../settings' }, 'u', 'd'), null);
+});
+
+test('an alert about a channel or a direct message, from before they were removed, opens nothing', () => {
+  for (const conversationId of ['ch_general', 'dm_abc']) assert.equal(notificationRoute({ ...base, conversationId, threadRoot: '42' }, 'u', 'd'), null);
+});

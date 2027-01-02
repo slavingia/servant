@@ -7,7 +7,7 @@ import { Button } from "../components/Button";
 import { CheckBox } from "../components/CheckBox";
 import { ServeLoader } from "../components/ServeLoader";
 import { suggestEmail } from "../lib/email-nudge";
-import { ALL_FEATURES, landingHref, normalizeFeatures, useFeatures } from "../lib/features";
+import { LANDING } from "../lib/landing";
 import { describeJoinError } from "../lib/join-errors";
 import { nameFromEmail } from "../lib/name-from-email";
 import { deviceLabel, pair, previewInvite, sendEmailCode, ServerError, type Account, type EmailProof, type InvitePreview } from "../lib/server";
@@ -33,7 +33,6 @@ export default function Pair() {
   // Links from the server still say "hub" so builds 2 and 3 can read them.
   const server = params.server || params.hub || undefined;
   const { account, setAccount } = useSession();
-  const landing = landingHref(useFeatures());
   const incomplete = !code || (!discovery && !server);
 
   const [attempt, setAttempt] = useState(0);
@@ -64,19 +63,16 @@ export default function Pair() {
   const [proof, setProof] = useState<EmailProof | undefined>(undefined);
 
   const invite = () => ({ code, serverKey: key, discovery, server });
-  const leave = () => account ? router.replace(landing) : router.dismissTo("/welcome");
+  const leave = () => account ? router.replace(LANDING) : router.dismissTo("/welcome");
   const another = () => router.dismissTo(account ? "/join-server" : { pathname: "/welcome", params: { new: "1" } });
   const team = link?.team || "your team", signIn = !!link?.signIn;
   const askEmail = (!!link?.needsEmail || wantsEmail) && !proof;
   // With work emails on, someone the server already knows by theirs is signed in and never asked for a name.
   const askName = wantsName || (!!link?.known && !signIn && !link.name && !askEmail && !proof);
 
-  const signedIn = ({ welcome, ...a }: Account & { welcome?: string }) => {
+  const signedIn = (a: Account) => {
     setAccount(a);
-    // The pairing answer already says what this server uses; land on Home or the agent accordingly.
-    router.replace(landingHref(a.features ? normalizeFeatures(a.features) : ALL_FEATURES));
-    // Someone who has just joined is shown around by the agent: its welcome opens on top, and Back lands there.
-    if (welcome) router.push({ pathname: "/c/[id]", params: { id: welcome } });
+    router.replace(LANDING);
   };
   const sendCode = async () => {
     setEmailError(null); setBusy(true);

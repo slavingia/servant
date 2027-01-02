@@ -1,64 +1,54 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { matchesQuery, omnibarShortcuts, searchExcerpt } from "./omnibar.ts";
-import { type Features } from "./features.ts";
+import fs from "node:fs";
+import path from "node:path";
+import { foundChats, matchesQuery, omnibarShortcuts } from "./omnibar.ts";
+import type { Chat } from "./server.ts";
 
-test("omnibar matches channel/person prefixes and ignores case and outer whitespace", () => {
-  assert.equal(matchesQuery(" #Budget ", "budget-review", "FY planning"), true);
-  assert.equal(matchesQuery("@maya", "Maya Chen"), true);
-  assert.equal(matchesQuery("budget planning", "budget-review", "FY planning"), true);
-  assert.equal(matchesQuery("budget payroll", "budget-review", "FY planning"), false);
+const box = fs.readFileSync(path.join(import.meta.dirname, "../components/Omnibar.tsx"), "utf8");
+const chat = (id: string, title: string, updatedAt: number, extra: Partial<Chat> = {}) => ({ id, title, updatedAt, createdAt: 0, ...extra }) as Chat;
+
+test("a search matches every word in any order, and ignores case and outer whitespace", () => {
+  assert.equal(matchesQuery("@pat", "Pat Tester"), true);
+  assert.equal(matchesQuery(" Refund  form ", "The form for a refund"), true);
+  assert.equal(matchesQuery("refund payroll", "The form for a refund"), false);
   assert.equal(matchesQuery("Élodie", "E\u0301LODIE"), true);
 });
 
-test("omnibar actions never offer invite management to members", () => {
+test("members are never offered the owner's pages", () => {
   assert.equal(omnibarShortcuts("invite", false).some(item => item.id === "invite"), false);
   assert.equal(omnibarShortcuts("invite", true).some(item => item.id === "invite"), true);
-  assert.equal(omnibarShortcuts("archive", false)[0]?.path, "/archived-channels");
 });
 
-test("message excerpts include matches deep in long text and collapse whitespace", () => {
-  const result = searchExcerpt(`${"Earlier text. ".repeat(60)}THE BUDGET is ready. ${"Later text. ".repeat(50)}`, "the budget");
-  assert.ok(result.startsWith("…"));
-  assert.ok(result.includes("THE BUDGET"));
-  assert.ok(result.endsWith("…"));
-  assert.equal(searchExcerpt("Hello\n\nworld", "hello"), "Hello world");
-});
-
-test("quick actions that lead to a feature the server turned off are not offered", () => {
-  const ids = (features: Features) => omnibarShortcuts("", true, features).map(item => item.id);
-  const off = { channels: false, directMessages: false, home: false };
-  assert.ok(ids({ ...off, channels: true, directMessages: true }).includes("new-message"));
-  assert.deepEqual(ids(off).filter(id => ["new-message", "new-channel", "archive"].includes(id)), []);
-  assert.deepEqual(ids({ ...off, channels: true }).filter(id => ["new-message", "new-channel", "archive"].includes(id)), ["new-channel", "archive"]);
-  assert.deepEqual(ids({ ...off, directMessages: true }).filter(id => ["new-message", "new-channel", "archive"].includes(id)), ["new-message", "archive"]);
-  assert.ok(ids(off).includes("agent") && ids(off).includes("members") && ids(off).includes("you"));
-});
-
-// Search lists four quick actions before anything is typed (Omnibar.tsx). Each new destination arrived at the top
-// of the list and pushed Ask the agent and People out of those four.
-test("the quick actions offered before typing are the everyday ones; newer destinations are still found by name", () => {
-  assert.deepEqual(omnibarShortcuts("", false).slice(0, 4).map(item => item.id), ["new-message", "new-channel", "agent", "members"]);
+test("the pages offered before typing are the everyday ones; the rest are found by name", () => {
+  assert.deepEqual(omnibarShortcuts("", false).slice(0, 3).map(item => item.id), ["agent", "members", "chats"]);
   assert.equal(omnibarShortcuts("connections", false)[0]?.id, "connections");
+  assert.match(box, /\{ title: "Go to", items: pages\.slice\(0, 3\) \}/);
 });
 
-test("removed team destinations are not offered", () => {
-  for (const words of ["surveys", "feedback queue", "agent feed", "loops"]) assert.ok(!omnibarShortcuts(words, true).some(item => ["feedback", "feed", "loops"].includes(item.id)), words);
+test("places that were removed are not offered", () => {
+  for (const words of ["surveys", "feedback queue", "agent feed", "loops", "channel", "browse", "direct message"]) assert.deepEqual(omnibarShortcuts(words, true), [], words);
 });
 
-test("filters are told from words, so only messages are listed and the excerpt follows the words", async () => {
-  const { splitSearch, SEARCH_FILTERS_HINT } = await import("./omnibar.ts");
-  assert.deepEqual(splitSearch("budget review in:#general from:@Jo-Park has:link is:thread"), { words: "budget review", filtered: true });
-  assert.deepEqual(splitSearch("in:general"), { words: "", filtered: true });
-  assert.deepEqual(splitSearch("budget review"), { words: "budget review", filtered: false });
-  // Not filters: a time, a link, an unknown has:.
-  assert.deepEqual(splitSearch("10:30 https://example.gov has:cheese"), { words: "10:30 https://example.gov has:cheese", filtered: false });
-  assert.deepEqual(splitSearch('"came in already" has:file'), { words: "came in already", filtered: true });
-  assert.match(SEARCH_FILTERS_HINT, /in:#channel, from:@name, has:link, has:file or is:thread/);
-  const fs = await import("node:fs");
-  const path = await import("node:path");
-  const box = fs.readFileSync(path.join(import.meta.dirname, "../components/Omnibar.tsx"), "utf8");
-  assert.match(box, /const existing = filtered \? \[\] : conversations \?\? \[\];/);
-  assert.match(box, /detail: searchExcerpt\(message\.text, words\)/);
-  assert.match(box, /<Text style=\{styles\.hint\}>\{SEARCH_FILTERS_HINT\}<\/Text>/);
+const lists = {
+  mine: [chat("old", "Refund form", 10), chat("new", "`Fix` the footer", 30), chat("put-away", "Refund email", 90, { archived: true })],
+  others: [chat("theirs", "Refund rules", 20, { author: { id: "u2", name: "Jo Park" } } as Partial<Chat>)],
+};
+
+test("before anything is typed, search shows your own newest chats", () => {
+  assert.deepEqual(foundChats(lists, " ").map(found => found.chat.id), ["new", "old"], "not archived ones, and not other people's");
+  assert.equal(foundChats(lists, "")[0]!.title, "Fix the footer");
+  assert.equal(foundChats({ mine: Array.from({ length: 20 }, (_, i) => chat(`c${i}`, "x", i)), others: [] }, "").length, 6);
+});
+
+test("typing finds your chats and the ones you can open, by name or by who started them, archived ones last", () => {
+  assert.deepEqual(foundChats(lists, "refund").map(found => [found.chat.id, found.detail]), [["theirs", "Started by Jo Park"], ["old", ""], ["put-away", "Archived"]]);
+  assert.deepEqual(foundChats(lists, "jo park").map(found => found.chat.id), ["theirs"]);
+  assert.deepEqual(foundChats(lists, "nothing like it"), []);
+});
+
+test("search looks through what the app already has: no request leaves with what was typed", () => {
+  assert.match(box, /foundChats\(lists, words\)/);
+  assert.deepEqual([...box.matchAll(/\bapi\.(\w+)/g)].map(m => m[1]), ["people"]);
+  assert.match(box, /matchesQuery\(words, p\.name\)/);
 });

@@ -1,7 +1,6 @@
-import type { Attachment, Post, Upload } from "./server";
+import type { Attachment, Upload } from "./server";
 import { createMediaStore, type MediaStore } from "./media-store.ts";
 
-export type MediaScope = { kind: "conversation" | "chat"; id: string };
 export type MediaItem = Attachment & {
   messageId: string;
   sender: { id: string; name: string; agent?: boolean };
@@ -35,10 +34,7 @@ export function validateAttachmentSelection(files: readonly { mime: string; size
   if (files.reduce((total, file) => total + (file.document ? 0 : file.size), 0) > MAX_UPLOAD_BYTES) throw new Error("Attachments must be under 30 MB total");
 }
 
-export function mediaRoute(scope: MediaScope, after?: string) {
-  const collection = scope.kind === "chat" ? "chats" : "conversations";
-  return `/v1/${collection}/${encodeURIComponent(scope.id)}/media?limit=100${after ? `&after=${encodeURIComponent(after)}` : ""}`;
-}
+export const mediaRoute = (chatId: string, after?: string) => `/v1/chats/${encodeURIComponent(chatId)}/media?limit=100${after ? `&after=${encodeURIComponent(after)}` : ""}`;
 
 function messageOrder(a: string, b: string) {
   if (/^\d+$/.test(a) && /^\d+$/.test(b)) return a.length - b.length || (a < b ? -1 : a > b ? 1 : 0);
@@ -51,12 +47,6 @@ export function mergeMediaItems(...groups: readonly (readonly MediaItem[])[]): M
   const items = new Map<string, MediaItem>();
   for (const group of groups) for (const item of group) items.set(item.id, { ...items.get(item.id), ...item });
   return [...items.values()].sort((a, b) => a.createdAt - b.createdAt || messageOrder(a.messageId, b.messageId));
-}
-
-export function mediaFromPosts(posts: readonly Post[]): MediaItem[] {
-  return posts.flatMap(post => post.deleted || (post.pending && post.user.agent) ? [] : (post.attachments ?? []).map(file => ({
-    ...file, messageId: post.id, sender: post.user, createdAt: post.createdAt, text: post.text,
-  })));
 }
 
 export function mediaFromMessages(messages: readonly {

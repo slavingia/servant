@@ -10,24 +10,21 @@ const routes = (dir: URL, prefix = "./"): string[] => readdirSync(dir, { withFil
 const keys = routes(new URL("../app/", import.meta.url));
 
 test("opening the app at its root waits for the redirect, the tabs and the screen the app lands on", () => {
-  assert.deepEqual(firstScreens("/", "/channels", keys), ["./index.tsx", "./(tabs)/_layout.tsx", "./(tabs)/channels.tsx"]);
   assert.deepEqual(firstScreens("/", "/agent", keys), ["./index.tsx", "./(tabs)/_layout.tsx", "./(tabs)/agent.tsx"]);
-  assert.deepEqual(firstScreens("", "/channels", keys), firstScreens("/", "/channels", keys));
+  assert.deepEqual(firstScreens("", "/agent", keys), firstScreens("/", "/agent", keys));
 });
 
-test("opening it on a screen waits for that screen and the layouts above it, not for Home", () => {
-  assert.deepEqual(firstScreens("/channels", "/channels", keys), ["./(tabs)/_layout.tsx", "./(tabs)/channels.tsx"]);
-  assert.deepEqual(firstScreens("/you", "/channels", keys), ["./(tabs)/_layout.tsx", "./(tabs)/you.tsx"]);
-  assert.deepEqual(firstScreens("/c/ch_123", "/channels", keys), ["./c/[id].tsx"]);
-  assert.deepEqual(firstScreens("/chat/chat_9?compose=1", "/channels", keys), ["./chat/[id].tsx"]);
-  assert.deepEqual(firstScreens("/thread?conv=ch_1&root=5", "/channels", keys), ["./thread.tsx"]);
-  assert.deepEqual(firstScreens("/person/usr_1", "/channels", keys), ["./person/[id].tsx"]);
+test("opening it on a screen waits for that screen and the layouts above it, not for where the app lands", () => {
+  assert.deepEqual(firstScreens("/you", "/agent", keys), ["./(tabs)/_layout.tsx", "./(tabs)/you.tsx"]);
+  assert.deepEqual(firstScreens("/chat/chat_9?compose=1", "/agent", keys), ["./chat/[id].tsx"]);
+  assert.deepEqual(firstScreens("/project?id=prj_1", "/agent", keys), ["./project.tsx"]);
+  assert.deepEqual(firstScreens("/person/usr_1", "/agent", keys), ["./person/[id].tsx"]);
 });
 
 test("an address no screen answers to waits for nothing", () => {
-  assert.deepEqual(firstScreens("/no-such-screen", "/channels", keys), []);
-  assert.deepEqual(firstScreens("/c", "/channels", keys), []);
-  assert.deepEqual(firstScreens("/c/ch_1/extra", "/channels", keys), []);
+  assert.deepEqual(firstScreens("/no-such-screen", "/agent", keys), []);
+  assert.deepEqual(firstScreens("/chat", "/agent", keys), []);
+  assert.deepEqual(firstScreens("/c/ch_1/extra", "/agent", keys), []);
 });
 
 test("a named file beats one that takes any value; groups, layouts and non-screens are never the screen", () => {
@@ -40,7 +37,7 @@ test("a named file beats one that takes any value; groups, layouts and non-scree
 
 test("the root layout keeps the launch screen up until that code is in, in a browser only, and never forever", () => {
   const layout = read("../app/_layout.tsx");
-  assert.match(layout, /const firstScreensIn = useFirstScreens\(ready, paired, pathname, landing\);/);
+  assert.match(layout, /const firstScreensIn = useFirstScreens\(ready, paired, pathname, LANDING\);/);
   assert.match(layout, /<LiveProvider>\n(?:.*\n)?\s*\{!firstScreensIn \? <LaunchScreen \/> : <>/, "the lists load behind the launch screen");
   const web = read("./use-first-screens.web.ts");
   assert.match(web, /import \{ ctx \} from "expo-router\/_ctx";/, "the router's own list, so the code loaded is the code it will ask for");
@@ -52,5 +49,5 @@ test("the root layout keeps the launch screen up until that code is in, in a bro
 
 test("the redirect from the root keeps the launch screen up while it happens", () => {
   const index = read("../app/index.tsx");
-  assert.match(index, /return <><LaunchScreen \/><Redirect href=\{account && validServerKey\(account\.serverKey\) \? landing : "\/welcome"\} \/><\/>;/);
+  assert.match(index, /return <><LaunchScreen \/><Redirect href=\{account && validServerKey\(account\.serverKey\) \? LANDING : "\/welcome"\} \/><\/>;/);
 });

@@ -24,32 +24,6 @@ export function HomeListBars() {
   return <View style={styles.list}><Bars bars={shape.list} /></View>;
 }
 
-export function HomeListSkeleton({ label }: { label: string }) {
-  return <Pulse label={label}><HomeListBars /></Pulse>;
-}
-
-/** The wide Home's Recent card: a picture and two lines per conversation. */
-export function RecentBars({ count = 3 }: { count?: number }) {
-  const styles = useStyles();
-  return (
-    <View style={styles.card}>
-      {Array.from({ length: count }, (_, i) => (
-        <View key={i} style={[styles.recentRow, i > 0 && styles.recentRule]}>
-          <View style={styles.recentPicture} />
-          <View style={styles.recentLines}>
-            <View style={[styles.line, { width: 96 + ((i * 44) % 72) }]} />
-            <View style={[styles.line, styles.short, { width: `${62 - ((i * 17) % 30)}%` }]} />
-          </View>
-        </View>
-      ))}
-    </View>
-  );
-}
-
-export function RecentSkeleton({ label }: { label: string }) {
-  return <Pulse label={label}><RecentBars /></Pulse>;
-}
-
 /** Rows of the wide layout's sidebar: a glyph and a name, or the name alone for a chat. */
 export function SidebarRowBars({ count, offset = 0, glyph = true }: { count: number; offset?: number; glyph?: boolean }) {
   const styles = useStyles();
@@ -68,13 +42,7 @@ export function SidebarRowsSkeleton({ label, count = 3, glyph = true }: { label:
 const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   bar: { position: "absolute", borderRadius: radius.sm, backgroundColor: colors.line },
   list: { height: shape.listHeight },
-  card: { borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line, overflow: "hidden" },
-  recentRow: { minHeight: 72, flexDirection: "row", alignItems: "center", gap: space.sm, paddingHorizontal: space.md },
-  recentRule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
-  recentPicture: { width: 40, height: 40, borderRadius: radius.pill, backgroundColor: colors.line },
-  recentLines: { flex: 1, gap: space.xs },
   line: { height: 12, borderRadius: radius.sm, backgroundColor: colors.line },
-  short: { height: 10 },
   // The sidebar's own row: 32 points, a 20-point glyph box, then the name (Sidebar.tsx `item`).
   sidebarRow: { height: 32, flexDirection: "row", alignItems: "center", gap: space.xs, paddingHorizontal: space.xs },
   sidebarGlyphBox: { width: 20, alignItems: "center" },

@@ -12,11 +12,10 @@ const read = (file: string) => fs.readFileSync(path.join(root, file), "utf8");
 const style = (source: string, name: string) => source.match(new RegExp(`\\b${name}: \\{([^{}]*)\\}`))?.[1] ?? "";
 const sources = (fs.readdirSync(root, { recursive: true, encoding: "utf8" }) as string[]).filter(file => /\.tsx$/.test(file)).sort();
 
-test("the sidebar's rows, section names and counts are the body, label and captionStrong roles", () => {
+test("the sidebar's rows and section names are the body and label roles", () => {
   const sidebar = read("components/Sidebar.tsx");
   assert.match(style(sidebar, "itemLabel"), /^ \.\.\.typography\.body,/);
   assert.match(style(sidebar, "sectionTitle"), /^ \.\.\.typography\.label,/);
-  assert.match(style(sidebar, "count"), /^ \.\.\.typography\.captionStrong,/);
   assert.doesNotMatch(sidebar, /\bfontSize: *\d/, "Sidebar.tsx sets a size of its own");
 });
 
@@ -30,7 +29,7 @@ test("a screen's header title is one style: the heading role when wide, bodyStro
 test("one-off sizes use the nearest role", () => {
   for (const [file, name, role] of [
     ["components/ProjectCredit.tsx", "text", "caption"], ["components/AgentSteps.tsx", "code", "meta"],
-    ["components/MessageText.tsx", "h1", "heading"], ["components/MessageText.tsx", "code", "caption"], ["app/usage.tsx", "totalValue", "display"], ["lib/typing.tsx", "text", "caption"],
+    ["components/MessageText.tsx", "h1", "heading"], ["components/MessageText.tsx", "code", "caption"], ["app/usage.tsx", "totalValue", "display"],
   ] as const) assert.match(style(read(file), name), new RegExp(`^ \\.\\.\\.typography\\.${role}\\b`), `${file} ${name}`);
 });
 

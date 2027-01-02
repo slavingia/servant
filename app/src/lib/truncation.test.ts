@@ -13,21 +13,18 @@ const files = fs.readdirSync(root, { recursive: true, encoding: "utf8" }).filter
 
 // file: [how many line limits it may have, why they are previews and not content]
 const PREVIEWS: Record<string, [number, string]> = {
-  "components/Messaging.tsx": [4, "a conversation row's last message, the message being acted on in a sheet, the dictation line, and the first message a reply shown in the conversation answers (the thread has all of it)"],
+  "components/Messaging.tsx": [1, "the dictation line"],
+  "app/chat/[id].tsx": [1, "the header title, which opens to show all of it"],
   "components/ChatList.tsx": [2, "an agent chat row's last line; the chat opens in full"],
   "components/Sidebar.tsx": [1, "a chat's name in the sidebar; its page shows all of it"],
   "components/ChatRow.tsx": [1, "the last message under a chat's name; the chat shows all of it"],
   "components/ProjectDetails.tsx": [1, "the start of a project's instructions; pressing them shows all of it"],
-  "components/Omnibar.tsx": [1, "a search result's snippet; the result opens in full"],
-  "components/ForwardSheet.tsx": [1, "the message being forwarded"],
   "components/AgentSteps.tsx": [1, "a step's output; the chat has it in full"],
-  "app/chat/[id].tsx": [2, "the header title, which opens to show all of it, and a forwarded quote"],
   "app/files.tsx": [2, "file names on tiles; the viewer shows the whole name"],
   "components/Attachments.tsx": [3, "file names on tiles and cards; the viewer shows the whole name"],
   "components/VideoMedia.tsx": [1, "a file name on a video tile"],
   "app/share.tsx": [2, "a shared link and file names on tiles"],
   "components/MediaGallery.tsx": [4, "the media viewer's dark canvas"],
-  "lib/typing.tsx": [1, "the line that says who is typing"],
 };
 
 test("a line limit is only for a listed preview", () => {

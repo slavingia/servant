@@ -7,7 +7,7 @@ import { AppIcon } from "./AppIcon";
 import { Button } from "./Button";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { deleteDescription } from "../lib/records-notice";
-import { SwipeRow } from "./SwipeChannelRow";
+import { SwipeRow } from "./SwipeRow";
 import { isUnreachable } from "../lib/unreachable";
 import { allFailed, forEachRow, rowsToMove } from "../lib/archive-all";
 import { waitingChats } from "../lib/sidebar-chats";
@@ -30,7 +30,7 @@ import { ReplyBar } from "./ReplyBar";
 import { ServeLoader } from "./ServeLoader";
 import { useWaitingNewChats } from "../lib/use-offline-sends";
 
-// The line under the title, like the last message in a DM list.
+// The line under the title: who said the last thing, and what.
 function lastLine(chat: Chat, author: string, agent = "") {
   const last = chat.lastMessage;
   if (!last) return "";
@@ -65,7 +65,7 @@ export function ChatList({ title: heading }: { title: string }) {
   // The projects you're in (docs/projects.md).
   const projects = useProjects();
   const wide = useWideLayout();
-  // Like the DM tab: Active and Archived. Only you archive a conversation.
+  // Yours, the ones other people shared, and the ones you archived.
   const [view, setView] = useState<"active" | "everyone" | "archived">("active");
   const [openId, setOpenId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -317,7 +317,7 @@ export function ChatList({ title: heading }: { title: string }) {
             );
           }
           return (
-            <SwipeRow name={title} kind="conversation" archived={!!item.archived} open={openId === item.id} busy={busyId !== null} canDelete
+            <SwipeRow name={title} archived={!!item.archived} open={openId === item.id} busy={busyId !== null}
               onOpen={() => setOpenId(item.id)} onClose={closeRow} onArchive={() => { void act(item); }}
               onArchiveAll={rowsToMove(movable, !item.archived, chat => activeAgentTurn(chat.latestTurn)).length > 1 ? () => { void actAll(movable, !item.archived); } : undefined} onDelete={() => { setActionError(null); setDeleting(item); }}>
               {(bind) => (
@@ -374,7 +374,7 @@ export function ChatList({ title: heading }: { title: string }) {
         <ServeLoader accessibilityLabel="Loading agent conversations" style={{ flex: 1 }} />
       </View> : null}
       <ConfirmDialog visible={!!deleting} title="Delete this conversation?"
-        description={deleteDescription("agent-chat", account.recordsKept === true)}
+        description={deleteDescription(account.recordsKept === true)}
         confirmLabel="Delete conversation" busy={busyId !== null} error={actionError}
         onCancel={() => { setDeleting(null); setActionError(null); }} onConfirm={() => { if (deleting) void act(deleting, true); }} />
     </View>
@@ -388,7 +388,6 @@ const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   title: { ...typography.title, color: colors.ink, flexShrink: 1, minWidth: 0 },
   compose: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
   error: { ...typography.caption, marginBottom: space.sm, marginHorizontal: space.side, color: colors.red },
-  sectionTitle: { ...typography.label, color: colors.muted, paddingHorizontal: space.side, paddingTop: space.sm, paddingBottom: space.xs, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
   retry: { marginHorizontal: space.side },
   rowWrap: { flexDirection: "row", alignItems: "center", backgroundColor: colors.background, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
   // No icon: every row here is an agent chat, so the title gets the width.
@@ -401,7 +400,7 @@ const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
   },
-  // Same as the DM rows: the ••• button beside the row supplies the right inset.
+  // The ••• button beside the row supplies the right inset.
   rowWithTrailing: { paddingRight: space.xs },
   projectTag: { ...typography.meta, color: colors.blueDark, marginTop: 1 },
   rowTitle: { ...typography.bodyStrong, flex: 1, minWidth: 0, color: colors.ink, marginRight: space.sm },
@@ -412,7 +411,6 @@ const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   unreadWhen: { color: colors.blue },
   unreadBadge: { minWidth: 24, height: 24, borderRadius: radius.pill, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center", paddingHorizontal: space.xs },
   unreadBadgeText: { ...typography.captionStrong, color: colors.onPrimary },
-  // Same filter row as the DM tab.
   filters: { flexDirection: "row", flexWrap: "wrap", gap: space.xs, paddingHorizontal: space.side, paddingVertical: space.xs },
   filter: { flexDirection: "row", alignItems: "center", minHeight: 44, paddingHorizontal: space.lg, paddingVertical: space.sm, justifyContent: "center", borderRadius: radius.pill },
   selectedFilter: { backgroundColor: colors.blueSoft },

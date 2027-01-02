@@ -8,16 +8,16 @@ import { Button } from "../components/Button";
 import { request, ServerError } from "../lib/server";
 import { useSession } from "../lib/session";
 import { dayLabel } from "../lib/time-label";
-import { formatFileSize, isPreviewImage, isPreviewVideo, mediaRoute, mergeMediaItems, readMediaPage, type MediaItem, type MediaScope } from "../lib/media";
+import { formatFileSize, isPreviewImage, isPreviewVideo, mediaRoute, mergeMediaItems, readMediaPage, type MediaItem } from "../lib/media";
 import { createThemedStyles, radius, space, typography, useTheme, pressedDim } from "../lib/theme";
 import { ServeLoader } from "../components/ServeLoader";
 
 type Tab = "media" | "files";
 
-// Every photo, video and file shared in a channel, DM or agent chat, newest first.
+// Every photo, video and file shared in a chat, newest first.
 export default function FilesScreen() {
-  const { kind, id, title } = useLocalSearchParams<{ kind?: string; id: string; title?: string }>();
-  const scope: MediaScope = { kind: kind === "chat" ? "chat" : "conversation", id: String(id) };
+  const { id, title } = useLocalSearchParams<{ id: string; title?: string }>();
+  const chatId = String(id);
   const { account } = useSession();
   const [items, setItems] = useState<MediaItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -33,7 +33,7 @@ export default function FilesScreen() {
       const seen = new Set<string>();
       try {
         do {
-          const response = await request(account, mediaRoute(scope, cursor), { signal: controller.signal });
+          const response = await request(account, mediaRoute(chatId, cursor), { signal: controller.signal });
           const page = readMediaPage(await response.json());
           if (controller.signal.aborted) return;
           collected = mergeMediaItems(collected, page.items);
@@ -51,12 +51,10 @@ export default function FilesScreen() {
       }
     })();
     return () => controller.abort();
-    // scope is rebuilt each render from kind and id.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [account, scope.kind, scope.id, attempt]);
+  }, [account, chatId, attempt]);
 
   if (!account) return null;
-  return <MediaGalleryProvider scope={scope} items={items ?? []}>
+  return <MediaGalleryProvider chatId={chatId} items={items ?? []}>
     <Stack.Screen options={{ title: title ? `Files · ${title}` : "Files" }} />
     <FilesBody items={items} error={error} refreshing={refreshing} onRefresh={() => { setRefreshing(true); setAttempt(a => a + 1); }} />
   </MediaGalleryProvider>;

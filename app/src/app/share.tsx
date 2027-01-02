@@ -9,7 +9,7 @@ import { ProjectSheet } from "../components/ProjectSheet";
 import { documentReader, draftsFromShared, type DraftAttachment } from "../components/Attachments";
 import { DraftVideoPreview } from "../components/VideoMedia";
 import { uploadDocument } from "../lib/document-upload";
-import { landingHref, useFeatures } from "../lib/features";
+import { LANDING } from "../lib/landing";
 import { claimShareRoute, clearPendingShare, pendingSharePayloads, resolvePendingShare } from "../lib/incoming-share";
 import { useLiveActions } from "../lib/live";
 import { formatFileSize } from "../lib/media";
@@ -39,7 +39,6 @@ export default function ShareScreen() {
   const { colors } = useTheme();
   const { account, setAccount } = useSession();
   const { refreshAgent } = useLiveActions();
-  const landing = landingHref(useFeatures());
   const { sample } = useLocalSearchParams<{ sample?: string }>();
   const projects = useProjects();
   const [content, setContent] = useState<SharedContent | null>(null);
@@ -117,7 +116,7 @@ export default function ShareScreen() {
       try { const copy = new File(file.uri); if (copy.exists) copy.delete(); } catch { /* already gone */ }
     }
   };
-  const leave = () => { if (router.canGoBack()) router.back(); else router.replace(landing); };
+  const leave = () => { if (router.canGoBack()) router.back(); else router.replace(LANDING); };
   // The share is over without being sent: nothing stays pending natively, and a chat made for a try that never
   // reached the server is empty, so it doesn't stay behind either.
   const dropShare = () => {
@@ -149,7 +148,7 @@ export default function ShareScreen() {
     const deps: ShareSendDeps = {
       newChat: options => api.newChat(account, options),
       uploadDocument: (chatId, file, onProgress) => uploadDocument({ chatId, name: file.name, size: file.document!.size, read: documentReader(file.document!), post: uploadPost(account, setAccount), onProgress }),
-      send: (chatId, text, uploads, requestId, onEvent, signal) => withPiiConfirm(askPii, confirmPii => sendMessage(account, chatId, text, onEvent, signal, setAccount, uploads, requestId, undefined, confirmPii)),
+      send: (chatId, text, uploads, requestId, onEvent, signal) => withPiiConfirm(askPii, confirmPii => sendMessage(account, chatId, text, onEvent, signal, setAccount, uploads, requestId, confirmPii)),
     };
     try {
       // Read the files the way the composer's pickers do: photos shrunk under 5 MB, videos under 25 MB, the rest as documents.

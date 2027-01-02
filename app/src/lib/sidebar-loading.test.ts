@@ -1,53 +1,27 @@
-// While the conversations are on their way, the sidebar draws nothing below the rows that hold the channels' place.
+// While the chats are on their way, the sidebar draws nothing below the rows that hold their place.
 //
-// Nobody knows yet how many channels there are. "Browse channels" and the messages section used to be drawn under three
-// placeholder rows, and moved down the moment the channels came in: by a row for every channel past the third, and
-// out of sight in a team with many. Now they are drawn with the channels, where they will stay. The launch screen
-// (public/index.html) ends at those three rows as well, so the sidebar is the same picture until the list is in.
+// Nobody knows yet how many there are. What was drawn under placeholder rows moved down the moment the list came in.
+// The launch screen (public/index.html) ends at those rows as well, so the sidebar is the same picture until then.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 
-const app = path.join(import.meta.dirname, "..", "..");
-const sidebar = fs.readFileSync(path.join(app, "src/components/Sidebar.tsx"), "utf8");
+const sidebar = fs.readFileSync(path.join(import.meta.dirname, "../components/Sidebar.tsx"), "utf8");
 const section = (title: string) => {
   const from = sidebar.indexOf(`<Section title="${title}"`);
   return sidebar.slice(from, sidebar.indexOf("</Section>", from));
 };
 
-test("the sidebar is loading until the conversations, or the news that they could not be had, arrive", () => {
-  assert.match(sidebar, /\n  const loading = conversations === null && !error;\n/);
-});
-
-test("the rows that hold the channels' place are the last thing drawn", () => {
-  const channels = section("Channels");
-  assert.match(channels, /\{loading \? <SidebarRowsSkeleton label="Loading channels" \/> : channels\.map\(/);
-  assert.match(channels, /\{loading \? null : <NavItem quiet icon="plus" label="Browse channels" /, "Browse channels comes with the channels");
-  assert.doesNotMatch(channels, /\n\s*<NavItem quiet icon="plus" label="Browse channels"/, "and is not drawn under the placeholder rows");
-  // An archived channel is counted from the conversations, so its row is not there before them either.
-  assert.match(sidebar, /const archivedCount = \(conversations \?\? \[\]\)\.filter\(c => c\.archived\)\.length;/);
-  assert.match(channels, /\{archivedCount \? <NavItem quiet icon="archive" label="Archived"/);
-});
-
-test("direct messages wait for the channels above them; with channels off they hold the place themselves", () => {
-  assert.match(sidebar, /\{features\.directMessages && !\(loading && features\.channels\) \? <Section title="Direct messages"/);
-  const dms = section("Direct messages");
-  assert.match(dms, /\{loading \? <SidebarRowsSkeleton label="Loading messages" \/> : dms\.map\(/);
-  assert.match(dms, /\{!dms\.length && !loading \? <NavItem quiet icon="plus" label="New message"/);
-});
-
-test("the chats hold three rows until the list is in, and then say when there are none", () => {
+test("the rows that hold the chats' place are the last thing drawn until they are in", () => {
   const chats = section("Chats");
-  assert.match(chats, /: <SidebarRowsSkeleton label="Loading chats" glyph=\{false\} \/>\}/);
-  assert.match(chats, /\{chats && !chats\.shown\.length && !chats\.more \? <Text/);
+  assert.match(chats, /\{chats \? chats\.shown\.map\([^]*: <SidebarRowsSkeleton label="Loading chats" glyph=\{false\} \/>\}/);
+  assert.match(chats, /\{chats\?\.more \? <NavItem quiet label="Show more"/, "Show more comes with the chats");
+  assert.match(chats, /\{chats && !chats\.shown\.length && !chats\.more \? /, "so does the line for someone with none");
 });
 
-test("the launch screen ends at the same three rows", () => {
-  assert.match(fs.readFileSync(path.join(app, "src/components/HomeSkeleton.tsx"), "utf8"), /export function SidebarRowsSkeleton\(\{ label, count = 3, glyph = true \}/);
-  const page = fs.readFileSync(path.join(app, "public/index.html"), "utf8");
-  const places = page.match(/<div class="places">([\s\S]*?)<\/div>\s*<div class="foot">/)![1]!;
-  const groups = places.split('<b class="section"></b>').map(group => (group.match(/<div class="r">/g) ?? []).length);
-  assert.equal(groups.length, 3, "New chat and Search, Projects, and the chats");
-  assert.equal(groups.at(-1), 3);
+test("one row holds the first project's place until the first word on the projects is in", () => {
+  const projects = section("Projects");
+  assert.match(projects, /\{!projectsAnswered \? <SidebarRowsSkeleton label="Loading projects" count=\{1\} \/> : null\}/);
+  assert.match(projects, /\{projects && !projects\.list\.length \? <NavItem quiet icon="plus" label="New project"/);
 });

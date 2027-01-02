@@ -26,5 +26,5 @@ test("public export has current pages and keeps app deep links separate from the
   const destination = route => rewrites.find(rule => new RegExp(`^${rule.source}$`).test(route))?.destination;
   assert.equal(destination("/"), "/site/index.html");
   for (const route of ["/why", "/support", "/privacy", "/terms"]) assert.equal(destination(route), `${route}/index.html`);
-  for (const route of ["/welcome", "/pair", "/channels"]) assert.equal(destination(route), "/index.html");
+  for (const route of ["/welcome", "/pair", "/agent"]) assert.equal(destination(route), "/index.html");
 });

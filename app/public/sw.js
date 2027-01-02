@@ -50,5 +50,5 @@ async function open(data) {
     return client.focus();
   }
   // Not open: start it with the routing ids after the #, which stays in the browser and is never sent to a host.
-  return self.clients.openWindow('/channels#notification=' + encodeURIComponent(JSON.stringify(data)));
+  return self.clients.openWindow('/agent#notification=' + encodeURIComponent(JSON.stringify(data)));
 }

@@ -6,7 +6,6 @@ import * as Notifications from 'expo-notifications';
 import { AndroidImportance, IosAuthorizationStatus } from 'expo-notifications';
 import { useSession } from './session';
 import { accountId, ServerError } from './server';
-import { normalizeFeatures } from './features.ts';
 import { notificationApi, defaultNotifications, type NotificationSettings, type NotificationPreferences } from './notifications-api';
 import { isNewPushToken, notificationAccount, notificationAccountRoute } from './notification-accounts';
 import type { NotificationRoute } from './notification-route';
@@ -21,9 +20,9 @@ Notifications.setNotificationHandler({ handleNotification: async () => ({ should
 export function NotificationsProvider({ children }: { children: ReactNode }) {
   const { account, accounts, switchAccount } = useSession();
   const pathname = usePathname();
-  const params = useGlobalSearchParams<{ id?: string; conv?: string }>();
+  const params = useGlobalSearchParams<{ id?: string }>();
   const navigation = useRootNavigationState();
-  const conversation = pathname.startsWith('/c/') || pathname.startsWith('/chat/') ? params.id ?? null : pathname === '/thread' ? params.conv ?? null : null;
+  const conversation = pathname.startsWith('/chat/') ? params.id ?? null : null;
   useIconBadge(accounts, `${account ? accountId(account) : ''}:${pathname}:${conversation ?? ''}`);
   const [settings, setSettings] = useState<Record<string, NotificationSettings>>({});
   const [enabled, setEnabled] = useState(false);
@@ -37,7 +36,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   const registrationsQueue = useRef<Promise<unknown>>(Promise.resolve());
   const lastToken = useRef<string | null>(null);
   const preferences = account ? settings[accountId(account)]?.preferences ?? defaultNotifications : defaultNotifications;
-  const registrations = useMemo(() => accounts.flatMap(a => settings[accountId(a)]?.deviceId ? [{ id: accountId(a), userId: a.user.id, deviceId: settings[accountId(a)].deviceId, features: normalizeFeatures(a.features) }] : []), [accounts, settings]);
+  const registrations = useMemo(() => accounts.flatMap(a => settings[accountId(a)]?.deviceId ? [{ id: accountId(a), userId: a.user.id, deviceId: settings[accountId(a)].deviceId }] : []), [accounts, settings]);
 
   const sync = useCallback(async (ask: boolean) => {
     const version = ++syncVersion.current;

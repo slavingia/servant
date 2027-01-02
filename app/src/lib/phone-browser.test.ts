@@ -48,7 +48,7 @@ test("a long press on a control does not select its words; what is read stays se
   assert.deepEqual(who, ["button", '[role="button"]', '[role="tab"]', '[role="switch"]', '[role="radio"]', '[role="checkbox"]', '[role="menuitem"]']);
   assert.doesNotMatch(page, /(?:^|[\s,}])(?:html|body|#root|\*)\s*\{[^}]*user-select: none/, "never on the page as a whole");
   // A message is pressed and held for its menu, but it is not a control: it has no role, and its words say so.
-  assert.match(read("components/Messaging.tsx"), /<Pressable testID=\{`message-\$\{post\.id\}`\} onPress=\{tapOpensThread\} onLongPress=\{actions\} delayLongPress=\{400\} accessible=\{false\}/);
+  assert.match(read("app/chat/[id].tsx"), /<Pressable onLongPress=\{show\} delayLongPress=\{400\} accessible=\{false\}/);
   assert.match(read("components/MessageText.tsx"), /const selectable = !inMenuBubble \|\| Platform\.OS === 'web';/);
 });
 

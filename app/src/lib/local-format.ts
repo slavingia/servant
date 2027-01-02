@@ -30,7 +30,7 @@ export type LocalFormat = keyof typeof FORMATS;
 
 const KEEP_MS = 60_000;
 // Even a kept formatter takes its time to say a date: measured in a browser, the labels were about a tenth of
-// the work of opening a channel (docs/performance.md), because every row asks twice and rows are drawn more
+// the work of opening a conversation (docs/performance.md), because every row asks twice and rows are drawn more
 // than once. No format here is finer than a minute, so what was said for a minute is kept and said again. The
 // kept words go when the formatters do.
 const WORDS_KEPT = 2000;

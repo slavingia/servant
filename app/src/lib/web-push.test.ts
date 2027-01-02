@@ -100,16 +100,16 @@ test("clicking an alert brings an open Servant forward and tells it what to open
 });
 
 test("with Servant closed, the click starts it with the ids after the #, where no host sees them", async () => {
-  const data = { userId: "u1", deviceId: "d1", conversationId: "ch_1", threadRoot: "5", messageId: "9" };
+  const data = { userId: "u1", deviceId: "d1", chatId: "cht_1", messageId: "9" };
   const sw = worker([]);
   await sw.fire("notificationclick", { notification: { data, close() {} } });
   assert.equal(sw.opened.length, 1);
   const url = new URL(sw.opened[0]!, "https://servant.example.gov");
-  assert.deepEqual([url.pathname, url.search], ["/channels", ""], "an app page, with nothing in the part of the address a host receives");
-  // The app reads them back, checks them against its signed-in servers, and opens the thread.
+  assert.deepEqual([url.pathname, url.search], ["/agent", ""], "an app page, with nothing in the part of the address a host receives");
+  // The app reads them back, checks them against its signed-in servers, and opens the chat.
   const read = launchNotification(url.hash);
   assert.deepEqual(read, data);
-  assert.deepEqual(notificationAccountRoute(read!, [{ id: "a1", userId: "u1", deviceId: "d1" }]), { accountId: "a1", route: { pathname: "/thread", params: { conv: "ch_1", root: "5", focus: "9", from: "push" } } });
+  assert.deepEqual(notificationAccountRoute(read!, [{ id: "a1", userId: "u1", deviceId: "d1" }]), { accountId: "a1", route: { pathname: "/chat/[id]", params: { id: "cht_1" } } });
   assert.equal(notificationAccountRoute(read!, [{ id: "a1", userId: "someone-else", deviceId: "d1" }]), null, "an alert for another person or browser opens nothing");
 });
 
@@ -146,7 +146,7 @@ test("the service worker only shows alerts: no requests answered, nothing stored
 
 test("the Notifications screen says what a browser can do and how to turn it off", () => {
   const screen = read("src/app/notifications.tsx");
-  assert.match(screen, /This browser can alert you to chats, mentions and agent replies while Servant is in the background or closed\./);
+  assert.match(screen, /This browser can alert you to messages and agent replies while Servant is in the background or closed\./);
   assert.match(screen, /<Button compact kind="link" label="Turn off in this browser"/);
   assert.match(screen, /This browser cannot show notifications\. They work in the iPhone and Android app, the Mac app, and in Chrome, Edge, Firefox and Safari on a computer\./);
 });

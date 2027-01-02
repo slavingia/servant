@@ -6,7 +6,6 @@ import { router, useGlobalSearchParams, usePathname, useRootNavigationState } fr
 import { useSession } from './session';
 import { accountId, ServerError, type Account } from './server';
 import { defaultNotifications, notificationApi, type NotificationPreferences, type NotificationSettings } from './notifications-api';
-import { normalizeFeatures } from './features';
 import { notificationAccountRoute } from './notification-accounts';
 import type { NotificationRoute } from './notification-route';
 import type { NotificationState } from './notifications';
@@ -34,9 +33,9 @@ class ServerTooOld extends Error {}
 export function useWebPushNotifications(): NotificationState {
   const { account, accounts, switchAccount } = useSession();
   const pathname = usePathname();
-  const params = useGlobalSearchParams<{ id?: string; conv?: string }>();
+  const params = useGlobalSearchParams<{ id?: string }>();
   const navigation = useRootNavigationState();
-  const conversation = pathname.startsWith('/c/') || pathname.startsWith('/chat/') ? params.id ?? null : pathname === '/thread' ? params.conv ?? null : null;
+  const conversation = pathname.startsWith('/chat/') ? params.id ?? null : null;
   const [settings, setSettings] = useState<Record<string, NotificationSettings>>({});
   const [on, setOn] = useState(() => wanted() && allowed());
   const [busy, setBusy] = useState(false);
@@ -47,7 +46,7 @@ export function useWebPushNotifications(): NotificationState {
   const syncVersion = useRef(0);
   // Still the signed-in account it was when a request for it left.
   const current = useCallback((a: Account) => latest.current.accounts.some(saved => accountId(saved) === accountId(a) && saved.token === a.token), []);
-  const registrations = useMemo(() => accounts.flatMap(a => settings[accountId(a)]?.deviceId ? [{ id: accountId(a), userId: a.user.id, deviceId: settings[accountId(a)]!.deviceId, features: normalizeFeatures(a.features) }] : []), [accounts, settings]);
+  const registrations = useMemo(() => accounts.flatMap(a => settings[accountId(a)]?.deviceId ? [{ id: accountId(a), userId: a.user.id, deviceId: settings[accountId(a)]!.deviceId }] : []), [accounts, settings]);
 
   // Every saved server's settings and, with notifications on, this browser subscribed and registered with each.
   const sync = useCallback(async (subscribing: boolean) => {

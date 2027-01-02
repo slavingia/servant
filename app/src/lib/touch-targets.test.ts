@@ -80,7 +80,7 @@ test("an icon alone is pressed in a 44-point square", () => {
   assert.match(button, /export const ICON_TARGET = 44;/);
   assert.match(style(button, "icon"), /width: ICON_TARGET, height: ICON_TARGET/);
   // The closes that were an 18-point icon with hit slop around it.
-  for (const [file, label] of [["components/ForwardSheet.tsx", "Cancel"], ["app/channel-info.tsx", "Hide details"], ["app/chat/[id].tsx", "Hide full title"], ["app/chat/[id].tsx", "Don't forward this message"]] as const) {
+  for (const [file, label] of [["app/chat/[id].tsx", "Hide full title"]] as const) {
     assert.match(read(file), new RegExp(`<IconButton icon="close" label="${label}"`), `${file}: ${label}`);
   }
   // A close is the close icon, not the letter-like sign.
@@ -92,8 +92,6 @@ test("a small shape sits inside a 44-point control", () => {
   assert.match(style(chat, "aboutTarget"), /minHeight: 44/);
   assert.match(style(chat, "takeBack"), /minHeight: 44/, "Take back under a waiting message");
   assert.match(chat, /minHeight: 44, minWidth: 44, alignItems: "center"/, "a header link is 44 points wide as well as tall");
-  const messaging = read("components/Messaging.tsx");
-  assert.match(messaging, /width: Math\.max\(size, AVATAR_TARGET\), height: Math\.max\(size, AVATAR_TARGET\)/, "an avatar that opens a direct message");
 });
 
 test("the work email nudge is a small pill and a corner close, each inside a 44-point control", () => {

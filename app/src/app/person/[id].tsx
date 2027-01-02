@@ -7,13 +7,14 @@ import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { AppIcon } from "../../components/AppIcon";
 import { PresenceDot, useStatusNow } from "../../components/Presence";
 import { ServeLoader } from "../../components/ServeLoader";
-import { api, ServerError, type Conversation, type Person } from "../../lib/server";
+import { api, ServerError, type Person } from "../../lib/server";
 import { useLivePresence } from "../../lib/live";
+import { useChatLists } from "../../lib/chats-store";
+import { chatTitle } from "../../lib/sidebar-chats";
 import { canChangeManager, managerChoices } from "../../lib/org-chart";
 import { orgAround, sharedChats } from "../../lib/person-page";
 import { presenceDot, presenceLabel } from "../../lib/message-status";
 import { useSession } from "../../lib/session";
-import { useFeature } from "../../lib/features";
 import { emailLine } from "../../lib/person-email";
 import { EmailNote } from "../../components/EmailNote";
 import { AGENT_ROLES, roleLabel } from "../../lib/agent-roles";
@@ -52,20 +53,18 @@ function LinkRow({ label, detail, onPress, leading, current, testID }: { label: 
 /**
  * A person's page: what tapping someone on People opens. Who they are and how to reach them, where they sit in the
  * org chart, the chats you share, and for an owner what their agent may do, their daily
- * token limit and Remove. Their manager can hand them on from here too. The chat is one tap away (Message).
+ * token limit and Remove. Their manager can hand them on from here too. A new chat with them is one tap away.
  */
 export default function PersonPage() {
   const styles = useStyles();
   const { colors } = useTheme();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { account } = useSession();
-  const dms = useFeature("directMessages");
   const { presence, connected } = useLivePresence();
   const now = useStatusNow();
   const [directory, setDirectory] = useState<{ token: string; people: Person[]; emailChecks?: boolean; roleLimits?: RoleLimits; roleCosts?: RoleCosts } | null>(null);
-  const [chats, setChats] = useState<Conversation[] | null>(null);
+  const chats = useChatLists();
   const [error, setError] = useState<string | null>(null);
-  const [opening, setOpening] = useState(false);
   const [saving, setSaving] = useState(false);
   const [choosingManager, setChoosingManager] = useState(false);
   const [removing, setRemoving] = useState(false);
@@ -74,13 +73,10 @@ export default function PersonPage() {
   const [width, setWidth] = useState(0);
   const load = useCallback(async () => {
     if (!account) return;
-    // The directory decides the page; the chats fill in their block when they come, and failing leaves the rest.
-    const people = api.people(account).then(result => {
+    await api.people(account).then(result => {
       setDirectory({ token: account.token, people: result.people, emailChecks: result.emailChecks === true, roleLimits: result.tierTokenLimits, roleCosts: result.tierCosts });
       setError(null);
     }).catch(e => setError(e instanceof ServerError ? e.message : "Couldn't load this person. Go back and try again"));
-    const conversations = api.conversations(account).then(setChats).catch(() => setChats([]));
-    await Promise.all([people, conversations]);
   }, [account]);
   useFocusEffect(useCallback(() => { void load(); }, [load]));
   if (!account) return null;
@@ -103,22 +99,12 @@ export default function PersonPage() {
   const email = owner && !person.owner ? emailLine(person, directory?.emailChecks === true) : null;
   const org = orgAround(people, person.id);
   const manager = org.above[org.above.length - 1] ?? null;
-  const shared = chats ? sharedChats(chats, person.id, account.user.id) : null;
+  const shared = chats ? sharedChats(chats, person.id) : null;
   const roleCost = directory?.roleCosts?.[String(person.agentTier ?? 0)];
   const twoColumns = width >= 880;
   const open = (to: Person) => { if (to.id !== person.id) router.push({ pathname: "/person/[id]", params: { id: to.id } }); };
   const update = (changed: Partial<Person>) => setDirectory(d => d && { ...d, people: d.people.map(p => p.id === person.id ? { ...p, ...changed } : p) });
 
-  const message = async () => {
-    if (opening) return;
-    setOpening(true); setError(null);
-    try {
-      const conversation = await api.openDm(account, [person.id]);
-      router.push({ pathname: "/c/[id]", params: { id: conversation.id, compose: "1" } });
-    } catch (e) {
-      setError(e instanceof ServerError ? e.message : "Couldn't open the conversation. Try again");
-    } finally { setOpening(false); }
-  };
   // Owners choose what each person's agent may do: none, file bug reports, answer and write, or everything.
   const setTier = async (tier: number) => {
     if (saving || (person.agentTier ?? 0) === tier) return;
@@ -201,12 +187,11 @@ export default function PersonPage() {
 
   const chatsCard = self ? null : <Card key="chats" testID="person-chats" title="Chats">
     {!shared ? <ActivityIndicator color={colors.blue} style={styles.loading} />
-      : !shared.length ? <Text style={styles.cardNote}>You don't share a channel with them yet</Text>
-      : shared.slice(0, 12).map(chat => <LinkRow key={chat.id} testID={`person-chat-${chat.id}`}
-        label={chat.kind === "channel" ? `#${chat.title}` : chat.members?.length === 2 ? "Direct message" : chat.title}
-        detail={chat.kind === "channel" ? `${chat.memberCount} ${chat.memberCount === 1 ? "member" : "members"}` : chat.members?.length === 2 ? undefined : "Group message"}
-        leading={<View style={styles.chatGlyph}><AppIcon name={chat.kind === "channel" ? (chat.private ? "lock" : "hash") : "chat"} size={16} color={colors.muted} /></View>}
-        onPress={() => router.push({ pathname: "/c/[id]", params: { id: chat.id } })} />)}
+      : !shared.length ? <Text style={styles.cardNote}>No chats with them yet</Text>
+      : shared.slice(0, 12).map(chat => <LinkRow key={chat.id} testID={`person-chat-${chat.id}`} label={chatTitle(chat)}
+        detail={chat.author ? `Started by ${chat.author.name}` : undefined}
+        leading={<View style={styles.chatGlyph}><AppIcon name="chat" size={16} color={colors.muted} /></View>}
+        onPress={() => router.push({ pathname: "/chat/[id]", params: { id: chat.id, title: chat.title, ...(chat.readOnly ? { readOnly: "1", author: chat.author?.name ?? "" } : { mine: "1" }) } })} />)}
   </Card>;
 
   const roleCard = ownerManages ? <Card key="role" testID="person-role" title="What their agent can do">
@@ -273,7 +258,7 @@ export default function PersonPage() {
         </View>
       </View>
       <ButtonGroup style={styles.actions}>
-        {!self && dms ? <Button testID="person-message" label="Message" busy={opening} onPress={() => void message()} /> : null}
+        {self ? null : <Button testID="person-new-chat" label="New chat" accessibilityLabel={`New chat with ${person.name}`} onPress={() => router.push({ pathname: "/new", params: { with: person.id, name: person.name } })} />}
         {self ? <Button label="Edit your profile" kind="secondary" onPress={() => router.push("/you")} /> : null}
         {saving ? <ActivityIndicator color={colors.blue} /> : null}
       </ButtonGroup>

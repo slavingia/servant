@@ -28,7 +28,7 @@ const coordinator = createDictationCoordinator({
 }, { permissionMayBackgroundApp: Platform.OS === 'android' });
 
 // Whether this phone can take dictation is a question for the system (a speech recognizer is made to ask it),
-// answered while the composer draws for the first time. Every conversation, thread and chat has a composer, so
+// answered while the composer draws for the first time. Every chat has a composer, so
 // each screen opened was held up by it. The answer is remembered, and asked again when the app comes back to
 // the front, in case dictation was turned on or off in Settings meanwhile.
 const recognitionAvailable = remembered(() => {

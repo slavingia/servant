@@ -2,7 +2,7 @@
 
 The iOS and Android apps register their native device token with the authenticated server. The server sends directly through APNs and FCM HTTP v1. Expo's push relay is not used. A browser can be alerted too, through its own push service: see [Browsers (web push)](#browsers-web-push).
 
-The default is direct messages, mentions (`@name`, `@channel`, `@here`), replies in threads you participate in, and agent replies. Settings → Notifications also offers all messages, no notifications, and timed pauses. Archived channels do not notify. The conversation currently open on a device is silenced using a short presence lease. Tapping a notification opens the conversation or thread after validating the current user and registered device.
+Alerts are about chats: an agent reply, a message from someone in a chat you share, being added to a chat, and access requests. Settings → Notifications turns them off or pauses them for a while. The chat currently open on a device is silenced using a short presence lease. Tapping a notification opens the chat after validating the current user and registered device.
 
 ## Browsers (web push)
 
