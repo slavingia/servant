@@ -159,7 +159,7 @@ export function Sidebar() {
       </ScrollView>
       </View>
       <View style={styles.foot}>
-        {features.people ? <NavItem icon="people" label="People" selected={pathname === "/members" || pathname === "/invite" || pathname.startsWith("/person/")} onPress={() => go(pathname, "/members")} /> : null}
+        <NavItem icon="people" label="People" selected={pathname === "/members" || pathname === "/invite" || pathname.startsWith("/person/")} onPress={() => go(pathname, "/members")} />
         <Pressable accessibilityRole="button" accessibilityLabel={`${account.user.name}, your profile and settings`} aria-current={pathname === "/you" ? "page" : undefined} onPress={() => go(pathname, "/you")}
           style={state => [styles.item, styles.you, hovered(state) && styles.hovered, YOUR_PAGES.includes(pathname) && styles.selected]}>
           <View style={styles.itemIcon}><Avatar name={account.user.name} userId={account.user.id} size={20} /></View>
@@ -227,7 +227,7 @@ function ConversationItem({ c, selected, onPress }: { c: Conversation; selected:
   const { refresh } = useLiveActions();
   const { account } = useSession();
   const bold = c.unread > 0 && !c.muted;
-  // The other people in a direct message: a green dot when one is available, the moon when one is in deep work (deep-work.ts).
+  // The other people in a direct message: a green dot when one is available.
   const peers = c.kind === "dm" ? (c.members ?? []).filter(person => !person.agent && person.id !== account?.user.id) : [];
   const dot = groupPresenceDot(peers.map(person => presence[person.id] ?? person));
   const context = useContextMenu();
@@ -245,12 +245,12 @@ function ConversationItem({ c, selected, onPress }: { c: Conversation; selected:
   };
   return (
     <>
-    <Pressable {...context.bind(contextItems)} accessibilityRole="button" accessibilityLabel={`${c.kind === "channel" ? "#" : ""}${c.title}${dot === "deepWork" ? ", Deep work" : ""}${c.muted ? ", muted" : ""}${bold ? `, ${c.unread} unread` : ""}`} accessibilityState={{ selected }} aria-current={selected ? "page" : undefined} onPress={onPress}
+    <Pressable {...context.bind(contextItems)} accessibilityRole="button" accessibilityLabel={`${c.kind === "channel" ? "#" : ""}${c.title}${c.muted ? ", muted" : ""}${bold ? `, ${c.unread} unread` : ""}`} accessibilityState={{ selected }} aria-current={selected ? "page" : undefined} onPress={onPress}
       style={state => [styles.item, (hovered(state) || context.open) && styles.hovered, selected && styles.selected]}>
       <View style={styles.itemIcon}>
         {c.kind === "dm" ? <View>
           <Avatar name={c.title} agent={c.agentDm} userId={dmPeer(c, account?.user.id)} size={18} />
-          <PresenceDot status={dot} size={8} ring={colors.surface} disc={colors.surface} glyph={colors.muted} />
+          <PresenceDot status={dot} size={8} ring={colors.surface} />
         </View> : <AppIcon name={c.private ? "lock" : "hash"} size={15} color={selected || bold ? colors.ink : colors.muted} />}
       </View>
       <Text style={[styles.itemLabel, bold && styles.unreadLabel, selected && styles.selectedLabel, c.muted && !selected && { opacity: 0.55 }]}>{shortChatName(c, account?.user.id)}</Text>

@@ -46,7 +46,7 @@ export function PhoneHome() {
     <View style={styles.header}>
       <Text accessibilityRole="header" style={styles.team}>{account.serverName}</Text>
       <Omnibar variant="icon" />
-      {features.people ? <IconButton testID="open-people" icon="people" label="People" size={22} onPress={() => router.push("/members")} /> : null}
+      <IconButton testID="open-people" icon="people" label="People" size={22} onPress={() => router.push("/members")} />
       <Pressable testID="open-you" accessibilityRole="button" accessibilityLabel={`${account.user.name}, your profile and settings`} onPress={() => router.push("/you")} style={({ pressed }) => [styles.you, pressed && pressedDim]}>
         <Avatar name={account.user.name} userId={account.user.id} size={28} />
       </Pressable>

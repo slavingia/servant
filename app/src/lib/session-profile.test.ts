@@ -34,14 +34,13 @@ test("unchanged normalized profiles reuse the account while a color change updat
   assert.equal(reconcileAccountProfile(account, { theme: { primaryColor: "#663399" } }), account);
 });
 
-test("theme refresh preserves an in-flight Deep work choice and reconciles other server metadata", () => {
-  const latest = { ...account, deepWork: true, banner: { message: "Old banner" } };
+test("a theme refresh reconciles the other server metadata", () => {
+  const latest = { ...account, banner: { message: "Old banner" } };
   const updated = reconcileAccountProfile(latest, {
     user: { id: account.user.id, name: "Jo Park" },
     features: { channels: false }, theme: { primaryColor: "#663399" },
-    banner: { message: " New banner " }, recordsKept: true, deepWork: false,
-  }, true);
-  assert.equal(updated.deepWork, true);
+    banner: { message: " New banner " }, recordsKept: true,
+  });
   assert.equal(updated.user.name, "Jo Park");
   assert.equal(updated.user.role, "member");
   assert.equal(updated.features?.channels, false);

@@ -14,7 +14,6 @@ import { createAccountsStore, createLegacyAccountsStore, accountId, type Account
 import type { SourceDevice } from './message-device';
 import { normalizeFeatures } from './features.ts';
 import type { AccessToken, AccessTokensPage, Emailed } from './access-tokens.ts';
-import { deepWorkFromServer } from './deep-work.ts';
 import { bannerFromServer } from './banner.ts';
 import { normalizeTheme } from './theme-colors.ts';
 import { noteSessionExpired } from './session-expiry';
@@ -54,10 +53,9 @@ export type UsageRow = { rank: number; user: { id: string; name: string }; input
 export type UsageReport = { period: UsagePeriod; since: number; totals: { input: number; output: number; total: number; turns: number }; people: UsageRow[] };
 
 // ----- channels, direct messages, threads -----
-// deepWork: they switched Deep work on (deep-work.ts); absent while off.
-export type Presence = { userId: string; online: boolean; lastSeenAt: number | null; deepWork?: boolean };
+export type Presence = { userId: string; online: boolean; lastSeenAt: number | null };
 // photo: version of their profile photo, when they have one.
-export type Person = { /** The role they chose for themselves (server/job-roles.mjs): words beside their name, never access. */ jobRole?: { id: string; label: string }; /** Who decides this person's entitlement requests; owners have none. */ managerId?: string; email?: string | null; emailVerified?: boolean; agentTier?: number; tokenLimit?: number; unlimitedTokens?: boolean; id: string; name: string; agent?: boolean; owner?: boolean; online?: boolean; lastSeenAt?: number | null; deepWork?: boolean; photo?: string | null };
+export type Person = { /** The role they chose for themselves (server/job-roles.mjs): words beside their name, never access. */ jobRole?: { id: string; label: string }; /** Who decides this person's entitlement requests; owners have none. */ managerId?: string; email?: string | null; emailVerified?: boolean; agentTier?: number; tokenLimit?: number; unlimitedTokens?: boolean; id: string; name: string; agent?: boolean; owner?: boolean; online?: boolean; lastSeenAt?: number | null; photo?: string | null };
 export type EntitlementStanding = { entitlementId: string; userId: string; status: "requested" | "granted" | "once" | "used" | "denied" | "revoked" | "expired"; /** When a standing grant runs out, on a server that gives them a lifetime. */ expiresAt?: number; note: string; requestedAt: number; /** "use": the agent asked by trying; `detail` is what it was about to do. */ via?: "use"; detail?: string; decidedBy?: string; decidedAt?: number; reason?: string; name?: string; decidedByName?: string };
 export type Entitlement = { /** Built in: on every server, asked for by use. */ native?: boolean; /** A built-in entitlement for one project only ("Filesystem write · Example app"). */ projectId?: string; capability?: string; /** Built in and allowed one action at a time, never always (deleting branches and repositories). */ onceOnly?: boolean; id: string; name: string; description: string; hosts: string[]; confirmation: string; mine: EntitlementStanding | null; people: EntitlementStanding[] };
 export type AgentAction = { seq: number; userId: string; name: string; chatId?: string; needs: string[]; verdict: "allowed" | "allowed-once" | "allowed-owner" | "denied" | "waiting"; detail: string; at: number };
@@ -285,7 +283,7 @@ export async function pair(invite: Invite, name?: string, terms: TermsAcceptance
   }
   if (!res.ok) throw await readError(res);
   const data = await res.json();
-  const account: Account = { token: data.token, serverUrl, serverKey: invite.serverKey, discovery: invite.discovery, serverName: data.server?.name || data.hub?.name || "Server", user: data.user, banner: bannerFromServer(data.banner), theme: normalizeTheme(data.theme), features: normalizeFeatures(data.features), deepWork: deepWorkFromServer(data.deepWork) };
+  const account: Account = { token: data.token, serverUrl, serverKey: invite.serverKey, discovery: invite.discovery, serverName: data.server?.name || data.hub?.name || "Server", user: data.user, banner: bannerFromServer(data.banner), theme: normalizeTheme(data.theme), features: normalizeFeatures(data.features), };
   await addAccount(account);
   // A new person's first conversation is the agent's welcome; the app opens it (pair.tsx). It is not saved.
   const welcome = typeof data.welcome?.conversationId === "string" ? data.welcome.conversationId : undefined;
@@ -515,9 +513,7 @@ export const api = {
   photo: (a: Account, userId: string) => request(a, `/v1/people/${encodeURIComponent(userId)}/photo`).then(json<{ mime: string; data: string; version: string }>),
   setPhoto: (a: Account, data: string) => request(a, "/v1/people/me/photo", { method: "PUT", body: JSON.stringify({ data }) }).then(json<{ person: Person }>),
   rename: (a: Account, name: string) => request(a, "/v1/people/me", { method: "PATCH", body: JSON.stringify({ name }) }).then(json<{ user: Account["user"] }>),
-  // Your deep work switch (deep-work.ts). Switching off answers with the calls that didn't ring while it was on.
   setJobRole: (a: Account, jobRole: string | null) => request(a, "/v1/people/me", { method: "PATCH", body: JSON.stringify({ jobRole }) }).then(json<{ user: Account["user"] }>),
-  setDeepWork: (a: Account, deepWork: boolean) => request(a, "/v1/people/me", { method: "PATCH", body: JSON.stringify({ deepWork }) }).then(json<{ user: Account["user"]; deepWork: boolean }>),
   removePhoto: (a: Account) => request(a, "/v1/people/me/photo", { method: "DELETE" }).then(json<{ person: Person }>),
   conversations: (a: Account, m?: (a: Account) => void) =>
     request(a, "/v1/conversations?includeArchived=1", {}, m).then(json<{ conversations: Conversation[] }>).then((d) => d.conversations),

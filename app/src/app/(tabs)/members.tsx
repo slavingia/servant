@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
-import { Redirect, router, Stack, useFocusEffect } from "expo-router";
+import { router, Stack, useFocusEffect } from "expo-router";
 import { AppIcon } from "../../components/AppIcon";
 import { BallRefreshControl } from "../../components/BallRefreshControl";
 import { Button } from "../../components/Button";
@@ -9,7 +9,6 @@ import { Avatar } from "../../components/Messaging";
 import { PresenceDot, useStatusNow } from "../../components/Presence";
 import { SkeletonRows } from "../../components/Skeleton";
 import { roleLabel } from "../../lib/agent-roles";
-import { landingHref, useFeatures } from "../../lib/features";
 import { useWideLayout } from "../../lib/layout";
 import { useLivePresence } from "../../lib/live";
 import { presenceDot, presenceLabel } from "../../lib/message-status";
@@ -23,9 +22,8 @@ import { createThemedStyles, nameDirection, space, typography, useTheme } from "
 export default function Members() {
   const styles = useStyles();
   const { colors } = useTheme();
-  const { account, deepWork } = useSession();
-  // Deep work hides People (features.ts withDeepWork); a link or a tab left open lands where the app opens.
-  const features = useFeatures(), wide = useWideLayout();
+  const { account } = useSession();
+  const wide = useWideLayout();
   const { presence, connected } = useLivePresence();
   const now = useStatusNow();
   const [search, setSearch] = useState("");
@@ -44,7 +42,6 @@ export default function Members() {
   }, [account]);
   useFocusEffect(useCallback(() => { void load(); }, [load]));
   if (!account) return null;
-  if (!features.people) return <Redirect href={landingHref(features)} />;
   const people = directory?.token === account.token ? directory.people : null;
   const owner = account.user.role === "owner";
   const reconnecting = !connected && people !== null;
@@ -52,8 +49,8 @@ export default function Members() {
   // Their page (app/person/[id].tsx): who they report to, the chats you share, and for an owner their role, token
   // limit and Remove.
   const openPerson = (person: Person) => router.push({ pathname: "/person/[id]", params: { id: person.id } });
-  // Your own row says only whether you're in deep work (deep-work.ts); everyone else's says what you see of them.
-  const statusOf = (person: Person) => person.id === account.user.id ? (deepWork ? "Deep work" : "") : presenceLabel(presence[person.id] ?? { ...person, online: false }, now, connected);
+  // Your own row has no status; everyone else's says what you see of them.
+  const statusOf = (person: Person) => person.id === account.user.id ? "" : presenceLabel(presence[person.id] ?? { ...person, online: false }, now, connected);
   // What their agent may do is for owners, who set it; to anyone else a person is here or not.
   const describe = (person: Person, status: string) => [
     person.id === account.user.id ? "You" : null,
@@ -88,7 +85,7 @@ export default function Members() {
             <View>
               <Avatar name={item.name} userId={item.id} size={36} />
               {/* The same badge as the sidebar, so the line beside it never has to carry it alone. */}
-              <PresenceDot status={self ? (deepWork ? "deepWork" : "off") : presenceDot(presence[item.id] ?? { ...item, online: false }, connected)} size={10} ring={colors.background} />
+              <PresenceDot status={self ? "off" : presenceDot(presence[item.id] ?? { ...item, online: false }, connected)} size={10} ring={colors.background} />
             </View>
             <View style={styles.copy}>
               <Text style={styles.name}>{item.name}</Text>

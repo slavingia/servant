@@ -1,6 +1,5 @@
 import { discover, request, ServerError, type Account } from "./server";
 import { normalizeFeatures } from "./features.ts";
-import { deepWorkFromServer } from "./deep-work.ts";
 import { normalizeTheme } from "./theme-colors.ts";
 import { secureFetch } from "./secure-fetch";
 import type { DesktopWorkspace } from "./desktop";
@@ -69,7 +68,7 @@ export async function pollDesktopLink(session: DesktopLinkSession, signal?: Abor
   if (data.status === "pending") return null;
   if (data.status !== "approved" || !data.token || !data.user?.id) throw new ServerError("Couldn't finish signing in. Try a new QR code.");
   return {
-    token: data.token, user: data.user, serverName: data.server?.name || "Workspace", features: normalizeFeatures(data.features), theme: normalizeTheme(data.theme), deepWork: deepWorkFromServer(data.deepWork),
+    token: data.token, user: data.user, serverName: data.server?.name || "Workspace", features: normalizeFeatures(data.features), theme: normalizeTheme(data.theme),
     serverUrl: session.workspace.server, serverKey: session.workspace.serverKey, discovery: session.workspace.discovery,
   };
 }

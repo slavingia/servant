@@ -66,7 +66,7 @@ test("/help lists exactly the commands that work in that kind of conversation", 
 });
 
 test("commands for a feature the server turned off are not offered, parsed or listed in /help", () => {
-  const off = { channels: false, directMessages: false, people: true, home: false };
+  const off = { channels: false, directMessages: false, home: false };
   const names = (list: { name: string }[] | null) => (list ?? []).map(c => c.name);
   assert.ok(names(slashMatches("/", true, false, off)).every(n => !["dm", "new", "browse"].includes(n)));
   assert.ok(names(slashMatches("/", true, false, { ...off, channels: true })).includes("browse"), "browse stays while channels are on");
@@ -75,7 +75,6 @@ test("commands for a feature the server turned off are not offered, parsed or li
   assert.equal(parseSlash("/new", false, true, { ...off, channels: true }), null, "no new message without DMs");
   assert.equal(parseSlash("/browse", false, true, { ...off, directMessages: true }), null, "no browsing without channels");
   assert.ok(parseSlash("/people", false, true, off) && parseSlash("/help", false, true, off));
-  assert.equal(parseSlash("/people", false, true, { ...off, people: false }), null, "deep work: no /people");
   assert.doesNotMatch(helpText(true, false, off), /\/dm|\/new|\/browse/);
   assert.doesNotMatch(helpText(true), /\/call/);
 });

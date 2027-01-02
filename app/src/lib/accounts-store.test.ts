@@ -9,12 +9,11 @@ function fixture(initial: Record<string, string> = {}) {
 }
 
 test("migration preserves legacy hub fields, identity, and settings before removing old key", async () => {
-  const original = { ...account(), serverUrl: undefined, serverName: undefined, hubUrl: "https://old.example", hubName: "Old", deepWork: true, features: { channels: false, directMessages: true, meetings: true } };
+  const original = { ...account(), serverUrl: undefined, serverName: undefined, hubUrl: "https://old.example", hubName: "Old", features: { channels: false, directMessages: true, meetings: true } };
   const { data, store } = fixture({ [LEGACY_ACCOUNT_KEY]: JSON.stringify(original) });
   const state = await store.load();
   assert.equal(state.accounts[0].serverUrl, "https://old.example");
   assert.equal(state.accounts[0].serverName, "Old");
-  assert.equal(state.accounts[0].deepWork, true);
   assert.equal(data.has(LEGACY_ACCOUNT_KEY), false);
   assert.equal(data.has(accountStorageKey("first")), true);
 });

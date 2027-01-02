@@ -1,5 +1,5 @@
 // The wide layout's sidebar: rows scrolled past an end of the list go under a line drawn at that end. Without one,
-// the top row was cut off in mid-air under the search field, and the bottom row above the Deep work switch.
+// the top row was cut off in mid-air under the search field, and the bottom row above whatever sat under the list.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";

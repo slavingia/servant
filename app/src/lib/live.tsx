@@ -69,7 +69,7 @@ const UnreadCtx = createContext<LiveUnread | null>(null);
 
 
 export function LiveProvider({ children }: { children: ReactNode }) {
-  const { account, setAccount, signOut, learnDeepWork } = useSession();
+  const { account, setAccount, signOut } = useSession();
   const { epoch: sessionEpoch } = useSessionExpiry();
   const learnPhotosNow = usePhotos()?.learn;
   const learnRef = useRef(learnPhotosNow);
@@ -257,7 +257,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
         learnRef.current?.(people);
         if (stopped || presenceSnapshot !== updates) return;
         const snapshot = Object.fromEntries(people.map(person => [person.id, {
-          userId: person.id, online: person.online === true, lastSeenAt: person.lastSeenAt ?? null, ...(person.deepWork === true ? { deepWork: true } : {}),
+          userId: person.id, online: person.online === true, lastSeenAt: person.lastSeenAt ?? null,
         }]));
         for (const [id, value] of updates) snapshot[id] = value;
         setPresenceState(current => reuseEqual(current, { identity, people: snapshot }));
@@ -289,8 +289,6 @@ export function LiveProvider({ children }: { children: ReactNode }) {
               }
               if (e.event === "person.updated") learnRef.current?.([e.data]);
               if (e.event === "presence.updated") {
-                // Your own presence carries your deep work switch: a flip on another device lands here (deep-work.ts).
-                if (e.data.userId === account.user.id) learnDeepWork(e.data.deepWork === true);
                 presenceSnapshot?.set(e.data.userId, e.data);
                 setPresenceState(current => reuseEqual(current, { identity, people: {
                   ...(current.identity === identity ? current.people : {}), [e.data.userId]: e.data,
@@ -348,7 +346,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
       ctrl?.abort();
       sub.remove();
     };
-  }, [account, refresh, refreshAgent, softRefresh, signOut, setAccount, learnDeepWork, sessionEpoch]);
+  }, [account, refresh, refreshAgent, softRefresh, signOut, setAccount, sessionEpoch]);
 
   const subscribe = useCallback((fn: (e: LiveEvent) => void) => {
     subs.current.add(fn);
@@ -425,7 +423,7 @@ function useLivePart<T>(context: Context<T | null>, name: string): T {
 export const useLiveActions = () => useLivePart(ActionsCtx, "useLiveActions");
 /** The conversation list, its error and whether the connection is up. */
 export const useLiveList = () => useLivePart(ListCtx, "useLiveList");
-/** Who is online or in deep work. */
+/** Who is online. */
 export const useLivePresence = () => useLivePart(PresenceCtx, "useLivePresence");
 /** The unread badges. */
 export const useLiveUnread = () => useLivePart(UnreadCtx, "useLiveUnread");

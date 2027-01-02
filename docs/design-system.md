@@ -257,8 +257,8 @@ apart.
   picked. `done` is pale green with a dark green tick: a finished to-do or
   saved task.
 - `Toggle`: the one switch, at the end of a row whose words say what it turns
-  on. A phone draws its own switch. A browser and the Mac app draw the track and
-  thumb of the Deep work switch inside a 44-point control, because the switch a
+  on. A phone draws its own switch. A browser and the Mac app draw a track and
+  thumb inside a 44-point control, because the switch a
   browser draws is 40 by 20. Enter and Space flip it.
 - `ButtonGroup`: buttons side by side at their own width, 8 points apart,
   wrapping when they do not fit; `align="end"` in dialogs and sheets. An

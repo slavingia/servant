@@ -1,6 +1,6 @@
 // Which ends of a scrolling list have rows past them. The wide layout's sidebar draws a line at such an end, so
 // rows go under an edge. Without one they were cut off in mid-air: under the search field once the list was
-// scrolled, and above the Deep work switch whenever the list was longer than its space.
+// scrolled, and above whatever sits under it whenever the list was longer than its space.
 
 export type ListEdges = { above: boolean; below: boolean };
 export const NO_EDGES: ListEdges = { above: false, below: false };

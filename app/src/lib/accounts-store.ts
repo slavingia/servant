@@ -7,7 +7,6 @@ export type Account = {
   features?: { channels: boolean; directMessages: boolean };
   theme?: { primaryColor: string };
   recordsKept?: boolean;
-  deepWork?: boolean;
   banner?: { message: string };
   /** `jobRole` is the role they chose for themselves (server/job-roles.mjs). It describes them; `role` is what decides access. */
   user: { id: string; name: string; role: "owner" | "member"; jobRole?: { id: string; label: string } };

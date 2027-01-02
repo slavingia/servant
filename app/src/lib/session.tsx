@@ -7,8 +7,7 @@ import { setPendingOrder } from "./channel-sort-store";
 import { clearDrafts, migrateDrafts } from "./drafts";
 import { clearScreenCaches } from "./screen-cache";
 import { resetEmailNudge } from "./email-nudge";
-import { ALL_FEATURES, FeaturesContext, landingHref, normalizeFeatures, withDeepWork } from "./features.ts";
-import { deepWorkFromServer } from "./deep-work.ts";
+import { ALL_FEATURES, FeaturesContext, landingHref, normalizeFeatures } from "./features.ts";
 import { reconcileAccountProfile, type ServerProfile } from "./session-profile.ts";
 import { ThemeProvider } from "./theme";
 import { noteSessionInfo, resetSessionExpiry, selectSessionAccount } from "./session-expiry";
@@ -27,12 +26,9 @@ type Session = {
   updateAccount: (a: Account) => Promise<void>;
   switchAccount: (id: string) => Promise<void>;
   signOut: (id?: string) => Promise<void>;
-  deepWork: boolean;
-  setDeepWork: (on: boolean) => Promise<void>;
-  learnDeepWork: (on: boolean) => void;
 };
 const Ctx = createContext<Session | null>(null);
-const landingFor = (a: Account) => landingHref(withDeepWork(normalizeFeatures(a.features), !!a.deepWork));
+const landingFor = (a: Account) => landingHref(normalizeFeatures(a.features));
 const draftScope = (a: Account) => `${accountId(a)}:${a.user.id}`;
 savedCopies.useDisk(deviceCopyDisk());
 // Anything changed in the last few seconds is written before the app goes to the background.
@@ -43,7 +39,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [saved, setSaved] = useState<Accounts>({ accounts: [], activeId: null });
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
-  const deepWorkBusy = useRef(new Map<string, number>());
   const savedRef = useRef(saved);
   const account = saved.accounts.find(a => accountId(a) === saved.activeId) ?? null;
 
@@ -112,7 +107,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         const selected = savedRef.current.accounts.find(a => accountId(a) === savedRef.current.activeId);
         if (!current || run !== revision || !selected || `${accountId(selected)}:${selected.token}` !== identity || selected.user.id !== source.user.id) return;
         noteSessionInfo(me.session, identity);
-        return patchAccount(source, latest => reconcileAccountProfile(latest, me, !!deepWorkBusy.current.get(identity)));
+        return patchAccount(source, latest => reconcileAccountProfile(latest, me));
       }).catch(() => { /* Offline: keep saved settings and retry on foreground or browser reconnection. */ });
     };
     refresh();
@@ -152,27 +147,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
   }, [account]);
 
-  const setDeepWork = useCallback(async (on: boolean) => {
-    if (!account || !!account.deepWork === on) return;
-    const before = !!account.deepWork;
-    deepWorkBusy.current.set(identity, (deepWorkBusy.current.get(identity) ?? 0) + 1);
-    try {
-      await patchAccount(account, a => ({ ...a, deepWork: on }));
-      const answer = await api.setDeepWork(account, on);
-      await patchAccount(account, a => ({ ...a, deepWork: deepWorkFromServer(answer.deepWork) }));
-    } catch (error) {
-      await patchAccount(account, a => ({ ...a, deepWork: before }));
-      throw error;
-    } finally { deepWorkBusy.current.set(identity, Math.max(0, (deepWorkBusy.current.get(identity) ?? 1) - 1)); }
-  }, [account, identity, patchAccount]);
-  const learnDeepWork = useCallback((on: boolean) => {
-    if (!account || deepWorkBusy.current.get(identity)) return;
-    void patchAccount(account, a => !!a.deepWork === on ? a : { ...a, deepWork: on }).catch(() => {});
-  }, [account, identity, patchAccount]);
-
-  const deepWork = !!account?.deepWork;
-  const value = useMemo(() => ({ ready, loadError, retryLoad, accounts: saved.accounts, account, supportsMultipleServers, setAccount, updateAccount, switchAccount, signOut, deepWork, setDeepWork, learnDeepWork }), [ready, loadError, retryLoad, saved.accounts, account, setAccount, updateAccount, switchAccount, signOut, deepWork, setDeepWork, learnDeepWork]);
-  const features = useMemo(() => withDeepWork(account?.features ? normalizeFeatures(account.features) : ALL_FEATURES, deepWork), [account, deepWork]);
+  const value = useMemo(() => ({ ready, loadError, retryLoad, accounts: saved.accounts, account, supportsMultipleServers, setAccount, updateAccount, switchAccount, signOut }), [ready, loadError, retryLoad, saved.accounts, account, setAccount, updateAccount, switchAccount, signOut]);
+  const features = useMemo(() => account?.features ? normalizeFeatures(account.features) : ALL_FEATURES, [account]);
   return <Ctx.Provider value={value}><FeaturesContext.Provider value={features}><ThemeProvider primaryColor={account?.theme?.primaryColor}>{children}</ThemeProvider></FeaturesContext.Provider></Ctx.Provider>;
 }
 

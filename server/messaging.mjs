@@ -4,7 +4,6 @@ import { jobRoleOf } from "./job-roles.mjs";
 import { ftsQuery, parseSearch, SEARCH_SCHEMA } from "./search.mjs";
 import { firstLink } from "./link-preview.mjs";
 import { featureForKind, featureOffMessage } from "./features.mjs";
-import { deepWorkFields, inDeepWork } from "./deep-work.mjs";
 // Channels, direct messages and threads. People talk to each other here; the
 // agent joins in when someone mentions @agent.
 //
@@ -649,9 +648,8 @@ export function createMessaging({ file, users, agentName, managerOf = () => null
   }
 
   // ----- views -----
-  // deepWork rides along (deep-work.mjs), so "Deep work" shows wherever presence does and a person's other devices follow their switch.
   function presence(userId) {
-    return { userId, lastSeenAt: st.lastSeen.get(userId)?.last_seen_at ?? null, online: !!st.activePresence.get(userId, now()), ...deepWorkFields(users()[userId]) };
+    return { userId, lastSeenAt: st.lastSeen.get(userId)?.last_seen_at ?? null, online: !!st.activePresence.get(userId, now()) };
   }
   function publishPresence(userId) {
     publish('', 'presence.updated', { userId }, Object.keys(users()));
@@ -673,7 +671,7 @@ export function createMessaging({ file, users, agentName, managerOf = () => null
     const { lastSeenAt, online } = presence(uid);
     // photo is a version; the app fetches the image once per version.
     const photo = u && st.photoVersion.get(uid)?.updated_at;
-    return u ? { id: u.id, name: u.name, lastSeenAt, online, ...deepWorkFields(u), ...(photo ? { photo: String(photo) } : {}), ...(jobRoleOf(u) ? { jobRole: jobRoleOf(u) } : {}) } : { id: uid, name: "Former member" };
+    return u ? { id: u.id, name: u.name, lastSeenAt, online, ...(photo ? { photo: String(photo) } : {}), ...(jobRoleOf(u) ? { jobRole: jobRoleOf(u) } : {}) } : { id: uid, name: "Former member" };
   };
   // Every file kept with a message is stored here, so a picture's size is read once, as it arrives.
   function storeAttachment(seq, a) {
@@ -1272,8 +1270,6 @@ export function createMessaging({ file, users, agentName, managerOf = () => null
     if (!c || c.archived_at || !membership || membership.archived_at) return null;
     // Nothing rings or buzzes for a kind of conversation this instance has turned off.
     if (hidden(c)) return null;
-    // Nor for someone in deep work (deep-work.mjs): no channel message, mention or DM. The message still arrives and counts as unread.
-    if (inDeepWork(user)) return null;
     // No delayed push after the recipient has already read the top-level post.
     if ((!m.thread_root || m.in_channel) && membership.last_read_seq >= m.seq) return null;
     const badge = () => st.mine.all(user.id, 0).reduce((n, x) => n + (x.muted_at ? 0 : x.unread), 0);
@@ -1877,9 +1873,7 @@ export function createMessaging({ file, users, agentName, managerOf = () => null
   }
 
   function personChanged(userId) { publish('', 'person.updated', { userId }, Object.keys(users())); }
-  // Their deep work switch moved: everyone's "Deep work" label and the person's other devices update at once.
-  const presenceChanged = userId => publishPresence(userId);
-  return { personChanged, presenceChanged, handle, forwardSource, forwardInto, notificationFor, joinDefaults, joinEveryone, welcomeFromAgent, notifyFromAgent, ensureAgentDms, congratulateLimit, noteMemberLeft, ensureGeneral, postRelease, latestRelease, createChannel, openDm, post, agentReply, processAgentJob, recoverInterruptedJobs, drainOutbox, subscribe, whenIdle, closeEvents, keep, keepAll, close: () => { closeEvents(); db.close(); }, db };
+  return { personChanged, handle, forwardSource, forwardInto, notificationFor, joinDefaults, joinEveryone, welcomeFromAgent, notifyFromAgent, ensureAgentDms, congratulateLimit, noteMemberLeft, ensureGeneral, postRelease, latestRelease, createChannel, openDm, post, agentReply, processAgentJob, recoverInterruptedJobs, drainOutbox, subscribe, whenIdle, closeEvents, keep, keepAll, close: () => { closeEvents(); db.close(); }, db };
 }
 
 function httpError(status, code, message) {

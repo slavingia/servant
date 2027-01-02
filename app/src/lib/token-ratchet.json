@@ -18,10 +18,8 @@
     "app/c/[id].tsx": 1,
     "app/chat/[id].tsx": 3,
     "app/files.tsx": 1,
-    "components/DeepWorkSwitch.tsx": 1,
     "components/MessageText.tsx": 4,
     "components/Messaging.tsx": 4,
-    "components/Presence.tsx": 1,
     "components/Sidebar.tsx": 2,
     "components/VideoMedia.tsx": 1
   },
@@ -44,7 +42,6 @@
     "components/Messaging.tsx": 6,
     "components/Omnibar.tsx": 1,
     "components/PiiConfirm.tsx": 2,
-    "components/Presence.tsx": 1,
     "components/ProjectSheet.tsx": 1,
     "components/Sidebar.tsx": 1,
     "components/Toggle.tsx": 1,

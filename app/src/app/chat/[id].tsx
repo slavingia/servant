@@ -537,7 +537,7 @@ function ChatConversation({ account, theirs }: { account: Account; /** Someone e
   const untouched = messages !== null && messages.length === 0 && !loadError && !turn && waiting.length === 0 && waitingOffline.length === 0 && compose === "1";
   useEffect(() => { discardable.current = untouched; }, [untouched]);
   // Delete on leaving only. The account is read from a ref: depending on `account` itself re-ran this cleanup whenever
-  // the account object was replaced (a rename, a deep-work change from another device), deleting a chat you were still in.
+  // the account object was replaced (a rename), deleting a chat you were still in.
   const accountRef = useRef(account);
   useEffect(() => { accountRef.current = account; }, [account]);
   useEffect(() => () => { const a = accountRef.current; if (discardable.current && a) { forgetChat(a, String(id)); void chatMade(a, String(id)).then(() => api.deleteChat(a, String(id))).catch(() => {}); } }, [id]);

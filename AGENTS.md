@@ -61,7 +61,7 @@ Do not weaken these without an explicit decision recorded in the docs. If a chan
 - **A live preview is never public, and never on Servant's origin.** A "Prototype the app" chat's development server ([docs/live-prototyping.md](docs/live-prototyping.md)) listens on `127.0.0.1` and is reached only at `/l/<token>/`, with a short-lived token the signed-in API gives to someone who can read the chat and see its project. Pages are sandboxed, no cookie or header of the person's is passed to the development server, and it gets none of Servant's own environment.
 - **No prompt text in `usage.db`.** Usage stores only the token counts the agent reports and topic labels, never request or reply text.
 - **Notifications carry only what [docs/notifications.md](docs/notifications.md) says:** a title and body (sender, conversation or chat title, up to 240 characters of text, or none when the person turns off **Show sender and message**) plus opaque routing ids. Provider payloads are allowlisted; nothing else leaves the server.
-- **Feature flags only hide.** Turning a `features` flag off (channels, direct messages) or switching on Deep work never deletes data.
+- **Feature flags only hide.** Turning a `features` flag off (channels, direct messages) never deletes data.
 
 ## Records preservation invariants
 

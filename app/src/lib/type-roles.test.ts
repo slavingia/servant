@@ -17,8 +17,7 @@ test("the sidebar's rows, section names and counts are the body, label and capti
   assert.match(style(sidebar, "itemLabel"), /^ \.\.\.typography\.body,/);
   assert.match(style(sidebar, "sectionTitle"), /^ \.\.\.typography\.label,/);
   assert.match(style(sidebar, "count"), /^ \.\.\.typography\.captionStrong,/);
-  assert.match(style(read("components/DeepWorkSwitch.tsx"), "label"), /^ \.\.\.typography\.body,/);
-  for (const file of ["components/Sidebar.tsx", "components/DeepWorkSwitch.tsx"]) assert.doesNotMatch(read(file), /\bfontSize: *\d/, `${file} sets a size of its own`);
+  assert.doesNotMatch(sidebar, /\bfontSize: *\d/, "Sidebar.tsx sets a size of its own");
 });
 
 test("a screen's header title is one style: the heading role when wide, bodyStrong on a phone", () => {

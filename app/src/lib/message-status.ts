@@ -2,7 +2,7 @@ import type { Person, Post } from "./server";
 import { dayLabel } from "./time-label.ts";
 import { localFormat } from "./local-format.ts";
 
-export type PresenceStatus = { online?: boolean; lastSeenAt?: number | null; deepWork?: boolean };
+export type PresenceStatus = { online?: boolean; lastSeenAt?: number | null };
 
 const validTime = (value: number | null | undefined): value is number =>
   typeof value === "number" && Number.isFinite(value) && value > 0 && !Number.isNaN(new Date(value).getTime());
@@ -17,8 +17,6 @@ export function statusTime(at: number, now = Date.now()) {
 }
 
 export function presenceLabel(presence: PresenceStatus, now = Date.now(), connected = true) {
-  // Deep work (deep-work.ts) is a choice, not a heartbeat: it shows whether or not they're online right now.
-  if (presence.deepWork) return "Deep work";
   if (presence.online && connected) return "Online";
   if (!validTime(presence.lastSeenAt)) return "";
   // Deliberately vague (never an exact time): people shouldn't be able to track each other's comings and goings.
@@ -29,18 +27,16 @@ export function presenceLabel(presence: PresenceStatus, now = Date.now(), connec
   return "Last seen a while ago";
 }
 
-export type PresenceDotState = "online" | "deepWork" | "off";
+export type PresenceDotState = "online" | "off";
 
-/** The badge on an avatar's corner: deep work (deep-work.ts) wins over a heartbeat, so a quiet person never reads as available. */
+/** The badge on an avatar's corner. */
 export function presenceDot(presence: PresenceStatus, connected = true): PresenceDotState {
-  if (presence.deepWork) return "deepWork";
   return presence.online && connected ? "online" : "off";
 }
 
-/** One badge for several people (a group direct message): someone available shows green; failing that, someone quiet shows the moon. */
+/** One badge for several people (a group direct message): someone available shows green. */
 export function groupPresenceDot(people: readonly PresenceStatus[], connected = true): PresenceDotState {
-  const states = people.map(person => presenceDot(person, connected));
-  return states.includes("online") ? "online" : states.includes("deepWork") ? "deepWork" : "off";
+  return people.some(person => presenceDot(person, connected) === "online") ? "online" : "off";
 }
 
 export type MessageReceipt = "sent" | "seen";
