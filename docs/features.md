@@ -48,14 +48,6 @@ People shows **Online** while someone is using the app, then roughly when they w
 
 Search (the field at the top of the sidebar, ⌘K or Ctrl+K, or the search icon on a phone) finds your chats and the ones shared with you by name or by who started them, your projects, people, and every page. It looks through what the app already has, so it answers as you type and what you type is not sent to the server. What is inside a chat is not searched. Before you type anything it lists your newest chats.
 
-## Playing a link in place
-
-A link to an Apple Podcasts show or episode, an Apple Music album, playlist or song, a Spotify track, album, playlist, episode or show, a YouTube video or a Vimeo video gets a **Play here** button under the message. Pressing it loads that service's own player in place. The first two such links in a message get a button; the link itself stays in the text.
-
-Nothing is loaded before the press. Until then no reader's device contacts the service; after it, that one device loads the player from the service, which sees what any visit to its player sees (the device's address and browser, and on the web the address of the site Servant is served from, not the page or conversation). YouTube plays from `youtube-nocookie.com` and Vimeo with its do-not-track setting. Other people in the conversation are not affected by one person pressing Play.
-
-The player's address is built from the checked parts of the link (a country code, a name, ids), never copied from the message, and only these five services' player addresses are ever framed (`app/src/lib/media-embed.ts`); on a phone the player cannot navigate anywhere else, and the Mac app's frame policy lists the same five (`desktop/policy.mjs`).
-
 ## Commands
 
 Typing `/` at the start of a message lists commands; `/help` says what each does.
@@ -111,7 +103,7 @@ Older app builds have no re-entry screen, so they get a 403 with "Update Servant
 
 ## Parts that were removed
 
-Channels, direct messages, threads, message search and build notes are gone, as are Social, Cases, Documents, Notetaker, the Log, Saved, file drop, feedback and code requests. What they stored stays in the data folder, unchanged, and nothing opens it ([records-management.md](records-management.md#for-the-records-officer)). `features` in `config.json` is no longer read.
+Channels, direct messages, threads, message search and build notes are gone, as are Social, Cases, Documents, Notetaker, the Log, Saved, file drop, feedback, code requests, and posts and players shown in place of a link. What they stored stays in the data folder, unchanged, and nothing opens it ([records-management.md](records-management.md#for-the-records-officer)). `features` in `config.json` is no longer read.
 
 An app from before then still works for chats. The server tells it those parts are off, answers its list of conversations with an empty one, and answers their other addresses with `404 feature_off` ("This server doesn't use channels or direct messages").
 

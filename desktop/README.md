@@ -41,11 +41,7 @@ The Mac app's bundle id is `<id>.desktop`, where `<id>` is `SERVANT_BUNDLE_ID` (
 `com.example.servant`, the same setting the phone app uses); `pack`, `dist` and `dist:preview`
 pass it to electron-builder. Keep it the same from release to release so updates install.
 
-To let the window show prototype previews hosted on another site (for example a GitHub
-Pages site such as `https://example-org.github.io`), set `SERVANT_DESKTOP_FRAME_ORIGINS` to a
-space- or comma-separated list of bare https origins when building. The build refuses anything
-else. Without it, the window frames only embedded tweets.
-`web/`, `workspace.json` and `frame-origins.json` are generated and ignored by Git.
+`web/` and `workspace.json` are generated and ignored by Git.
 
 `npm run pack --prefix desktop` creates an unpacked app for inspection.
 `npm run dist --prefix desktop` exports the web app and creates DMG and ZIP files

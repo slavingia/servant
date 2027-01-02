@@ -36,28 +36,15 @@ export function workspaceConfig(value, { allowLoopback = false } = {}) {
   };
   return { server: checkedUrl(value.server), serverKey: value.serverKey, ...(value.discovery ? { discovery: checkedUrl(value.discovery) } : {}) };
 }
-// Extra sites the app window may show in a frame (for example the GitHub Pages site where a
-// project's older prototype previews live). Set at build time with SERVANT_DESKTOP_FRAME_ORIGINS,
-// a space- or comma-separated list of https origins. Anything that isn't a bare https origin is refused.
-export function frameOrigins(value) {
-  return [...new Set(String(value ?? '').split(/[\s,]+/).filter(Boolean).map(item => {
-    let url;
-    try { url = new URL(item); } catch { throw new Error(`Frame origin is not a URL: ${item}`); }
-    if (url.protocol !== 'https:' || !/^[a-z0-9.-]+(:\d+)?$/.test(url.host) || url.username || url.password || url.origin + '/' !== url.href.replace(/\/?$/, '/')) throw new Error(`Frame origins must be bare https origins like https://example-org.github.io: ${item}`);
-    return url.origin;
-  }))];
-}
-// The app window's Content Security Policy. Tweets embed from platform.twitter.com, and a podcast, song or
-// video plays from its service's own player once someone presses Play (app/src/lib/media-embed.ts lists the same).
-const MEDIA_PLAYERS = ['https://embed.podcasts.apple.com', 'https://embed.music.apple.com', 'https://open.spotify.com', 'https://www.youtube-nocookie.com', 'https://player.vimeo.com'];
 // The app's page as the Mac app serves it: marked, so the skeleton it shows before its script loads
 // (app/public/index.html) leaves room for the window controls, as the sidebar that replaces it does.
 export function desktopPage(html) {
   return String(html).replace(/<html(?=[\s>])/, '<html data-servant-desktop');
 }
-export function contentSecurityPolicy(origins = []) {
-  return `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: data:; font-src 'self' data:; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; object-src 'none'; frame-src ${[...origins, 'https://platform.twitter.com', ...MEDIA_PLAYERS].join(' ')}; base-uri 'self'; form-action 'none'`;
-}
+// The app window's Content Security Policy. A live preview is a frame from whichever server the person is signed in to, so
+// any https address may be framed, as any may be connected to. A frame is another site to the window: it gets no bridge
+// (preload.cjs runs in the window alone), no permission, and the sandbox the app puts on it (AppFrame.tsx).
+export const contentSecurityPolicy = () => `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: data:; font-src 'self' data:; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; object-src 'none'; frame-src https: http://127.0.0.1:* http://localhost:*; base-uri 'self'; form-action 'none'`;
 // `codesign -dv` prints the signing team; ad-hoc and unsigned builds have none.
 export function teamIdentifier(codesignOutput) {
   const match = /^TeamIdentifier=([A-Z0-9]{10})$/m.exec(String(codesignOutput ?? ''));

@@ -2,7 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, Notification, nat
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { APP_URL, DOWNLOAD_PAGE, accountFileName, activeAccountKey, desktopNotification, desktopPage, allowedPermission, assetPath, contentSecurityPolicy, externalUrl, frameOrigins, inviteLink, isAppUrl, workspaceConfig } from './policy.mjs';
+import { APP_URL, DOWNLOAD_PAGE, accountFileName, activeAccountKey, desktopNotification, desktopPage, allowedPermission, assetPath, contentSecurityPolicy, externalUrl, inviteLink, isAppUrl, workspaceConfig } from './policy.mjs';
 import { createUpdates } from './updates.mjs';
 import { createWebUpdates } from './ota.mjs';
 import { checkAnswers, checkAnthropicKey, checkGoogle, createSetup, DEFAULT_RUNTIME, detectGoogle, googleSignIn, hostsServer, needsSetup, shareText } from './setup.mjs';
@@ -20,9 +20,7 @@ if (!app.isPackaged && process.env.SERVANT_DESKTOP_TEST_PROFILE) {
 protocol.registerSchemesAsPrivileged([{ scheme: 'servant-app', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } }]);
 const rawWorkspace = JSON.parse(fs.readFileSync(path.join(here, 'workspace.json'), 'utf8'));
 const workspace = rawWorkspace ? workspaceConfig(rawWorkspace, { allowLoopback: !app.isPackaged && !!process.env.SERVANT_DESKTOP_TEST_PROFILE }) : undefined;
-// Sites allowed in frames, fixed at build time (build.mjs); none beyond the defaults when absent.
-const framesFile = path.join(here, 'frame-origins.json');
-const csp = contentSecurityPolicy(fs.existsSync(framesFile) ? frameOrigins(JSON.parse(fs.readFileSync(framesFile, 'utf8')).join(' ')) : []);
+const csp = contentSecurityPolicy();
 let window;
 let quitting = false;
 app.on('before-quit', () => { quitting = true; });
