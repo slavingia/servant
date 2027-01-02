@@ -20,7 +20,7 @@ Servant is early software, free and in the [public domain](LICENSE). It is indep
 
 The agent answers each message. To talk to a colleague instead, mention only them, or switch the chat to **People only**. If the agent is busy, your message waits its turn, and you can take it back.
 
-One agent serves the whole team. It shares one memory, keeps a separate page of each person's preferences, and works within the access of whoever it is answering.
+One agent serves the whole team. It shares one memory, keeps a separate page of each person's preferences, and works within the access of whoever it is answering. Because the memory is shared, something you tell it in a private chat can come up when it answers someone else.
 
 ### Keep work in projects
 
