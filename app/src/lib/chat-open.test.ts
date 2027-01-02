@@ -66,10 +66,10 @@ test("kept chats live in memory, and the last few on the device only through sav
 
 test("a new chat opens at once: the phone names it, shows it empty and the server makes it behind", () => {
   const made = read("lib/new-chat.ts");
-  assert.ok(made.indexOf("keepChat(account, id, { info, messages: [], turns: [] });") < made.indexOf("router.push("), "the empty chat is ready before the screen opens");
+  assert.ok(made.indexOf("keepChat(account, id, { info, messages: [], turns: [] });") < made.indexOf("router.push)("), "the empty chat is ready before the screen opens");
   assert.match(made, /entry\.promise = makeChat\(account, id, entry\.options\);/);
   assert.match(made, /api\.newChat\(account, \{ \.\.\.options, id \}\)/);
-  for (const file of ["components/ChatList.tsx", "app/project.tsx", "components/NewChat.tsx", "components/Messaging.tsx"]) {
+  for (const file of ["app/project.tsx", "components/NewChat.tsx", "components/Messaging.tsx"]) {
     const src = read(file);
     assert.match(src, /openNewChat\(account/, `${file} opens new chats at once`);
     assert.doesNotMatch(src, /await api\.newChat\(/, `${file} doesn't wait for the server`);

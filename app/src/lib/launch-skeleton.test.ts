@@ -26,21 +26,19 @@ test("the shapes are drawn in the page's own colors, light and dark", () => {
   assert.deepEqual(shape.colors.dark, { background: darkColors.background, bar: darkColors.line });
 });
 
-test("the phone's shapes fit the smallest phone and sit on Home's rows", () => {
+test("the phone's shapes fit the smallest phone and sit on the first screen's rows", () => {
   for (const bar of phoneBars) {
     assert.ok(bar.width > 0 && bar.height > 0 && bar.x >= 0 && bar.y >= 0);
     assert.ok(bar.x + bar.width <= 320, `a bar ends at ${bar.x + bar.width}, past a 320-point phone`);
   }
   for (const bar of shape.header) assert.ok(bar.y + bar.height <= shape.dividerY, "the title and filters sit above the rule");
   for (const bar of shape.list) assert.ok(bar.y + bar.height <= shape.listHeight);
-  // Home's rows are 44 points and a section starts 12 below the last (ChannelList.tsx): every row's glyph and
-  // name share a middle, and the middles are 44 apart inside a section.
-  const names = shape.list.filter(bar => bar.x === 54);
-  const glyphs = shape.list.filter(bar => bar.x === 19);
-  assert.equal(names.length, glyphs.length);
-  const middles = names.map(bar => bar.y + bar.height / 2);
-  names.forEach((bar, i) => assert.equal(glyphs[i]!.y + glyphs[i]!.height / 2, middles[i]));
-  for (let i = 1; i < middles.length; i++) assert.ok([44, 100].includes(middles[i]! - middles[i - 1]!), "44 to the next row, or 100 across a section's name");
+  // A project's picture and name share a middle, and every chat is two lines, 69 points from the next (ChatRow.tsx).
+  const glyph = shape.list.find(bar => bar.width === 20)!, name = shape.list.find(bar => bar.x === 48)!;
+  assert.equal(glyph.y + glyph.height / 2, name.y + name.height / 2);
+  const titles = shape.list.filter(bar => bar.x === 16 && bar.height === 12), lines = shape.list.filter(bar => bar.height === 10);
+  assert.equal(titles.length, lines.length);
+  titles.forEach((bar, i) => { assert.equal(lines[i]!.y - bar.y, 25); if (i) assert.equal(bar.y - titles[i - 1]!.y, 69); });
 });
 
 test("the native launch screen has no logo and is the page's color", () => {

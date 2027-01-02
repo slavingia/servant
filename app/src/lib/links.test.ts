@@ -21,7 +21,6 @@ const NOT_LINKS: Record<string, string> = {
   "components/ChatList.tsx:turnLiveText": "what the agent is doing now",
   "components/ChatList.tsx:turnLabel": "what the agent is doing now",
   "components/ChatList.tsx:unreadWhen": "the time on an unread row",
-  "app/(tabs)/_layout.tsx:selected": "the chosen tab's label",
   "app/c/[id].tsx:labelStyle": "a native header button",
   "components/MessageText.tsx:mention": "a name in a message",
 };

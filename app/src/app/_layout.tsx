@@ -1,7 +1,7 @@
 import { preloadScreens } from "../lib/preload-screens";
 import { GestureRoot } from "../components/GestureRoot";
 import { Platform, Text, View } from "react-native";
-import { DarkTheme, DefaultTheme, router, Stack, ThemeProvider as NavigationThemeProvider, usePathname } from "expo-router";
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider as NavigationThemeProvider, usePathname } from "expo-router";
 import { useEffect, useLayoutEffect, useMemo } from "react";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -16,7 +16,7 @@ import { accountId } from "../lib/accounts-store";
 import { validServerKey } from "../lib/tunnel-crypto";
 import { useWideLayout } from "../lib/layout";
 import { landingHref, useFeatures } from "../lib/features";
-import { WideBack } from "../components/WideBack";
+import { goBack, WideBack } from "../components/WideBack";
 import { SessionExpiryGate } from "../components/SessionExpiryGate";
 import { ShareGate } from "../components/ShareGate";
 import { CodeRequestOpener } from "../components/CodeRequestOpener";
@@ -46,9 +46,13 @@ function SessionNavigation() {
   const pathname = usePathname();
   const wide = useWideLayout();
   // Sidebar destinations replace each other, so they have nothing to go back to.
-  const sidebarScreen = wide ? { headerBackVisible: false, headerLeft: () => null } : {};
+  // On a phone every page has Back, also one opened from a link, with nothing before it: there is no tab bar to leave by.
+  // iOS draws its own (unstable_headerLeftItems below).
+  const back = { headerBackVisible: false, headerLeft: () => <WideBack /> };
+  const phoneBack = Platform.OS === "ios" ? {} : back;
+  const sidebarScreen = wide ? { headerBackVisible: false, headerLeft: () => null } : phoneBack;
   // Pages below a sidebar destination always get Back at the top left.
-  const childScreen = wide ? { headerBackVisible: false, headerLeft: () => <WideBack /> } : {};
+  const childScreen = wide ? back : phoneBack;
   const navigationTheme = useMemo(() => ({
     ...(scheme === "dark" ? DarkTheme : DefaultTheme),
     fonts: navigationFonts,
@@ -65,7 +69,7 @@ function SessionNavigation() {
   const paired = !!account && validServerKey(account.serverKey);
   // In a browser, load every screen's code ahead of its first use (lib/preload-order.ts).
   useEffect(() => { if (paired) preloadScreens(); }, [paired]);
-  const landing = landingHref(useFeatures());
+  const features = useFeatures(), landing = landingHref(features);
   // In a browser the first screen's code is fetched: the launch screen stays until it is in, so opening the app
   // never shows an empty page between its shape and its first screen (lib/first-screens.ts).
   const firstScreensIn = useFirstScreens(ready, paired, pathname, landing);
@@ -105,7 +109,7 @@ function SessionNavigation() {
         ...(Platform.OS === "ios"
           ? {
               unstable_headerLeftItems: ({ canGoBack }: { canGoBack?: boolean }) =>
-                canGoBack
+                canGoBack || (paired && !wide && pathname !== "/reverify")
                   ? [
                       {
                         type: "button" as const,
@@ -114,7 +118,7 @@ function SessionNavigation() {
                         tintColor: colors.ink,
                         hidesSharedBackground: true,
                         accessibilityLabel: "Back",
-                        onPress: () => router.back(),
+                        onPress: () => goBack(pathname, {}, features),
                       },
                     ]
                   : [],
@@ -144,14 +148,15 @@ function SessionNavigation() {
         <Stack.Screen name="inbox" options={{ title: "Cases", ...sidebarScreen }} />
         <Stack.Screen name="inbox/[id]" options={{ title: "Conversation", ...childScreen }} />
         <Stack.Screen name="social" options={{ title: "Social", ...sidebarScreen }} />
-        <Stack.Screen name="browse" options={{ headerShown: false }} />
+        <Stack.Screen name="browse" options={wide ? { headerShown: false } : { title: "", headerShadowVisible: false, ...phoneBack }} />
         <Stack.Screen name="archived-channels" options={{ title: "Archived", ...sidebarScreen }} />
         <Stack.Screen name="channel-info" options={{ title: "Details", ...childScreen }} />
         <Stack.Screen name="person/[id]" options={{ title: "", ...childScreen }} />
         <Stack.Screen name="files" options={{ title: "Files", ...childScreen }} />
         <Stack.Screen name="project" options={{ title: "Project", ...sidebarScreen }} />
         <Stack.Screen name="app-preview" options={{ title: "App preview", ...childScreen }} />
-        <Stack.Screen name="chats" options={{ headerShown: false }} />
+        <Stack.Screen name="chats" options={wide ? { headerShown: false } : { title: "", headerShadowVisible: false, ...phoneBack }} />
+        <Stack.Screen name="new" options={{ title: "New chat", ...sidebarScreen }} />
         <Stack.Screen name="chat/[id]" options={{ title: "", ...sidebarScreen }} />
         {/* Where a share from another app lands (share.tsx); the share waits natively through sign-in. */}
         <Stack.Screen name="share" options={{ title: "Send to agent", ...childScreen }} />

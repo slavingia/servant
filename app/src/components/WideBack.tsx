@@ -1,5 +1,6 @@
 import { StyleSheet } from "react-native";
 import { router, useGlobalSearchParams, usePathname, type Href } from "expo-router";
+import { useWideLayout } from "../lib/layout";
 import { space, createThemedStyles, useTheme } from "../lib/theme";
 import { IconButton } from "./Button";
 import { landingHref, useFeatures, type Features } from "../lib/features";
@@ -15,16 +16,18 @@ function parentOf(pathname: string, params: { id?: string; conv?: string; kind?:
   return landingHref(features);
 }
 
-/** Top-left Back for wide-layout pages that sit below a sidebar destination. */
+export const goBack = (pathname: string, params: { id?: string; conv?: string; kind?: string }, features: Features) => router.canGoBack() ? router.back() : router.replace(parentOf(pathname, params, features));
+
+/** Top-left Back: on a wide window for pages below a sidebar destination, on a phone for every page but the first. */
 export function WideBack() {
   const styles = useStyles();
   const { colors } = useTheme();
   const pathname = usePathname();
   const params = useGlobalSearchParams<{ id?: string; conv?: string; kind?: string }>();
   const features = useFeatures();
-  const back = () => router.canGoBack() ? router.back() : router.replace(parentOf(pathname, params, features));
+  const wide = useWideLayout();
   // A chevron alone, like the phone header: the word was redundant.
-  return <IconButton icon="back" label="Back" size={22} color={colors.blue} onPress={back} style={styles.button} />;
+  return <IconButton icon="back" label="Back" size={22} color={wide ? colors.blue : colors.ink} onPress={() => goBack(pathname, params, features)} style={styles.button} />;
 }
 
 const useStyles = createThemedStyles(() => StyleSheet.create({

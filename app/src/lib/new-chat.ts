@@ -67,8 +67,9 @@ export function takeFirstMessage(id: string): FirstMessage | undefined {
   return message;
 }
 
-/** Starts a new chat and opens it straight away. `message` is sent as soon as it is open; a `draft` waits in its box. */
-export function openNewChat(account: Account, options: { projectId?: string | null; mode?: "vibe" | "live" } = {}, extra: Record<string, string> = {}, draft = "", message?: FirstMessage): string {
+/** Starts a new chat and opens it straight away. `message` is sent as soon as it is open; a `draft` waits in its box.
+    `replace` puts it in the place of the page it was written on. */
+export function openNewChat(account: Account, options: { projectId?: string | null; mode?: "vibe" | "live" } = {}, extra: Record<string, string> = {}, draft = "", message?: FirstMessage, replace = false): string {
   const id = newChatId();
   if (message) first.set(id, message);
   // A message written for them (App preview's asks) waits in the box, ready to read, change and send.
@@ -80,7 +81,7 @@ export function openNewChat(account: Account, options: { projectId?: string | nu
   const info: Chat = { id, title: "New chat", createdAt: at, updatedAt: at, ...(options.projectId ? { projectId: options.projectId } : {}), ...(options.mode ? { mode: options.mode } : {}) };
   keepChat(account, id, { info, messages: [], turns: [] });
   void run(account, id, entry).catch(() => {});
-  router.push({ pathname: "/chat/[id]", params: { id, title: "New chat", mine: "1", compose: "1", ...extra } });
+  (replace ? router.replace : router.push)({ pathname: "/chat/[id]", params: { id, title: "New chat", mine: "1", compose: "1", ...extra } });
   return id;
 }
 

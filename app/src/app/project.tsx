@@ -1,8 +1,8 @@
 import { useCallback, useState } from "react";
-import { AppState, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { AppState, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router, Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { Button } from "../components/Button";
-import { ChatMarks, chatPeople } from "../components/ChatMark";
+import { ChatRow } from "../components/ChatRow";
 import { Documents } from "../components/Documents";
 import { IssueBoard } from "../components/IssueBoard";
 import { LivePreview } from "../components/LivePreview";
@@ -16,9 +16,8 @@ import { openNewChat } from "../lib/new-chat";
 import { rememberProject, useProjects } from "../lib/projects-store";
 import { api, ServerError, type Chat, type Project } from "../lib/server";
 import { useSession } from "../lib/session";
-import { chatLine, chatMark, chatTitle, markWords, projectChats } from "../lib/sidebar-chats";
+import { projectChats } from "../lib/sidebar-chats";
 import { createThemedStyles, space, typography } from "../lib/theme";
-import { shortTime } from "../lib/time-label";
 
 // One project: a box that starts a chat in it, and its chats. Its app, running from the server's own checkout of main
 // (docs/live-prototyping.md#preview-of-local-main), is one press away. ?tab= and ?page= open the app, or what links
@@ -92,23 +91,6 @@ export default function ProjectScreen() {
   </View>;
 }
 
-function ChatRow({ chat, onPress }: { chat: Chat; onPress: () => void }) {
-  const styles = useStyles();
-  const mark = chatMark(chat), title = chatTitle(chat), people = chatPeople(chat), line = chatLine(chat), unread = mark === "unread";
-  return <Pressable testID={`project-chat-${chat.id}`} accessibilityRole="button" onPress={onPress}
-    accessibilityLabel={`${title}${mark ? `, ${markWords[mark]}` : ""}${people.length ? `, with ${people.map(p => p.name).join(", ")}` : ""}${line ? `. ${line}` : ""}`}
-    style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}>
-    <View style={styles.copy}>
-      <Text style={[styles.title, unread && styles.titleUnread]}>{title}</Text>
-      {line ? <Text numberOfLines={1} style={styles.line}>{line}</Text> : null}
-    </View>
-    <View style={styles.end}>
-      <Text style={styles.when}>{shortTime(chat.updatedAt)}</Text>
-      <View style={styles.marks}><ChatMarks chat={chat} /></View>
-    </View>
-  </Pressable>;
-}
-
 const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.background },
   headerRight: { paddingRight: space.side },
@@ -119,13 +101,4 @@ const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   description: { ...typography.body, color: colors.muted, paddingHorizontal: space.side, marginBottom: space.md },
   section: { ...typography.label, color: colors.muted, paddingHorizontal: space.side, marginTop: space.lg, marginBottom: space.xxs },
   nothing: { ...typography.body, color: colors.muted, paddingHorizontal: space.side, paddingVertical: space.sm },
-  row: { minHeight: 60, flexDirection: "row", alignItems: "center", gap: space.md, paddingVertical: space.sm, marginHorizontal: space.side, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
-  rowPressed: { backgroundColor: colors.surface },
-  copy: { flex: 1, minWidth: 0 },
-  title: { ...typography.body, color: colors.ink },
-  titleUnread: { ...typography.bodyStrong },
-  line: { ...typography.caption, color: colors.muted, marginTop: space.xxs },
-  end: { alignItems: "flex-end", gap: space.xxs },
-  when: { ...typography.meta, color: colors.muted },
-  marks: { minHeight: 18, flexDirection: "row", alignItems: "center", gap: space.xxs },
 }));

@@ -112,5 +112,5 @@ test("the wide layout's Back is a 44-point chevron with no word", () => {
   const back = read("components/WideBack.tsx");
   assert.match(back, /<IconButton icon="back" label="Back"/, "an icon button, so it keeps the 44-point target and its spoken name");
   assert.doesNotMatch(back, />Back</, "no visible word beside the chevron");
-  assert.match(back, /icon="back"[^>]*color=\{colors\.blue\}/, "the chevron stays link blue");
+  assert.match(back, /icon="back"[^>]*color=\{wide \? colors\.blue : colors\.ink\}/, "the chevron is link blue beside the sidebar, and the header's ink on a phone");
 });
