@@ -1,0 +1,88 @@
+# Releases the Mac app when its version changes on main (desktop/README.md, "Publish a release"). Builds both kinds of
+# Mac, checks the files, and publishes the download and the update feed. A version that is out is never published again.
+# It does nothing until the repository has a SERVANT_BUNDLE_ID variable, so forks stay quiet.
+name: Mac release
+
+on:
+  push:
+    branches: [main]
+    paths: ['desktop/package.json']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-release
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: vars.SERVANT_BUNDLE_ID != '' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      release: ${{ steps.plan.outputs.release }}
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node desktop/release.mjs plan
+
+  # Installs and runs packages from npm, so it is given no token that can publish.
+  build:
+    needs: plan
+    if: needs.plan.outputs.release == 'yes'
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      SERVANT_BUNDLE_ID: ${{ vars.SERVANT_BUNDLE_ID }}
+      WORKSPACE: ${{ vars.SERVANT_DESKTOP_WORKSPACE }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --prefix app --ignore-scripts
+      - run: npm ci --prefix desktop
+      - run: npm test --prefix desktop
+      - name: Build for Apple silicon and Intel
+        run: |
+          if [ -n "$WORKSPACE" ]; then
+            printf '%s' "$WORKSPACE" > "$RUNNER_TEMP/workspace.json"
+            export SERVANT_DESKTOP_WORKSPACE="$RUNNER_TEMP/workspace.json"
+          fi
+          npm run dist:preview --prefix desktop
+      - run: node desktop/release.mjs check "$SERVANT_BUNDLE_ID"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          path: |
+            desktop/dist/Servant-*
+            desktop/dist/latest-mac.yml
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  publish:
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: mac
+          path: desktop/dist
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          FEED_TOKEN: ${{ secrets.SERVANT_DESKTOP_RELEASES_TOKEN }}
+        run: node desktop/release.mjs publish
