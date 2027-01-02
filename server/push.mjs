@@ -41,12 +41,11 @@ export function notificationPayload(info, user, deviceId, { plain = false } = {}
   return {
     title: title || 'Servant',
     body: body || (plain ? 'Confirm it\'s you in Servant to see new messages' : 'You have a new message'),
-    group: info.conversationId || info.chatId || info.caseId,
+    group: info.conversationId || info.chatId,
     // The app icon shows the person's real unread total. When there is none to give (nothing unread, or a kind of
     // push that has no count), leave the icon alone: a made-up 1 put a cleared badge back.
     badge: Number.isSafeInteger(info.badge) && info.badge > 0 ? info.badge : null,
-    // A case from the secure inbox routes by its own id: it is neither a conversation nor an agent chat.
-    data: { userId: user.id, deviceId, ...(info.conversationId ? { conversationId: info.conversationId } : info.caseId ? { caseId: info.caseId } : info.chatId ? { chatId: info.chatId } : {}),
+    data: { userId: user.id, deviceId, ...(info.conversationId ? { conversationId: info.conversationId } : info.chatId ? { chatId: info.chatId } : {}),
       // A page of the app to open rather than a conversation (an entitlement request or decision opens Entitlements).
       ...(info.page ? { page: info.page } : {}),
       ...(info.threadRoot ? { threadRoot: String(info.threadRoot) } : {}), ...(info.messageId ? { messageId: String(info.messageId) } : {}) },
@@ -110,7 +109,7 @@ export function createPushService({ file, state, mutate, resolve, send, clock = 
       }
       // A session that ended does not read along: messages arrive without their text.
       const expired = stale(device, user) === true;
-      if (device.pushPresence?.until > clock() && device.pushPresence.conversation === (info.conversationId || info.chatId || info.caseId)) {
+      if (device.pushPresence?.until > clock() && device.pushPresence.conversation === (info.conversationId || info.chatId)) {
         // Give a background transition time to clear its presence lease.
         // Ordinary messages are rechecked against read state before delivery.
         if (event.kind === 'agent' && clock() - job.created_at >= 5000) remove.run(job.id);

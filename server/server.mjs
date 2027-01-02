@@ -22,7 +22,7 @@ import { liveTarget, proxyLive, proxyLiveUpgrade } from "./live-proxy.mjs";
 import { createHandover, dropHandover } from "./agent-handover.mjs";
 import { cleanFolder, publishFolder, sourceOf } from "./publish-folder.mjs";
 import { privacyPage } from "./privacy-page.mjs";
-import { landingPage, supportPage } from "./public-page.mjs";
+import { landingPage, publicPage, supportPage } from "./public-page.mjs";
 import { whyPage } from "./why-page.mjs";
 import { termsPage } from "./terms-page.mjs";
 import { createEmailVerifier, commandSender, emailAllowed, emailSettings, emailSetupWarning, normalizeEmail } from "./email-verify.mjs";
@@ -41,10 +41,6 @@ import { screenMessage } from "./business-gate.mjs";
 import { recordsPreservationEnabled, listPreserved, preservedFile, verifyChain } from "./records-preserve.mjs";
 import { inDeepWork, setDeepWork } from "./deep-work.mjs";
 import { createOta } from "./ota.mjs";
-import { mailerSender } from "./mailer.mjs";
-import { createSecureInbox, INBOX_BODY_LIMIT, secureInboxPublicUrl } from "./secure-inbox.mjs";
-import { secureInboxPage, secureInboxScript } from "./secure-inbox-page.mjs";
-import { createInboxNotices, inboxNoticeSettings } from "./secure-inbox-notices.mjs";
 import { createRecordings } from "./recordings.mjs";
 import { createTodos, readDoneTag } from "./todos.mjs";
 import { createLogAgent, createLogStream, mentionsLog, readLogBlock } from "./log-agent.mjs";
@@ -202,8 +198,6 @@ export function loadConfig() {
     defaultAgentTier: [0, 1, 2, 3, 4, 5].includes(cfg.defaultAgentTier) ? cfg.defaultAgentTier : 0,
     // Email code sign-in (docs/email-sign-in.md). Off unless enabled.
     emailVerification: cfg.emailVerification || {},
-    // The secure inbox's own settings (docs/secure-inbox.md): the mailer for reply emails and the wait before one is sent.
-    secureInbox: cfg.secureInbox && typeof cfg.secureInbox === "object" ? cfg.secureInbox : {},
     // Sessions end after this many hours and need a code sent to the work email on file (session-expiry.mjs). 0/absent: never.
     sessionMaxHours: cfg.sessionMaxHours,
     sessionGraceHours: cfg.sessionGraceHours,
@@ -722,24 +716,6 @@ function tellPeople(chat, to, { eventId, title, body }) {
 }
 
 let push;
-// A visitor's message reaches the team's phones the way a direct message does. The message is already saved, so a
-// queue that cannot take the alert never fails the visitor's send. A resent request maps to the same event and alerts once.
-function notifyTeamOfVisitor(message) {
-  try { if (message?.sender === "visitor") push?.enqueue({ kind: "case", eventId: `${message.conversationId}:${message.sequence}`, caseId: message.conversationId, sequence: message.sequence }); }
-  catch (error) { console.warn("[inbox] could not queue the team's alert:", error?.code || error?.name || "error"); }
-}
-let inboxStore;
-const inbox = () => inboxStore ??= createSecureInbox({ directory: DATA_DIR, users: () => activeUsers(readState()) });
-// Reply emails for visitors (secure-inbox-notices.mjs). The config is re-read like everywhere else; with the
-// feature off, or with no mailer, nothing is sent.
-let inboxConfig = () => loadConfig();
-let inboxNoticeTimer;
-const inboxNotices = createInboxNotices({
-  inbox,
-  config: () => { const cfg = inboxConfig(); return normalizeFeatures(cfg.features).secureInbox ? cfg : { ...cfg, publicUrl: "" }; },
-  send: (message, settings) => (globalThis.__servantInboxEmailSend || mailerSender)(message, settings),
-});
-const withNotices = result => ({ ...result, notify: { available: inboxNotices.available(), ...result.notify } });
 let businessReports;
 const reports = () => businessReports ??= createBusinessReports({ file: path.join(DATA_DIR, "business-reports.db") });
 let messaging = null;
@@ -1904,12 +1880,10 @@ async function handle(req, res, cfg) {
     return send(res, 200, { ok: true, name: cfg.name });
   }
 
-  if (["/contact", "/contact/", "/contact/inbox.js"].includes(url.pathname)) {
-    if (!normalizeFeatures(cfg.features).secureInbox) return fail(res, 404, "feature_off", featureOffMessage("secureInbox"));
-    if (method !== "GET" && method !== "HEAD") return fail(res, 404, "not_found", "Not found");
-    const script = url.pathname === "/contact/inbox.js";
-    res.writeHead(200, { "Content-Type": script ? "text/javascript; charset=utf-8" : "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" });
-    return res.end(method === "HEAD" ? undefined : script ? secureInboxScript() : secureInboxPage({ name: cfg.name, publicKey: secureTransport.publicKey, notices: inboxNotices.available() }));
+  // The public inbox was removed (Cases). Someone coming back through a saved link is told so, not shown an error.
+  if (method === "GET" && /^\/contact\/?$/.test(url.pathname)) {
+    res.writeHead(410, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'" });
+    return res.end(publicPage("This page is closed", "<h1>This page is closed</h1><p>You can't read or send messages here any more. Contact the team another way.</p>", cfg.footer, cfg.theme));
   }
 
   // Over-the-air app updates: public, signed, app code only (see ota.mjs).
@@ -1955,50 +1929,6 @@ async function handle(req, res, cfg) {
     }
     res.setHeader("Deprecation", "true");
     res.setHeader("Sunset", new Date(legacy.device.legacyPlaintextUntil).toUTCString());
-  }
-
-  // Inbox credentials are restricted to this surface and always encrypted,
-  // including devices grandfathered into the legacy plaintext transport.
-  if (parts[0] === "v1" && parts[1] === "inbox") {
-    if (!req.encryptedTransport) return fail(res, 426, "encryption_required", "Open the secure inbox using an encrypted connection");
-    if (!normalizeFeatures(cfg.features).secureInbox) return fail(res, 404, "feature_off", featureOffMessage("secureInbox"));
-    if (parts[2] === "guest") {
-      const token = /^Bearer ([A-Za-z0-9_-]+)$/.exec(String(req.headers.authorization || ""))?.[1] || "";
-      if (method === "POST" && parts[3] === "start" && parts.length === 4) {
-        const body = await readBody(req, INBOX_BODY_LIMIT);
-        // Never use client-controlled forwarding headers for this public quota.
-        const { created, ...started } = inbox().start(body, { ip: req.socket.remoteAddress || "" });
-        // An address given with the first message is sent its code straight away. If that fails the
-        // conversation still stands, and the page offers to send the code again.
-        if (created && typeof body?.email === "string" && body.email.trim() && inboxNotices.available()) {
-          try { started.notify = (await inboxNotices.begin(started.token, { email: body.email })).notify; } catch { /* Offered again on the page. */ }
-        }
-        if (created) notifyTeamOfVisitor(started.messages[0]);
-        return send(res, 201, withNotices(started));
-      }
-      if (method === "GET" && parts[3] === "conversation" && parts.length === 4) return send(res, 200, withNotices(inbox().guestDetail(token, url.searchParams.get("after"))));
-      if (method === "POST" && parts[3] === "notify" && parts.length === 4) {
-        const body = await readBody(req);
-        return send(res, 200, withNotices(await inboxNotices.begin(token, body)));
-      }
-      if (method === "POST" && parts[3] === "notify" && parts[4] === "confirm" && parts.length === 5) {
-        const body = await readBody(req);
-        return send(res, 200, withNotices(inbox().guestNotifyConfirm(token, body)));
-      }
-      if (method === "POST" && parts[3] === "notify" && parts[4] === "stop" && parts.length === 5) return send(res, 200, withNotices(inbox().guestNotifyStop(token)));
-      if (method === "POST" && parts[3] === "messages" && parts.length === 4) {
-        const body = await readBody(req, INBOX_BODY_LIMIT);
-        const posted = inbox().guestPost(token, body);
-        notifyTeamOfVisitor(posted.message);
-        return send(res, 201, posted);
-      }
-      if (method === "POST" && parts[3] === "read" && parts.length === 4) {
-        const body = await readBody(req);
-        return send(res, 200, inbox().guestRead(token, body?.through));
-      }
-      if (method === "GET" && parts[3] === "files" && parts.length === 5) return send(res, 200, inbox().guestFile(token, parts[4]));
-      return fail(res, 404, "not_found", "Not found");
-    }
   }
 
   if (parts[0] === "v1" && parts[1] === "device-links") {
@@ -2206,48 +2136,6 @@ async function handle(req, res, cfg) {
     requireAuth(req);
     return body;
   };
-  if (parts[1] === "inbox") {
-    if (method === "GET" && parts.length === 2) return send(res, 200, { ...inbox().list(user, { status: url.searchParams.get("status") || "open", q: url.searchParams.get("q") || "", before: url.searchParams.get("offset"), scope: url.searchParams.get("scope") || "all" }), publicUrl: secureInboxPublicUrl(cfg.publicUrl) });
-    if (method === "POST" && parts.length === 2) {
-      const body = await readAuthorizedBody(req);
-      return send(res, 201, inbox().staffStart(requireAuth(req).user, body));
-    }
-    if (method === "GET" && parts.length === 3) return send(res, 200, inbox().staffDetail(user, parts[2], url.searchParams.get("after")));
-    if (method === "PATCH" && parts.length === 3) {
-      const body = await readAuthorizedBody(req);
-      return send(res, 200, inbox().update(requireAuth(req).user, parts[2], body));
-    }
-    if (method === "POST" && parts[3] === "messages" && parts.length === 4) {
-      const body = await readAuthorizedBody(req, INBOX_BODY_LIMIT);
-      return send(res, 201, inbox().staffPost(requireAuth(req).user, parts[2], body));
-    }
-    if (method === "POST" && parts[3] === "read" && parts.length === 4) {
-      const body = await readAuthorizedBody(req);
-      return send(res, 200, inbox().staffRead(requireAuth(req).user, parts[2], body?.through));
-    }
-    if (method === "GET" && parts[3] === "files" && parts.length === 5) return send(res, 200, inbox().staffFile(user, parts[2], parts[4]));
-    if (method === "POST" && parts[3] === "visitor-link" && parts.length === 4) {
-      await readAuthorizedBody(req);
-      return send(res, 200, inbox().visitorLink(requireAuth(req).user, parts[2], cfg.publicUrl));
-    }
-    if (method === "GET" && parts[3] === "case" && parts.length === 4) return send(res, 200, withNotices(inbox().caseDetail(user, parts[2])));
-    if (method === "GET" && parts[3] === "notes" && parts.length === 4) return send(res, 200, inbox().notes(user, parts[2], url.searchParams.get("after")));
-    if (method === "POST" && parts[3] === "notes" && parts.length === 4) {
-      const body = await readAuthorizedBody(req, INBOX_BODY_LIMIT);
-      return send(res, 201, inbox().addNote(requireAuth(req).user, parts[2], body));
-    }
-    if (method === "GET" && parts[3] === "notes" && parts[4] === "files" && parts.length === 6) return send(res, 200, inbox().noteFile(user, parts[2], parts[5]));
-    if (method === "POST" && parts[3] === "tasks" && parts.length === 4) {
-      const body = await readAuthorizedBody(req);
-      return send(res, 201, inbox().addTask(requireAuth(req).user, parts[2], body));
-    }
-    if (method === "PATCH" && parts[3] === "tasks" && parts.length === 5) {
-      const body = await readAuthorizedBody(req);
-      return send(res, 200, inbox().changeTask(requireAuth(req).user, parts[2], parts[4], body));
-    }
-    if (method === "GET" && parts[3] === "activity" && parts.length === 4) return send(res, 200, inbox().activity(user, parts[2], url.searchParams.get("after")));
-    return fail(res, 404, "not_found", "Not found");
-  }
   // Re-entry after a session ends: a code to the email on file, then this same device is fresh again.
   if (parts[1] === "session" && (await sessions.handle(req, res, { auth, ip: clientIp(req), settings: emailSettings(cfg), send, fail, readBody: readAuthorizedBody, pairAllowed, emailStartAllowed, pairFailed, mutateAuthenticated: fn => mutateAuthenticated(req, fn) }))) return undefined;
 
@@ -2286,7 +2174,7 @@ async function handle(req, res, cfg) {
         if (method === "PUT" && parts.length === 2) updatePushRegistration(state, current.device, body);
         else if (method === "PATCH" && parts.length === 2) updatePreferences(current.user, body);
         else if (method === "POST" && parts[2] === "presence") {
-          const conversation = typeof body.conversation === "string" && /^(ch|dm|cht|inbox)_[A-Za-z0-9_-]+$/.test(body.conversation) ? body.conversation : null;
+          const conversation = typeof body.conversation === "string" && /^(ch|dm|cht)_[A-Za-z0-9_-]+$/.test(body.conversation) ? body.conversation : null;
           current.device.pushPresence = { conversation, until: body.active === true ? now() + 75000 : 0 };
         } else throw requestError(404, "not_found", "Not found");
         return { preferences: preferences(current.user), registered: !!current.device.push, deviceId: current.device.id, webPushKey: webPush().publicKey };
@@ -3930,8 +3818,6 @@ function createServices(fixedCfg, { externalWorker = false, autoDrain = true } =
     stale: (device, user) => sessions.status(device, user).expired,
     resolve: (event, user) => {
       if (event.kind === "message") return serviceMessaging.notificationFor(event.messageId, user, event);
-      // A visitor wrote to the secure inbox: the team hears as it would for a direct message, and not at all in deep work.
-      if (event.kind === "case") return normalizeFeatures((fixedCfg || loadConfig()).features).secureInbox && !inDeepWork(user) ? inbox().notificationFor(user, event.caseId, event.sequence) : null;
       // An entitlement request, decision or refusal: only for the people it names.
       // A short note to named people that opens a page of the app, or one of their own agent chats (a comment on a
       // prototype they shared opens that prototype's chat).
@@ -4044,9 +3930,6 @@ export function startServer(fixedCfg) {
     proxy.listenWhenFree(wanted, { onWait: error => console.error(`[servant] agent ${what}: port ${wanted} is busy (${error.message}); trying again until it is free. Until then agents are refused`) })
       .then(port => { proxy.port = port; console.log(`[servant] agent ${what} on 127.0.0.1:${port}`); });
   }
-  inboxConfig = () => fixedCfg || loadConfig();
-  // Checked every few seconds; a short configured delay (a test or a demonstration) is checked as often as it asks.
-  if (!inboxNoticeTimer) { inboxNoticeTimer = setInterval(() => void inboxNotices.sweep(), Math.max(1000, Math.min(5000, inboxNoticeSettings(cfg).delayMs))); inboxNoticeTimer.unref(); }
   sessions.start(() => fixedCfg || loadConfig());
   migrateProjects();
   messaging.ensureGeneral();
@@ -4104,8 +3987,6 @@ export function startServer(fixedCfg) {
   const cleanup = () => cleanupPromise ??= (async () => {
     while (requests.size) await Promise.allSettled([...requests]);
     clearInterval(privateTimer); privateTimer = null;
-    clearInterval(inboxNoticeTimer); inboxNoticeTimer = null;
-    await inboxNotices.idle();
     await agentTurns?.whenIdle();
     agentTurns?.drainOutbox(event => push.enqueue(event));
     await recordings?.close().catch(err => console.error("[servant] recordings shutdown", err)); recordings = null;
@@ -4113,7 +3994,6 @@ export function startServer(fixedCfg) {
     await messaging?.whenIdle();
     await push?.shutdown();
     push = null;
-    inboxStore?.close(); inboxStore = null;
     businessReports?.close(); businessReports = null;
     glossaryStore?.close(); glossaryStore = null;
     lexiconStore?.close(); lexiconStore = null;

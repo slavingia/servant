@@ -235,7 +235,7 @@ test("mixed period filters use event times rather than source creation", () => {
 });
 
 test("mixed report preserves history while hiding source details for disabled conversations", () => {
-  const entries = visibleWorkLog([savedEntry, recordingEntry, todoEntry], { channels: false, directMessages: false, secureInbox: false, people: false, home: false });
+  const entries = visibleWorkLog([savedEntry, recordingEntry, todoEntry], { channels: false, directMessages: false, people: false, home: false });
   const report = buildWorkLogReport(entries, options);
   assert.equal(report.entryCount, 3);
   assert.equal(report.recordingCount, 1);
