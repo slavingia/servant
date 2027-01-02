@@ -185,24 +185,20 @@ checks pass on the exact artifact being published.
 2. Change `version` in `desktop/package.json` and in `package-lock.json` (`npm version 2027.1.1 --no-git-tag-version` in `desktop/` does both).
 3. Merge to `main`.
 
-[mac-release.yml](../.github/workflows/mac-release.yml) does the rest: it runs the tests, builds for Apple silicon and Intel on a GitHub Mac, checks the files ([release.mjs](release.mjs)) and publishes two releases:
+[mac-release.yml](../.github/workflows/mac-release.yml) does the rest: it runs the tests, builds for Apple silicon and Intel on a GitHub Mac, checks the files ([release.mjs](release.mjs)) and publishes `mac-v<version>` here. It is a full release, so <https://github.com/slavingia/servant/releases/latest> is always the newest Mac app. The join page, the main README and the app's own **Download** button go there.
 
-| Release | For |
-| --- | --- |
-| `mac-v<version>` here | People. It is a full release, so <https://github.com/slavingia/servant/releases/latest> is always the newest Mac app. The join page, the main README and the app's own **Download** button go there |
-| `v<version>-preview.1` in [servant-desktop-releases](https://github.com/slavingia/servant-desktop-releases) | Installed apps, which look for updates there. It is published last, so no app hears of a version nobody can download |
+Installed apps look for updates in [servant-desktop-releases](https://github.com/slavingia/servant-desktop-releases). A workflow there looks here every half hour, checks a new release against its checksums and copies it as `v<version>-preview.1`, so no token for that repository is kept here. To copy one at once: `gh workflow run copy.yml -R slavingia/servant-desktop-releases`. GitHub turns off a timed workflow after 60 days with no change in its repository; turn it on again from that repository's Actions page.
 
 If a step fails, run **Mac release** again from the Actions page: it replaces drafts and never changes a release that is out.
 
 ### Set it up once
 
-The workflow does nothing until the repository has the first of these:
+The workflow does nothing until the repository has the first of these variables:
 
 | In the repository's settings | What it is |
 | --- | --- |
-| `SERVANT_BUNDLE_ID` variable | The same id as the last release, or installed apps won't take the update. The build is refused if the app's id is different |
-| `SERVANT_DESKTOP_RELEASES_TOKEN` secret | A fine-grained GitHub token for the `servant-desktop-releases` repository only, with **Contents** set to read and write |
-| `SERVANT_DESKTOP_WORKSPACE` variable, optional | The workspace JSON described above, for an app made for one team. Without it, the app starts with setting up a server or pasting an invite link |
+| `SERVANT_BUNDLE_ID` | The same id as the last release, or installed apps won't take the update. The build is refused if the app's id is different |
+| `SERVANT_DESKTOP_WORKSPACE`, optional | The workspace JSON described above, for an app made for one team. Without it, the app starts with setting up a server or pasting an invite link |
 
 It builds the ad-hoc signed preview. Signed and notarized builds are still made by hand, as above.
 
