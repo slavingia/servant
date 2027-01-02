@@ -39,7 +39,6 @@ test("search finds every place by its name", () => {
     const found = omnibarShortcuts(place.label, true, ALL_FEATURES, true);
     assert.ok(found.some(item => item.path === place.path), `"${place.label}" finds ${place.path}`);
   }
-  assert.ok(omnibarShortcuts("shortcuts", false, ALL_FEATURES, false).some(item => item.path === "/documents"));
 });
 
 test("Settings draws the list, and the sidebar has only what every day needs", () => {

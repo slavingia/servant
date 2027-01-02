@@ -71,17 +71,12 @@ import { guardFile } from "./agent-guard.mjs";
 import { createMote } from "./mote.mjs";
 import { createReadmeCache } from "./project-readme.mjs";
 import { createIssueBoard } from "./project-issues.mjs";
-import { createGlossaryStore } from "./glossary.mjs";
-import { createLexiconStore } from "./lexicon.mjs";
-import { withColloquialisms } from "./colloquialisms.mjs";
-import { createWikiStore, WIKI_LIMITS } from "./wiki.mjs";
 import { accessTokenSettings, createAccessTokens, DEFAULT_DAYS } from "./access-tokens.mjs";
 import { apiGuide, setupEmail } from "./access-token-guide.mjs";
-import { draftWikiPage } from "./wiki-draft.mjs";
 import { cleanOutsideReviewers, outsideReviewers, MAX_ITEMS, MAX_PARTS, MAX_PEOPLE, MAX_PROJECTS, MAX_RELEASES, VIBE_PROJECT, accessOf, rank, configureProjects, accessibleProjects, cleanDate, cleanDescription, cleanLevel, cleanLogin, cleanName, cleanNotes, cleanPath, cleanReleaseName, cleanRepo, cleanRules, cleanReviewers, cleanStage, cleanStages, cleanTitle, ownsCell, cleanUrl, cleanWorkflow, createProjectFiles, createProjectStore, expandPath, migrateFolders, needsMigration, newItem, newPart, newProject, newRelease, patchCell, cleanPartTitle, releaseReady, setItemDone, projectInstructions, projectPeople, projectSharedWith, projectView, removeAccess, setAccess, validProjectId, vibeFolder, vibePreview } from "./projects.mjs";
+import { moveDocuments } from "./moved-documents.mjs";
 import { validTermsAcceptance } from "./terms.mjs";
 import { autoTitle, cleanChatTitle } from "./chat-title.mjs";
-import { cleanGuessRequest, guessAbbreviations, learnAbbreviations } from "./lexicon-guess.mjs";
 import { composeForward } from "./forward.mjs";
 import { stepDetail, THINKING_LINE, toolStatusLine, WRITING_LINE } from "./agent-status.mjs";
 import { agentDocuments } from "./agent-files.mjs";
@@ -218,8 +213,6 @@ export function loadConfig() {
     accessTokens: accessTokenSettings(cfg.accessTokens),
     // One server-wide banner for signed-in apps (banner.mjs). Null when off.
     banner: normalizeBanner(cfg.banner),
-    // Everyday shorthand (tmmrw, lmk, btw...) expanded as people type, as one group (colloquialisms.mjs). Off unless set.
-    expandColloquialisms: cfg.expandColloquialisms,
     // Workspace primary color, refreshed by apps with their account metadata.
     theme: normalizeTheme(cfg.theme),
     piiWarning: cfg.piiWarning && typeof cfg.piiWarning === "object" ? cfg.piiWarning : undefined,
@@ -738,19 +731,7 @@ let documentStore;
 let projectFileStore;
 const projectFiles = () => projectFileStore ??= createProjectFiles(path.join(DATA_DIR, "project-files"), { keep: () => recordsPreservationEnabled(loadConfig().recordsPreservation) });
 let projectStore;
-let glossaryStore;
-let lexiconStore;
-let glossaryConfig;
-const glossary = () => glossaryStore ??= createGlossaryStore({ file: path.join(DATA_DIR, "messages.db"), keepRecords: () => recordsPreservationEnabled((glossaryConfig || loadConfig()).recordsPreservation) });
-const lexicon = () => lexiconStore ??= createLexiconStore({ file: path.join(DATA_DIR, "messages.db"), keepRecords: () => recordsPreservationEnabled((glossaryConfig || loadConfig()).recordsPreservation) });
-let wikiStore;
-// A page's text may be up to WIKI_LIMITS.body characters, each up to four bytes, plus the JSON around it.
-const WIKI_BODY_LIMIT = WIKI_LIMITS.body * 4 + 4096;
-const wiki = () => wikiStore ??= createWikiStore({ file: path.join(DATA_DIR, "messages.db"), keepRecords: () => recordsPreservationEnabled((glossaryConfig || loadConfig()).recordsPreservation),
-  names: () => Object.fromEntries(Object.values(readState().users).map(person => [person.id, person.name])),
-  // A project's documents: read by anyone in the project, changed by those who can write to it (docs/projects.md#documents).
-  access: (user, pid) => { const project = projectFor(user, pid); if (!project) return { read: false, write: false }; const data = projects().read(); return { read: true, write: accessOf(project, user, readState().users, data.people).canWrite }; },
-  projectName: pid => projects().byId(pid)?.name || pid });
+let fixedConfig;
 let readmeCache;
 const projectReadme = repo => (readmeCache ??= createReadmeCache(path.join(DATA_DIR, "readme-cache")))(repo);
 const issueBoard = createIssueBoard();
@@ -868,7 +849,7 @@ const RESEARCHER_RULES = "This person is a user researcher. You can search the w
 const PRODUCT_MANAGER_RULES = "This person is a product manager. You can read and search the project's GitHub repo, issues, pull requests and discussions (with gh), file, label, comment on and close issues, write specs and release notes, research on the web, and plan. Don't change code, push, merge or open pull requests, and say so kindly if asked.";
 const BUG_REPORTER_RULES = "This person is a tester. The only thing you do for them is file GitHub issues (with gh) in the project's repo: ask what happened, what they expected and the steps, then open one clear issue and share the link. Don't change code, push, or do any other work, and say so kindly if asked.";
 // It is for the person being answered (`asker`), who is not always the one who started the chat: their role, their
-// level in the project and the documents they can see.
+// level in the project.
 function chatContext(chat, asker, at) {
   const tier = agentTierOf(readState().users[asker]);
   const tier1 = tier === 1 ? BUG_REPORTER_RULES : tier === 5 ? PRODUCT_MANAGER_RULES : "";
@@ -885,11 +866,7 @@ function chatContextBase(chat, asker, at = file => file) {
   const access = accessOf(project, users[asker], users, data.people);
   // The person asking must still be in the project; otherwise the chat carries no project context.
   if (chat.mode !== "vibe" && !access.visible) return "";
-  // The project's shared documents go with every turn, like its notes. The asker's own private ones go only where nobody
-  // else was let in: a reply, and what the agent remembers of it, is there for everyone who can open the chat.
-  let documents = [];
-  try { if (users[asker]) documents = wiki().forProject(project.id, users[asker]).filter(d => !d.private || (chat.userId === asker && !openToOthers(chat))); } catch { documents = []; }
-  return projectInstructions(project, { documents, chat, asker: users[asker], level: access.level, files: { ...projectFiles(), pathOf: (...file) => at(projectFiles().pathOf(...file)) }, full: agentRole(users[asker] ? turnRole(chat, users[asker]) : chat.role, loadConfig()) === "owner", users, people: data.people, prototypes: { dir: PROTOTYPES_DIR, url: prototypePreview(chat), kit: expandPath(project.path), backup: agentRole(users[asker] ? turnRole(chat, users[asker]) : chat.role, loadConfig()) === "owner" } });
+  return projectInstructions(project, { chat, asker: users[asker], level: access.level, files: { ...projectFiles(), pathOf: (...file) => at(projectFiles().pathOf(...file)) }, full: agentRole(users[asker] ? turnRole(chat, users[asker]) : chat.role, loadConfig()) === "owner", users, people: data.people, prototypes: { dir: PROTOTYPES_DIR, url: prototypePreview(chat), kit: expandPath(project.path), backup: agentRole(users[asker] ? turnRole(chat, users[asker]) : chat.role, loadConfig()) === "owner" } });
 }
 const documents = () => documentStore ??= createDocumentStore(path.join(DATA_DIR, "chat-files"), { keep: () => recordsPreservationEnabled(loadConfig().recordsPreservation) });
 let usageDb;
@@ -1658,7 +1635,7 @@ async function agentDoor(req, res, config) {
   const { status, answer } = await agentUse(body, config);
   return reply(status, answer);
 }
-// The agent working for someone outside an agent chat (a reply to @agent, a wiki page): counted while it lasts, so
+// The agent working for someone outside an agent chat (a reply to @agent): counted while it lasts, so
 // the gate can judge traffic that carries no token.
 async function whileWorkingFor(cfg, userId, fn) {
   const done = egressOn(cfg) && userId ? egressStore().working(userId) : null;
@@ -1699,7 +1676,7 @@ const egressHint = host => {
 // and leave one way: into the environment of the process that runs that person's own reply (turnEnv).
 let connectionDb = null, toolsCache = null;
 const connectionTools = () => {
-  const raw = (glossaryConfig || loadConfig()).connections;
+  const raw = (fixedConfig || loadConfig()).connections;
   const key = JSON.stringify(raw?.types ?? null);
   if (toolsCache?.key !== key) {
     const problems = [];
@@ -2218,34 +2195,6 @@ async function handle(req, res, cfg) {
   }
   // Parts of Servant that were removed: an app from before then is told so, rather than that something is missing.
   if (Object.hasOwn(REMOVED, parts[1])) return fail(res, 404, "feature_off", featureOffMessage(REMOVED[parts[1]]));
-  // Shared definitions are available to active members. Mutations recheck the
-  // device after awaiting the body; author/owner rights are checked by the store.
-  if (parts[1] === "lexicon") {
-    if (method === "POST" && parts.length === 3 && parts[2] === "guess") {
-      const request = cleanGuessRequest(await readAuthorizedBody(req));
-      requireAuth(req);
-      return send(res, 200, { guesses: await guessAbbreviations(request, askMemberAgent()) });
-    }
-    // Undefined abbreviations in a message someone just sent: add Agent's guesses.
-    if (method === "POST" && parts.length === 3 && parts[2] === "learn") {
-      const request = cleanGuessRequest(await readAuthorizedBody(req));
-      const current = requireAuth(req).user;
-      return send(res, 200, await learnAbbreviations({ request, user: current, lexicon: { ...lexicon(), list: person => withColloquialisms(lexicon().list(person), cfg.expandColloquialisms), guess: (...args) => lexicon().guess(...args) }, ask: globalThis.__servantLexiconAsk || askMemberAgent() }));
-    }
-    if (method === "GET" && parts.length === 2) return send(res, 200, { entries: withColloquialisms(lexicon().list(user), cfg.expandColloquialisms), canWrite: true });
-    if ((method === "POST" && parts.length === 2) || (method === "PATCH" && parts.length === 3)) {
-      const body = await readAuthorizedBody(req);
-      const current = requireAuth(req).user;
-      const entry = method === "POST" ? lexicon().create(body, current) : lexicon().update(parts[2], body, current);
-      return send(res, method === "POST" ? 201 : 200, { entry });
-    }
-    if (method === "DELETE" && parts.length === 3) {
-      const current = requireAuth(req).user;
-      lexicon().remove(parts[2], current);
-      return send(res, 200, { ok: true });
-    }
-    return fail(res, 404, "not_found", "Not found");
-  }
   // Your own personal access tokens (docs/access-tokens.md): made, listed and revoked from the app, over the app's
   // own encrypted API. A token is returned once, when it is made.
   if (parts[1] === "tokens") {
@@ -2273,71 +2222,6 @@ async function handle(req, res, cfg) {
       const current = requireAuth(req).user;
       if (!accessTokens().revoke(parts[2], current.id)) return fail(res, 404, "not_found", "That token was already revoked");
       return send(res, 200, { tokens: accessTokens().list(current.id) });
-    }
-    return fail(res, 404, "not_found", "Not found");
-  }
-  // The wiki: every signed-in person reads and edits pages; the store checks who may delete. Mutations recheck
-  // the device after awaiting the body.
-  // Documents (docs/projects.md#documents); /v1/wiki is the same thing under its old name, for phones on older builds.
-  if (parts[1] === "documents" || parts[1] === "wiki") {
-    if (method === "GET" && parts.length === 2) {
-      const pid = url.searchParams.get("projectId");
-      return send(res, 200, { pages: wiki().list(user, pid === null ? {} : { projectId: pid }), limits: WIKI_LIMITS });
-    }
-    if (method === "GET" && parts.length === 3) return send(res, 200, { page: wiki().get(parts[2], user) });
-    if ((method === "POST" && parts.length === 2) || (method === "PATCH" && parts.length === 3)) {
-      const body = await readAuthorizedBody(req, WIKI_BODY_LIMIT);
-      const current = requireAuth(req).user;
-      try { return send(res, method === "POST" ? 201 : 200, { page: method === "POST" ? wiki().create(body, current) : wiki().update(parts[2], body, current) }); }
-      catch (error) {
-        // Someone else saved first: send their version so the page can show it beside what this person wrote.
-        if (error?.code === "stale") return fail(res, 409, "stale", error.message, { page: error.page });
-        throw error;
-      }
-    }
-    // Ask the agent for the page with a change made. Nothing is saved: the draft goes back to be read first.
-    if (method === "POST" && parts[3] === "draft" && parts.length === 4) {
-      const body = await readAuthorizedBody(req, WIKI_BODY_LIMIT);
-      const current = requireAuth(req).user;
-      if (noAgent(current) || usageStore().overLimit(current)) return fail(res, 429, "usage_limit", limitText(current));
-      const page = wiki().get(parts[2], current);
-      const { draft, usage, instruction } = await draftWikiPage({ page, request: body, ask: messages => (globalThis.__servantWikiAsk || askWikiAgent)(messages, current, cfg) });
-      // Counted like any other use of the agent. Only the token counts are kept, never the request or the page.
-      if (usage) recordUsage({ eventId: `wiki:${page.id}:${crypto.randomUUID()}`, userId: current.id, source: "chat", text: instruction, usage });
-      return send(res, 200, { draft, version: page.version });
-    }
-    if (method === "DELETE" && parts.length === 3) {
-      wiki().remove(parts[2], requireAuth(req).user);
-      return send(res, 200, { ok: true });
-    }
-    return fail(res, 404, "not_found", "Not found");
-  }
-  // A project's glossary is visible only to its members, and maintained by its writers.
-  if (parts[1] === "projects" && parts[3] === "glossary") {
-    const authorize = write => {
-      // Read fresh credentials and project access after the body arrives: a writer
-      // can lose their role or project membership while a request is uploading.
-      const currentState = readState();
-      const current = requireAuth(req, currentState).user;
-      const data = projects().read();
-      const project = data.projects.find(p => p.id === parts[2]);
-      const access = project && accessOf(project, current, currentState.users, data.people);
-      if (!access?.visible) throw requestError(404, "not_found", "No such project");
-      if (write && !access.canWrite) throw requestError(403, "forbidden", "You can read this project's abbreviations but not change them");
-      return { project, access, current };
-    };
-    const initial = authorize(false);
-    if (method === "GET" && parts.length === 4) return send(res, 200, { entries: glossary().list(initial.project), canWrite: initial.access.canWrite, projectRepo: initial.project.repo || "" });
-    if ((method === "POST" && parts.length === 4) || (method === "PATCH" && parts.length === 5)) {
-      const body = await readAuthorizedBody(req);
-      const { project, current } = authorize(true);
-      const entry = method === "POST" ? glossary().create(project, body, current.id) : glossary().update(project, parts[4], body, current.id);
-      return send(res, method === "POST" ? 201 : 200, { entry });
-    }
-    if (method === "DELETE" && parts.length === 5) {
-      const { project, current } = authorize(true);
-      glossary().remove(project, parts[4], current.id);
-      return send(res, 200, { ok: true });
     }
     return fail(res, 404, "not_found", "Not found");
   }
@@ -3626,7 +3510,7 @@ async function executePrivateTurn(turn, hooks, cfg) {
 
 function createServices(fixedCfg, { externalWorker = false, autoDrain = true } = {}) {
   process.umask(0o077); // messages.db and its WAL files are private to this user
-  glossaryConfig = fixedCfg;
+  fixedConfig = fixedCfg;
   servedConfig = fixedCfg;
   store();
   let servicePush;
@@ -3750,28 +3634,6 @@ function createServices(fixedCfg, { externalWorker = false, autoDrain = true } =
     closeState: () => { chatMedia?.close(); chatMedia = null; usageDb?.close(); usageDb = null; stateStore?.close(); stateStore = null; } };
 }
 
-// A wiki page is rewritten by the asker's own Agent: the same agent, on the same server, that answers their agent
-// chats and their @agent, so it writes with what that agent knows and
-// can look up. It runs as that person, verified the way their chats are, never as a more capable agent than theirs.
-// Each request is a conversation of its own, kept nowhere, so one page's text never becomes context for another.
-async function askWikiAgent(messages, user, cfg) {
-  const up = agentFor(user, cfg);
-  if (!up) throw requestError(503, "agent_unavailable", "Pages are changed by asking the agent, and the agent isn't set up on this server yet. Ask an owner to set it up");
-  const [instructions, request] = [messages.find(m => m.role === "system")?.content || "", messages.filter(m => m.role !== "system").map(m => m.content).join("\n\n")];
-  const sessionId = `servant_wiki_${user.id}_${crypto.randomBytes(9).toString("base64url")}`;
-  let usage = null;
-  try {
-    const result = await whileWorkingFor(cfg, user.id, () => mote(cfg).run({ lane: up, text: request, notes: instructions, ...(separate() ? { who: writerOf(user) } : {}), env: up === "owner" ? turnEnv(cfg, user.id, sessionId) : {}, tools: up === "owner" ? checkedTools(cfg, user) : undefined }));
-    if (result.status !== "completed") throw new Error("the agent did not finish");
-    const content = result.answer;
-    usage = result.usage;
-    return { content: stripConnectMarkers(replyCleaner([user.id])(content)), usage };
-  } catch (error) {
-    if (error?.status && error?.code) throw error;
-    throw requestError(503, "agent_unavailable", "The agent didn't answer. Your page is unchanged; try again in a moment");
-  }
-}
-
 // One no-tools question to the restricted member agent. Null when it isn't set up.
 // The title the agent gives a chat. A name someone typed meanwhile wins: write checks again before saving.
 const nameChat = chatId => autoTitle(chatId, {
@@ -3829,6 +3691,8 @@ export function startServer(fixedCfg) {
   }
   sessions.start(() => fixedCfg || loadConfig());
   migrateProjects();
+  const moved = moveDocuments({ db: messaging.db, projects: projects(), files: projectFiles() });
+  if (moved) console.log(`[servant] ${moved} document(s) became project files`);
   messaging.ensureGeneral();
   messaging.joinEveryone(Object.keys(activeUsers(readState())));
   try { messaging.ensureAgentDms(Object.keys(activeUsers(readState()))); } catch (error) { console.error("[servant] agent conversations", error); }
@@ -3879,9 +3743,6 @@ export function startServer(fixedCfg) {
     await push?.shutdown();
     push = null;
     businessReports?.close(); businessReports = null;
-    glossaryStore?.close(); glossaryStore = null;
-    lexiconStore?.close(); lexiconStore = null;
-    wikiStore?.close(); wikiStore = null;
     messaging?.close(); messaging = null;
     agentTurns?.close(); agentTurns = null;
     liveActivities?.close(); liveActivities = null;
