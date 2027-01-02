@@ -20,12 +20,16 @@ Parameters:
   PermissionsBoundary: { Type: String, Default: "", Description: "A policy the account requires on every role, if it does" }
   Repository: { Type: String, Default: "https://github.com/slavingia/servant.git" }
   Commit: { Type: String, AllowedPattern: "[0-9a-f]{40}", Description: The commit of Servant to run }
+  DeploySubject: { Type: String, Default: "", AllowedPattern: "(repo:[^*?]+:environment:[^*?]+)?", Description: "Who in GitHub Actions may deploy, or empty for nobody (docs/aws.md)" }
+  DeployProvider: { Type: String, Default: "", Description: "The account's sign-in provider for GitHub Actions, if it has one. Empty to make it" }
 
 Conditions:
   HasZone: !Not [!Equals [!Ref HostedZoneId, ""]]
   MakesCertificate: !Equals [!Ref CertificateArn, ""]
   FromSnapshot: !Not [!Equals [!Ref Snapshot, ""]]
   HasBoundary: !Not [!Equals [!Ref PermissionsBoundary, ""]]
+  Deploys: !Not [!Equals [!Ref DeploySubject, ""]]
+  MakesProvider: !And [!Condition Deploys, !Equals [!Ref DeployProvider, ""]]
 
 Rules:
   OneOfThem:
@@ -324,6 +328,79 @@ Resources:
         TargetTags: [{ Key: servant-backup, Value: !Ref AWS::StackName }]
         Schedules: [{ Name: nightly, CreateRule: { Interval: 24, IntervalUnit: HOURS, Times: ["07:00"] }, RetainRule: { Count: 14 }, CopyTags: true }]
 
+  # ----- deploys from GitHub Actions, when the team file asks for them: one document, on this instance, and its one tag -----
+  GitHub:
+    Type: AWS::IAM::OIDCProvider
+    Condition: MakesProvider
+    Properties: { Url: https://token.actions.githubusercontent.com, ClientIdList: [sts.amazonaws.com] }
+  DeployDocument:
+    Type: AWS::SSM::Document
+    Condition: Deploys
+    Properties:
+      Name: !Sub "${AWS::StackName}-deploy"
+      DocumentType: Command
+      DocumentFormat: YAML
+      TargetType: /AWS::EC2::Instance
+      UpdateMethod: NewVersion
+      Content:
+        schemaVersion: "2.2"
+        description: Bring this computer to a commit of Servant that is on main
+        parameters:
+          Commit: { type: String, description: The commit, allowedPattern: "^[0-9a-f]{40}$" }
+        mainSteps:
+          - action: aws:runShellScript
+            name: deploy
+            inputs:
+              timeoutSeconds: "3000"
+              runCommand:
+                - |
+                  #!/bin/bash
+                  set -euo pipefail
+                  commit="{{ Commit }}"
+                  cd /opt/servant/src
+                  git fetch --quiet origin main
+                  git merge-base --is-ancestor "$commit" FETCH_HEAD || { echo "$commit is not on main"; exit 1; }
+                  # servant-update goes by the instance's tag, which takes a moment to be seen from here.
+                  tag() {
+                    local token; token="$(curl -fsS -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 60')"
+                    curl -fsS -H "X-aws-ec2-metadata-token: $token" http://169.254.169.254/latest/meta-data/tags/instance/servant-commit
+                  }
+                  for _ in $(seq 30); do [[ "$(tag)" == "$commit" ]] && break; sleep 2; done
+                  [[ "$(tag)" == "$commit" ]] || { echo "the instance's servant-commit tag is not $commit"; exit 1; }
+                  /usr/local/sbin/servant-update
+                  for _ in $(seq 60); do curl -fsSk -m 5 https://127.0.0.1:8443/healthz && exit 0; sleep 5; done
+                  echo "Servant did not answer after the update"; exit 1
+  DeployRole:
+    Type: AWS::IAM::Role
+    Condition: Deploys
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Federated: !If [MakesProvider, !Ref GitHub, !Ref DeployProvider] }
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition: { StringEquals: { "token.actions.githubusercontent.com:aud": sts.amazonaws.com, "token.actions.githubusercontent.com:sub": !Ref DeploySubject, "token.actions.githubusercontent.com:ref": refs/heads/main } }
+      PermissionsBoundary: !If [HasBoundary, !Ref PermissionsBoundary, !Ref AWS::NoValue]
+      Policies:
+        - PolicyName: deploy
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: RunTheDocumentHere
+                Effect: Allow
+                Action: ssm:SendCommand
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:document/${DeployDocument}"
+                  - !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${Instance}"
+              - Sid: NameTheCommit
+                Effect: Allow
+                Action: ec2:CreateTags
+                Resource: !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${Instance}"
+                Condition: { "ForAllValues:StringEquals": { aws:TagKeys: [servant-commit] }, "Null": { aws:TagKeys: "false" } }
+              # Reading how a command went can't be limited to one. It takes the command's id, which only its sender is told.
+              - { Sid: HowItWent, Effect: Allow, Action: ssm:GetCommandInvocation, Resource: "*" }
+
 Outputs:
   Url: { Value: !Sub "https://${DomainName}" }
   InstanceId: { Value: !Ref Instance }
@@ -331,3 +408,5 @@ Outputs:
   TargetGroup: { Value: !Ref Targets }
   GitHubSecret: { Value: !Ref GitHubToken }
   DataDiskId: { Value: !Ref DataDisk }
+  DeployRoleArn: { Condition: Deploys, Value: !GetAtt DeployRole.Arn }
+  DeployDocumentName: { Condition: Deploys, Value: !Ref DeployDocument }

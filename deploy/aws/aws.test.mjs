@@ -153,16 +153,79 @@ case "$*" in
   *describe-instance-information*) echo Online ;;
   *send-command*) echo cmd-1 ;;
   *get-command-invocation*Status*) echo Success ;;
+  *describe-target-health*) echo healthy ;;
 esac
 `, { mode: 0o755 });
+  fs.writeFileSync(path.join(dir, "sleep"), "#!/bin/bash\n", { mode: 0o755 });
   const run = (args, { input = "", ...env } = {}) => { try { return { code: 0, out: execFileSync("bash", [path.join(HERE, "deploy.sh"), team, ...args], { encoding: "utf8", input, stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, COMMIT: "a".repeat(40), ...env } }) }; } catch (error) { return { code: error.status, out: error.stdout + error.stderr }; } };
   const calls = () => fs.readFileSync(log, "utf8"), params = () => Object.fromEntries(JSON.parse(fs.readFileSync(path.join(dir, "params"), "utf8")).map(p => [p.ParameterKey, p.UsePreviousValue ? true : p.ParameterValue]));
   const no = run([], { input: "n\n" }); assert.equal(no.code, 1); assert.match(no.out, /nothing was changed/); assert.match(calls(), /--change-set-type CREATE/); assert.doesNotMatch(calls(), /execute-change-set/);
   assert.deepEqual(JSON.parse(params().Team), example); assert.equal(params().FoundationModel, "anthropic.claude-opus-5-5"); assert.equal(params().AmiId, "ami-0123456789abcdef0"); assert.equal("Snapshot" in params(), false);
   fs.writeFileSync(log, ""); const again = run([], { input: "n\n", EXISTS: "REVIEW_IN_PROGRESS" }); assert.match(again.out, /nothing was changed/, "answering no the first time doesn't block the next try"); assert.match(calls(), /--change-set-type CREATE/); assert.equal(params().AmiId, "ami-0123456789abcdef0"); assert.equal("Snapshot" in params(), false);
-  fs.writeFileSync(log, ""); run([], { input: "n\n", EXISTS: "1" }); assert.match(calls(), /--change-set-type UPDATE/); assert.equal(params().AmiId, true, "an update keeps the image, or the instance would be replaced"); assert.equal(params().DataGb, true);
+  fs.writeFileSync(log, ""); run([], { input: "n\n", EXISTS: "1" }); assert.match(calls(), /--change-set-type UPDATE/); assert.equal(params().AmiId, true, "an update keeps the image, or the instance would be replaced"); assert.equal(params().DataGb, true); assert.equal(params().DeploySubject, "", "a stack from before this parameter has no previous value for it");
+  fs.writeFileSync(log, ""); run([], { EXISTS: "1", YES: "1" }); assert.match(calls(), /execute-change-set[\s\S]*create-tags --resources an-output --tags Key=servant-commit,Value=a{40}[\s\S]*send-command/, "a tag GitHub moved is put right before the update reads it");
   fs.writeFileSync(log, ""); const secret = `github_pat_${"x".repeat(40)}`, saved = run(["token"], { input: `${secret}\n`, EXISTS: "1" });
   assert.equal(saved.code, 0, saved.out); assert.equal(fs.readFileSync(path.join(dir, "secret"), "utf8"), secret); assert.ok(!saved.out.includes(secret) && !calls().includes(secret));
   fs.writeFileSync(log, ""); assert.equal(run(["delete"], { input: "no\n", EXISTS: "1" }).code, 1); assert.doesNotMatch(calls(), /delete-stack/);
   fs.writeFileSync(log, ""); run(["invite", "--name", "Pat'; reboot"], { EXISTS: "1" }); assert.match(calls(), /invite --name Pat\\\\\\\\'\\\\\\\\;\\\\\\\\ reboot|Pat\\\\'\\\\;\\\\ reboot/, "a name is a name on the instance too");
+});
+
+// Deploys from GitHub Actions (docs/aws.md#deploy-from-github).
+const stub = (dir, name, body) => fs.writeFileSync(path.join(dir, name), `#!/bin/bash\n${body}\n`, { mode: 0o755 });
+const bash = (args, dir, env = {}) => { try { return { code: 0, out: execFileSync("bash", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, ...env } }) }; } catch (error) { return { code: error.status, out: error.stdout + error.stderr }; } };
+
+test("GitHub may deploy only when the team file names who, and then only one environment of one repository", () => {
+  const subject = "repo:example-org@12/servant@34:environment:aws";
+  assert.deepEqual(problems({ ...example, deploySubject: subject }), []); assert.deepEqual(problems({ ...example, deploySubject: "repo:example-org/servant:environment:aws" }), []);
+  for (const bad of ["repo:example-org/*:environment:aws", "repo:example-org/servant:*", "repo:example-org/servant:ref:refs/heads/main", "", "*"]) assert.match(problems({ ...example, deploySubject: bad }).join(), /deploySubject/, bad);
+  assert.match(problems({ ...example, deployProvider: "arn:aws:iam::111122223333:oidc-provider/elsewhere.example" }).join(), /deployProvider/);
+  const template = fs.readFileSync(path.join(HERE, "template.yaml"), "utf8"), part = template.slice(template.indexOf("  GitHub:\n"), template.indexOf("\nOutputs:"));
+  for (const name of ["DeployDocument", "DeployRole"]) assert.match(part, new RegExp(`  ${name}:\n    Type: [\\w:]+\n    Condition: Deploys\n`));
+  assert.match(part, /StringEquals: \{ "token\.actions\.githubusercontent\.com:aud": sts\.amazonaws\.com, "token\.actions\.githubusercontent\.com:sub": !Ref DeploySubject, "token\.actions\.githubusercontent\.com:ref": refs\/heads\/main \}/);
+  assert.deepEqual([...part.matchAll(/Action: ([\w:]+)/g)].map(m => m[1]), ["sts:AssumeRoleWithWebIdentity", "ssm:SendCommand", "ec2:CreateTags", "ssm:GetCommandInvocation"]);
+});
+
+test("the instance deploys a commit only if it is on main and is the one its tag names, and waits for an answer", t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "document-")); t.after(() => fs.rmSync(dir, { recursive: true }));
+  const template = fs.readFileSync(path.join(HERE, "template.yaml"), "utf8"), commit = "a".repeat(40);
+  const script = template.split("runCommand:\n                - |\n")[1].split("\n  DeployRole:")[0].replace(/^ {18}/gm, "");
+  assert.match(script, /^#!\/bin\/bash\nset -euo pipefail\n/); assert.equal(script.match(/\{\{/g).length, 1);
+  fs.writeFileSync(path.join(dir, "run"), script.replace("{{ Commit }}", commit).replace("/opt/servant/src", dir).replace("/usr/local/sbin/servant-update", "servant-update"));
+  stub(dir, "git", '[[ "$1" != merge-base ]] || [[ -n "${ON_MAIN:-}" ]]'); stub(dir, "sleep", ":"); stub(dir, "servant-update", "echo updated");
+  stub(dir, "curl", 'case "$*" in *healthz*) [[ -n "${UP:-}" ]] && echo ready ;; *servant-commit*) echo "$TAG" ;; *) echo token ;; esac');
+  const run = env => bash([path.join(dir, "run")], dir, env);
+  const good = run({ ON_MAIN: "1", TAG: commit, UP: "1" }); assert.equal(good.code, 0, good.out); assert.match(good.out, /updated\nready/);
+  for (const [env, said] of [[{ TAG: commit, UP: "1" }, /not on main/], [{ ON_MAIN: "1", TAG: "b".repeat(40), UP: "1" }, /tag is not/]]) { const no = run(env); assert.equal(no.code, 1); assert.match(no.out, said); assert.doesNotMatch(no.out, /updated/); }
+  const down = run({ ON_MAIN: "1", TAG: commit }); assert.equal(down.code, 1); assert.match(down.out, /did not answer/);
+});
+
+test("the workflow deploys the newest change to main once its checks pass, and says no more than how it went", t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "from-github-")); t.after(() => fs.rmSync(dir, { recursive: true }));
+  const log = path.join(dir, "log"), output = path.join(dir, "output"), script = path.join(HERE, "from-github.sh"), commit = "a".repeat(40);
+  stub(dir, "gh", `case "$*" in *compare*) echo "$MAIN" ;; *runs*) n=$(cat '${dir}/asked' 2>/dev/null || echo 0); echo $((n+1)) > '${dir}/asked'; if [[ -n "\${SLOW:-}" && $n == 0 ]]; then echo running; else echo "\${CHECK:-}"; fi ;; esac`);
+  stub(dir, "aws", `echo "$*" >> '${log}'; case "$*" in *send-command*) echo cmd-1 ;; *Status*) echo "$ENDED" ;; esac`);
+  const ready = env => { for (const f of [output, path.join(dir, "asked")]) fs.rmSync(f, { force: true }); const r = bash([script, "ready"], dir, { PAUSE: "0", REPOSITORY: "example-org/servant", COMMIT: commit, GITHUB_OUTPUT: output, ...env }); return { ...r, said: fs.existsSync(output) ? fs.readFileSync(output, "utf8").trim() : "" }; };
+  assert.equal(ready({ MAIN: "identical" }).said, "deploy=yes"); assert.equal(ready({ MAIN: "identical", SLOW: "1", CHECK: "success" }).said, "deploy=yes");
+  const old = ready({ MAIN: "ahead" }); assert.equal(old.code, 0); assert.equal(old.said, "deploy=no"); assert.equal(ready({ MAIN: "ahead", CHOSEN: "true" }).said, "deploy=yes", "going back to an earlier commit");
+  for (const env of [{ MAIN: "diverged", CHOSEN: "true" }, { MAIN: "behind" }, { MAIN: "identical", CHECK: "failure" }, { MAIN: "identical", COMMIT: "main; reboot" }]) { const no = ready(env); assert.equal(no.code, 1); assert.equal(no.said, ""); }
+  const deploy = ENDED => { fs.writeFileSync(log, ""); return bash([script, "deploy"], dir, { PAUSE: "0", COMMIT: commit, INSTANCE: "i-1", DOCUMENT: "servant-example-deploy", ENDED }); };
+  assert.equal(deploy("Success").code, 0); assert.match(fs.readFileSync(log, "utf8"), /create-tags --resources i-1 --tags Key=servant-commit,Value=a{40}\n.*send-command --instance-ids i-1 --document-name servant-example-deploy .*Commit=a{40}/); assert.doesNotMatch(fs.readFileSync(log, "utf8"), /OutputContent/);
+  const failed = deploy("Failed"); assert.equal(failed.code, 1); assert.match(failed.out, /ended with: Failed/); assert.doesNotMatch(failed.out, /i-1/);
+  const workflow = fs.readFileSync(path.join(HERE, "../../.github/workflows/aws-deploy.yml"), "utf8");
+  assert.match(workflow, /if: vars\.SERVANT_AWS_REGION != ''/); assert.match(workflow, /conclusion == 'success' && github\.event\.workflow_run\.event == 'push'/); assert.match(workflow, /environment: \$\{\{ vars\.SERVANT_AWS_ENVIRONMENT \}\}/);
+  assert.match(fs.readFileSync(path.join(HERE, "../../.github/workflows/contracts.yml"), "utf8"), /^name: Servant contracts$/m, "the workflow waits for this name");
+});
+
+test("deploy.sh github gives GitHub the three names it needs, in an environment only main may use", t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "github-")); t.after(() => fs.rmSync(dir, { recursive: true }));
+  const team = path.join(dir, "team.json"), log = path.join(dir, "log"); fs.writeFileSync(log, "");
+  stub(dir, "gh", `echo "$*" >> '${log}'; [[ "$*" != *"--input -"* ]] || cat >> '${log}'`);
+  stub(dir, "aws", `case "$*" in *get-caller-identity*) printf '111122223333\\tarn:aws:iam::111122223333:user/pat\\n' ;; *StackStatus*) echo UPDATE_COMPLETE ;; *DeployRoleArn*) echo "\${ROLE:-}" ;; *InstanceId*) echo i-1 ;; *DeployDocumentName*) echo servant-example-deploy ;; esac`);
+  const run = (extra, env) => { fs.writeFileSync(team, JSON.stringify({ ...example, ...extra })); return bash([path.join(HERE, "deploy.sh"), team, "github"], dir, env); };
+  assert.match(run({}, {}).out, /add "deploySubject"/); const deploySubject = "repo:example-org@12/servant@34:environment:aws";
+  assert.match(run({ deploySubject }, {}).out, /no role for GitHub yet/); assert.equal(fs.readFileSync(log, "utf8"), "");
+  const done = run({ deploySubject }, { ROLE: "arn:aws:iam::111122223333:role/x" }); assert.equal(done.code, 0, done.out); const calls = fs.readFileSync(log, "utf8");
+  assert.match(calls, /-X PUT repos\/example-org\/servant\/environments\/aws --input -\n\{"deployment_branch_policy":\{"protected_branches":false,"custom_branch_policies":true\}\}/); assert.match(calls, /deployment-branch-policies -f name=main -f type=branch/);
+  assert.match(calls, /secret set SERVANT_AWS_ROLE --repo example-org\/servant --env aws --body arn:aws:iam::111122223333:role\/x/); assert.match(calls, /variable set SERVANT_AWS_REGION --repo example-org\/servant --body us-east-1\n$/, "last, because it turns deploys on");
+  assert.doesNotMatch(done.out, /role\/x|i-1/);
 });
