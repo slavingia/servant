@@ -76,6 +76,16 @@ test("an older app that still sends an email code with a sign-in link keeps work
   assert.equal((await api('GET', '/v1/me', undefined, redeemed.body.token)).body.user.emailVerified, true);
 });
 
+test("with work emails on, a link says whether one is needed: not for someone already on the server", async () => {
+  const ana = await preEmailPerson('Ana Preview');
+  const made = (await api('POST', '/v1/sign-in-links', {}, ana.token)).body;
+  assert.deepEqual((await api('POST', '/v1/pair/preview', { code: made.code })).body, { team: config.name, signIn: true, name: 'Ana Preview', needsEmail: false });
+  assert.equal((await api('POST', '/v1/pair/preview', { code: mod.joinLink().code })).body.needsEmail, true);
+  assert.equal((await api('POST', '/v1/pair', { terms: ACCEPT, code: made.code, device: 'Browser' })).status, 201);
+  const used = (await api('POST', '/v1/pair/preview', { code: made.code })).body.error;
+  assert.deepEqual([used.code, used.signIn], ['invite_used', true], 'the app then explains how to make another');
+});
+
 test("sign-in link problems are told apart: used, replaced, expired, unknown (never a bare 'try again')", async () => {
   const sam = await preEmailPerson('Sam Links');
   const first = (await api('POST', '/v1/sign-in-links', {}, sam.token)).body;

@@ -1,87 +1,75 @@
 import { useEffect, useState } from "react";
-import { nameFromEmail } from "../lib/name-from-email";
-import { KeyboardAvoidingView, Pressable, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-import { Link, router, Stack, useLocalSearchParams } from "expo-router";
-import { suggestEmail } from "../lib/email-nudge";
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Link, router, useLocalSearchParams } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ApproveFromPhone } from "../components/ApproveFromPhone";
 import { Button } from "../components/Button";
-import { TERMS_CHECKS, termsAcceptance, termsLinks } from "../lib/terms";
-import { describeJoinError } from "../lib/join-errors";
-import { deviceLabel, discover, pair, sendEmailCode, ServerError, type Account, type EmailProof } from "../lib/server";
-import { useSession } from "../lib/session";
-import { ALL_FEATURES, landingHref, normalizeFeatures, useFeatures } from "../lib/features";
-import { space, typography, useTheme, createThemedStyles, pressedDim } from "../lib/theme";
 import { CheckBox } from "../components/CheckBox";
 import { ServeLoader } from "../components/ServeLoader";
+import { suggestEmail } from "../lib/email-nudge";
+import { ALL_FEATURES, landingHref, normalizeFeatures, useFeatures } from "../lib/features";
+import { describeJoinError } from "../lib/join-errors";
+import { nameFromEmail } from "../lib/name-from-email";
+import { deviceLabel, pair, previewInvite, sendEmailCode, ServerError, type Account, type EmailProof, type InvitePreview } from "../lib/server";
+import { useSession } from "../lib/session";
+import { TERMS_CHECKS, termsAcceptance, termsLinks } from "../lib/terms";
+import { createThemedStyles, linkUnderline, pressedDim, space, typography, useTheme } from "../lib/theme";
 
-type Problem = { code: string; message: string };
-// After "name taken": ask (which way to prove it's you), approve (code on screen), taken (another email owns the name).
-type Claim = null | "ask" | "approve" | "taken";
+type Problem = { code: string; message: string; signIn?: boolean };
+const problemOf = (e: unknown): Problem => e instanceof ServerError
+  ? { code: e.code, message: e.message, signIn: e.details.signIn === true }
+  : { code: "network", message: "Couldn't reach the server" };
 
-// Opened by servant://pair?code=…&d=… links, the QR scanner, Welcome or Sign in.
-// The team link asks for a name; a one-time invite or a sign-in link already has one.
-// mode=existing: the person said they already have an account, so copy and the
-// unknown-email case are about signing in, not joining.
+// Opened by an invite or sign-in link, the scanner, or the box on Welcome. The server says what the link is for, so
+// this is one page: whose team it is, only what is missing (a name, a work email), the agreement, and one button. A
+// server that checks work emails adds the code it sends. An older server can't say, so it is asked by trying, and what
+// it turns out to need appears on the same page.
 export default function Pair() {
   const styles = useStyles();
   const { colors } = useTheme();
-  const params = useLocalSearchParams<{ code?: string; key?: string; d?: string; server?: string; hub?: string; mode?: string }>();
+  const insets = useSafeAreaInsets();
+  const params = useLocalSearchParams<{ code?: string; key?: string; d?: string; server?: string; hub?: string }>();
+  const code = String(params.code || ""), key = params.key, discovery = params.d || undefined;
   // Links from the server still say "hub" so builds 2 and 3 can read them.
-  const direct = params.server || params.hub || undefined;
-  const existing = params.mode === "existing";
+  const server = params.server || params.hub || undefined;
   const { account, setAccount } = useSession();
-  const incomplete = !params.code || (!params.d && !direct);
-  const [runError, setError] = useState<Problem | null>(null);
-  const error = runError ?? (incomplete ? { code: "invalid_invite", message: "That link is incomplete" } : null);
-  const [askName, setAskName] = useState(false);
-  const [nameError, setNameError] = useState<string | null>(null);
-  const [name, setName] = useState("");
+  const landing = landingHref(useFeatures());
+  const incomplete = !code || (!discovery && !server);
+
+  const [attempt, setAttempt] = useState(0);
+  const asked = [code, key, discovery, server, attempt].join("|");
+  const [answer, setAnswer] = useState<{ asked: string; link?: InvitePreview; problem?: Problem } | null>(null);
+  useEffect(() => {
+    if (incomplete) return;
+    let current = true;
+    previewInvite({ code, serverKey: key, discovery, server })
+      .then(link => { if (current) setAnswer({ asked, link }); }, e => { if (current) setAnswer({ asked, problem: problemOf(e) }); });
+    return () => { current = false; };
+  }, [asked, incomplete, code, key, discovery, server]);
+  const here = answer?.asked === asked ? answer : null, link = here?.link;
+
+  const [failed, setFailed] = useState<Problem | null>(null);
+  const [step, setStep] = useState<"form" | "code" | "approve">("form");
   const [busy, setBusy] = useState(false);
   const [agreed, setAgreed] = useState<string[]>([]);
-  const [accepted, setAccepted] = useState(false);
-  const [legalDiscovery, setLegalDiscovery] = useState<{ url: string; attempt: number; server?: string; failed?: boolean } | null>(null);
-  const [legalAttempt, setLegalAttempt] = useState(0);
-  const legalResult = legalDiscovery?.url === params.d && legalDiscovery?.attempt === legalAttempt ? legalDiscovery : null;
-  const legalLinks = termsLinks(params.d ? legalResult?.server : direct);
-  const legalError = params.d ? legalResult?.failed : !legalLinks;
-  useEffect(() => {
-    if (!params.d) return;
-    const url = params.d;
-    const controller = new AbortController();
-    void discover(url, controller.signal).then(server => {
-      if (!controller.signal.aborted) setLegalDiscovery({ url, attempt: legalAttempt, server, failed: !termsLinks(server) });
-    }).catch(() => { if (!controller.signal.aborted) setLegalDiscovery({ url, attempt: legalAttempt, failed: true }); });
-    return () => controller.abort();
-  }, [params.d, legalAttempt]);
-  // Email code step: "email" (type your address) → "code" (type the six digits). Only when the server asks for it.
-  const [emailStep, setEmailStep] = useState<null | "email" | "code">(null);
-  const [emailError, setEmailError] = useState<string | null>(null);
+  const [wantsName, setWantsName] = useState(false);
+  const [name, setName] = useState("");
+  const [nameError, setNameError] = useState<string | null>(null);
+  const [taken, setTaken] = useState(false);
+  const [wantsEmail, setWantsEmail] = useState(false);
   const [email, setEmail] = useState("");
+  const [emailError, setEmailError] = useState<string | null>(null);
   const [challenge, setChallenge] = useState("");
   const [digits, setDigits] = useState("");
   const [proof, setProof] = useState<EmailProof | undefined>(undefined);
-  const [claim, setClaim] = useState<Claim>(null);
-  const [unknownEmail, setUnknownEmail] = useState(false);
-  const invite = () => ({ code: String(params.code || ""), serverKey: params.key, discovery: params.d || undefined, server: direct });
-  const landing = landingHref(useFeatures());
-  const leave = () => router.replace(account ? landing : "/welcome");
 
-  const sendCode = async () => {
-    setEmailError(null);
-    setBusy(true);
-    try {
-      const out = await sendEmailCode(invite(), email.trim());
-      setChallenge(out.challenge);
-      setEmail(out.email);
-      setDigits("");
-      setEmailStep("code");
-    } catch (e) {
-      if (e instanceof ServerError && /^(invite_|invalid_invite|rate_limited|encryption_required)/.test(e.code)) { setEmailStep(null); setError({ code: e.code, message: e.message }); }
-      else setEmailError(e instanceof ServerError ? e.message : "Couldn't send the code. Check your connection and try again");
-    } finally {
-      setBusy(false);
-    }
-  };
+  const invite = () => ({ code, serverKey: key, discovery, server });
+  const leave = () => account ? router.replace(landing) : router.dismissTo("/welcome");
+  const another = () => router.dismissTo(account ? "/join-server" : { pathname: "/welcome", params: { new: "1" } });
+  const team = link?.team || "your team", signIn = !!link?.signIn;
+  const askEmail = (!!link?.needsEmail || wantsEmail) && !proof;
+  // With work emails on, someone the server already knows by theirs is signed in and never asked for a name.
+  const askName = wantsName || (!!link?.known && !signIn && !link.name && !askEmail && !proof);
 
   const signedIn = ({ welcome, ...a }: Account & { welcome?: string }) => {
     setAccount(a);
@@ -90,236 +78,140 @@ export default function Pair() {
     // Someone who has just joined is shown around by the agent: its welcome opens on top, and Back lands there.
     if (welcome) router.push({ pathname: "/c/[id]", params: { id: welcome } });
   };
-  const title = <Stack.Screen options={{ title: existing || claim ? "Signing in" : "Joining" }} />;
-
-  const run = async (withName?: string, withProof: EmailProof | undefined = proof) => {
-    setError(null);
-    setNameError(null);
-    setEmailError(null);
-    setBusy(true);
+  const sendCode = async () => {
+    setEmailError(null); setBusy(true);
     try {
-      const a = await pair(invite(), withName, termsAcceptance(), withProof);
-      signedIn(a);
+      const out = await sendEmailCode(invite(), email.trim());
+      setChallenge(out.challenge); setEmail(out.email); setDigits(""); setStep("code");
     } catch (e) {
-      if (!(e instanceof ServerError)) { setError({ code: "network", message: "Couldn't reach the server" }); return; }
-      if (e.code === "email_required") { setEmailStep("email"); }
-      else if (e.code === "email_code_wrong" || e.code === "email_code_expired") {
-        setProof(undefined);
-        if (e.code === "email_code_expired") setEmailStep("email");
-        setEmailError(e.message);
-      }
-      else if (e.code === "name_taken") {
-        const has = (e.details.existing as { hasEmail?: boolean } | undefined)?.hasEmail;
-        if (!existing && !withProof) { setAskName(true); setNameError("That name is taken here. Try adding an initial."); }
-        else if (has === false) setClaim("ask");
-        else if (has === true) setClaim("taken");
-        else { setAskName(true); setNameError("That name is taken here. Try adding an initial."); }
-      }
-      else if (e.code === "name_required") {
-        setEmailStep(null);
-        if (existing && withProof) setUnknownEmail(true);
-        else { setName((n) => n || nameFromEmail(email)); setAskName(true); }
-      }
-      else setError({ code: e.code, message: e.message });
-    } finally {
-      setBusy(false);
-    }
+      if (e instanceof ServerError && /^(invite_|invalid_invite|rate_limited|encryption_required)/.test(e.code)) setFailed(problemOf(e));
+      else setEmailError(e instanceof ServerError ? e.message : "Couldn't send the code. Check your connection and try again");
+    } finally { setBusy(false); }
+  };
+  const join = async (withProof = proof) => {
+    setFailed(null); setNameError(null); setEmailError(null); setTaken(false); setBusy(true);
+    try { signedIn(await pair(invite(), askName ? name.trim() : undefined, termsAcceptance(), withProof)); }
+    catch (e) {
+      const problem = problemOf(e);
+      if (problem.code === "email_required") { setWantsEmail(true); setStep("form"); }
+      else if (problem.code === "email_code_wrong") { setProof(undefined); setEmailError(problem.message); }
+      else if (problem.code === "email_code_expired") { setProof(undefined); setEmailError(problem.message); setStep("form"); }
+      else if (problem.code === "name_required") { setName(n => n || nameFromEmail(email)); setWantsName(true); if (!withProof) setNameError("Enter your name to join."); setStep("form"); }
+      else if (problem.code === "name_taken") { setWantsName(true); setTaken(true); setNameError(`${name.trim()} is already on ${team}. If that isn't you, add an initial.`); setStep("form"); }
+      else setFailed(problem);
+    } finally { setBusy(false); }
   };
 
-  if (!accepted && !error) {
-    const all = agreed.length === TERMS_CHECKS.length;
-    const toggle = (id: string) => setAgreed((a) => (a.includes(id) ? a.filter((x) => x !== id) : [...a, id]));
-    return (
-      <ScrollView style={{ backgroundColor: colors.background }} contentContainerStyle={styles.formContent}>
-        {title}
-        <Text accessibilityRole="header" style={styles.title}>{existing ? "Before you sign in" : "Before you join"}</Text>
-        <Text style={[styles.body, styles.left]}>Your agreement is recorded with its date and version.</Text>
-        {legalLinks ? <View style={styles.links}>
-          <Link href={legalLinks.terms} target="_blank" style={styles.link}>Read the terms</Link>
-          <Link href={legalLinks.privacy} target="_blank" style={styles.link}>Privacy policy</Link>
-        </View> : legalError ? <View>
-          <Text accessibilityRole="alert" style={styles.error}>Couldn't find your server's terms. Check your connection and try again.</Text>
-          <Button label="Try again" kind="link" onPress={() => setLegalAttempt(value => value + 1)} />
-        </View> : <Text style={styles.body}>Finding your server's terms…</Text>}
-        {TERMS_CHECKS.map((c) => {
-          const on = agreed.includes(c.id);
-          return (
-            <Pressable key={c.id} accessibilityRole="checkbox" aria-checked={on} accessibilityState={{ checked: on }} accessibilityLabel={c.label} accessibilityHint={c.detail} onPress={() => toggle(c.id)} style={({ pressed }) => [styles.check, pressed && pressedDim]}>
-              <CheckBox on={on} style={styles.box} />
-              <View style={{ flex: 1 }}>
-                <Text style={styles.checkLabel}>{c.label}</Text>
-                <Text style={styles.checkDetail}>{c.detail}</Text>
-              </View>
-            </Pressable>
-          );
-        })}
-        <Button label={existing ? "Agree and sign in" : "Agree and join"} disabled={!all || !legalLinks} onPress={() => { setAccepted(true); run(); }} style={{ marginTop: space.lg }} />
-        <Button label="Cancel" kind="link" onPress={leave} style={{ marginTop: 8 }} />
-      </ScrollView>
-    );
-  }
-  if (claim === "approve") {
-    return (
-      <ScrollView style={{ backgroundColor: colors.background }} contentContainerStyle={styles.formContent} keyboardShouldPersistTaps="handled">
-        {title}
-        <Text accessibilityRole="header" style={styles.title}>Approve from your other device</Text>
-        <Text style={[styles.body, styles.left]}>This device will sign in as {name.trim()}.</Text>
-        <ApproveFromPhone workspace={{ server: direct ?? "", serverKey: params.key ?? "", discovery: params.d || undefined }} device={deviceLabel()}
-          onSignedIn={a => { suggestEmail(email); signedIn(a); }}>
-          <Button label="Back" kind="link" onPress={() => setClaim("ask")} style={{ marginTop: space.sm }} />
-        </ApproveFromPhone>
-      </ScrollView>
-    );
-  }
-  if (claim === "ask") {
-    return (
-      <ScrollView style={{ backgroundColor: colors.background }} contentContainerStyle={styles.formContent}>
-        {title}
-        <Text accessibilityRole="header" style={styles.title}>Someone named {name.trim()} is already here</Text>
-        <Text style={[styles.body, styles.left]}>That account has no work email. Approve from a signed-in device to use it.</Text>
-        <Button label="Approve from my other device" onPress={() => setClaim("approve")} style={{ marginTop: space.lg }} />
-        <Button label="Paste a sign-in link instead" kind="secondary" onPress={() => router.replace("/sign-in")} style={{ marginTop: space.sm }} />
-        <Button label="That's not me. Use a different name" kind="link" onPress={() => { setClaim(null); setName(""); setAskName(true); }} style={{ marginTop: space.sm }} />
-      </ScrollView>
-    );
-  }
-  if (claim === "taken") {
-    return (
-      <ScrollView style={{ backgroundColor: colors.background }} contentContainerStyle={styles.formContent}>
-        {title}
-        <Text accessibilityRole="header" style={styles.title}>That name is taken</Text>
-        <Text style={[styles.body, styles.left]}>{name.trim()} uses a different work email. Use that email or choose another name.</Text>
-        <Button label="Use a different name" onPress={() => { setClaim(null); setName(""); setAskName(true); }} style={{ marginTop: space.lg }} />
-        <Button label="Try another email" kind="secondary" onPress={() => { setClaim(null); setProof(undefined); setAskName(false); setEmailStep("email"); }} style={{ marginTop: space.sm }} />
-        <Button label="Paste a sign-in link instead" kind="link" onPress={() => router.replace("/sign-in")} style={{ marginTop: space.sm }} />
-      </ScrollView>
-    );
-  }
-  if (unknownEmail) {
-    return (
-      <ScrollView style={{ backgroundColor: colors.background }} contentContainerStyle={styles.formContent}>
-        {title}
-        <Text accessibilityRole="header" style={styles.title}>No account has that email yet</Text>
-        <Text style={[styles.body, styles.left]}>{email} isn't linked to an account. Use a sign-in link from your other device or join below.</Text>
-        <Button label="Get a sign-in link" onPress={() => router.replace("/sign-in")} style={{ marginTop: space.lg }} />
-        <Button label="Try another email" kind="secondary" onPress={() => { setUnknownEmail(false); setProof(undefined); setEmailStep("email"); }} style={{ marginTop: space.sm }} />
-        <Button label="Join as a new person" kind="link" onPress={() => { setUnknownEmail(false); setName((n) => n || nameFromEmail(email)); setAskName(true); }} style={{ marginTop: space.sm }} />
-      </ScrollView>
-    );
-  }
-  if (emailStep && !error) {
-    const code = emailStep === "code";
-    const submit = () => {
-      if (code) {
-        const p = { challenge, code: digits.trim() };
-        setProof(p);
-        run(undefined, p);
-      } else sendCode();
-    };
-    const ready = code ? digits.replace(/\D/g, "").length === 6 : /\S+@\S+\.\S+/.test(email.trim());
-    return (
-      <KeyboardAvoidingView style={styles.form} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-        <ScrollView contentContainerStyle={styles.formContent} keyboardShouldPersistTaps="handled">
-        {title}
-        <Text accessibilityRole="header" style={styles.title}>{code ? "Enter your code" : "What's your work email?"}</Text>
-        <Text style={[styles.body, styles.left]}>{code ? `We sent a six-digit code to ${email}. It works for ten minutes.` : existing ? "Enter the work email on your account. We'll email you a six-digit code." : "We'll email you a six-digit code to confirm it's you."}</Text>
-        <Text style={styles.label}>{code ? "Code" : "Work email"}</Text>
-        <TextInput
-          key={emailStep}
-          accessibilityLabel={code ? "Six-digit code" : "Work email"}
-          value={code ? digits : email}
-          onChangeText={code ? (t) => { setDigits(t.replace(/\D/g, "").slice(0, 6)); setEmailError(null); } : (t) => { setEmail(t); setEmailError(null); }}
-          placeholder={code ? "123456" : "you@example.com"}
-          placeholderTextColor={colors.muted}
-          style={styles.input}
-          autoFocus
-          autoCapitalize="none"
-          autoCorrect={false}
-          keyboardType={code ? "number-pad" : "email-address"}
-          autoComplete={code ? "one-time-code" : "email"}
-          textContentType={code ? "oneTimeCode" : "emailAddress"}
-          returnKeyType={code ? "join" : "send"}
-          onSubmitEditing={() => ready && submit()}
-        />
-        {emailError ? <Text accessibilityRole="alert" style={styles.error}>{emailError}</Text> : null}
-        <Button label={code ? (existing ? "Sign in" : "Join workspace") : "Send code"} onPress={submit} busy={busy} disabled={!ready} style={{ marginTop: space.lg }} />
-        {code ? <Button label="Send a new code" kind="link" onPress={() => { setEmailError(null); setEmailStep("email"); }} style={{ marginTop: 8 }} /> : null}
-        {!code && !existing ? <Button label="I already have an account" kind="link" onPress={() => router.replace("/sign-in")} style={{ marginTop: 8 }} /> : null}
-        <Button label="Cancel" kind="link" onPress={leave} style={{ marginTop: 8 }} />
-        </ScrollView>
-      </KeyboardAvoidingView>
-    );
-  }
-  if (error) {
-    const problem = describeJoinError(error.code, error.message, { existing });
+  const problem = incomplete ? { code: "invalid_invite", message: "That link is incomplete" } : failed ?? here?.problem ?? null;
+  if (problem) {
+    const said = describeJoinError(problem.code, problem.message, { existing: problem.signIn || signIn });
     const act = () => {
-      if (problem.action === "retry") { setError(null); void run(); }
-      else if (problem.action === "new-link") router.replace("/sign-in");
-      else if (problem.action === "new-invite") router.replace({ pathname: "/welcome", params: { new: "1" } });
-      else leave();
+      if (said.action === "retry") { if (failed) void join(); else setAttempt(n => n + 1); }
+      else if (said.action === "back") leave();
+      else another();
     };
-    return (
-      <View style={styles.root}>
-        {title}
-        <Text accessibilityRole="header" style={[styles.title, { textAlign: "center" }]}>{problem.title}</Text>
-        <Text accessibilityRole="alert" style={styles.body}>{problem.message}</Text>
-        <Button label={problem.actionLabel} busy={busy} onPress={act} style={{ marginTop: space.lg, alignSelf: "stretch" }} />
-        {problem.action === "new-invite" && !account ? <Button label="I already have an account" kind="secondary" onPress={() => router.replace("/sign-in")} style={{ marginTop: space.sm, alignSelf: "stretch" }} /> : null}
-        {problem.action !== "back" ? <Button label={account ? "Back to Servant" : "Back"} kind="link" onPress={leave} style={{ marginTop: 8 }} /> : null}
-      </View>
-    );
+    return <View style={styles.center}>
+      <Text accessibilityRole="header" style={[styles.title, styles.centered]}>{said.title}</Text>
+      <Text accessibilityRole="alert" style={[styles.body, styles.centered]}>{said.message}</Text>
+      <Button label={said.actionLabel} busy={busy} onPress={act} style={styles.wideAction} />
+      {said.action !== "back" ? <Button label={account ? "Back to Servant" : "Back"} kind="link" onPress={leave} style={styles.after} /> : null}
+    </View>;
   }
-  if (askName) {
-    const submit = () => name.trim() && run(name.trim());
-    return (
-      <KeyboardAvoidingView style={styles.form} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-        <ScrollView contentContainerStyle={styles.formContent} keyboardShouldPersistTaps="handled">
-        {title}
-        <Text accessibilityRole="header" style={styles.title}>Join workspace</Text>
-        <Text style={styles.label}>Your name</Text>
-        <TextInput
-          accessibilityLabel="Your name"
-          value={name}
-          onChangeText={(t) => { setName(t); setNameError(null); }}
-          placeholder="Your full name"
-          placeholderTextColor={colors.muted}
-          style={styles.input}
-          autoFocus
-          autoComplete="name"
-          textContentType="name"
-          returnKeyType="join"
-          onSubmitEditing={submit}
-        />
-        {nameError ? <Text accessibilityRole="alert" style={styles.error}>{nameError}</Text> : null}
-        <Button label="Join workspace" onPress={submit} busy={busy} disabled={!name.trim()} style={{ marginTop: space.lg }} />
-        {nameError ? <Button label="I already have an account" kind="link" onPress={() => router.replace("/sign-in")} style={{ marginTop: 8 }} /> : null}
-        </ScrollView>
-      </KeyboardAvoidingView>
-    );
+  if (!link) return <View style={styles.center}>
+    <ServeLoader size="large" />
+    <Text style={[styles.body, styles.centered]}>Opening your link…</Text>
+  </View>;
+
+  const page = (children: React.ReactNode) => <KeyboardAvoidingView style={[styles.root, { paddingTop: insets.top }]} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+    <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">{children}</ScrollView>
+  </KeyboardAvoidingView>;
+
+  if (step === "approve") return page(<>
+    <Text accessibilityRole="header" style={styles.title}>Sign in from your other device</Text>
+    <Text style={styles.body}>{`Approve this device where you're already signed in to ${team}.`}</Text>
+    <ApproveFromPhone workspace={{ server: server ?? "", serverKey: key ?? "", discovery }} device={deviceLabel()} onSignedIn={a => { suggestEmail(email); signedIn(a); }}>
+      <Button label="Back" kind="link" onPress={() => setStep("form")} style={styles.after} />
+    </ApproveFromPhone>
+  </>);
+
+  if (step === "code") {
+    const ready = digits.length === 6;
+    const submit = () => { const made = { challenge, code: digits }; setProof(made); void join(made); };
+    return page(<>
+      <Text accessibilityRole="header" style={styles.title}>Enter your code</Text>
+      <Text style={styles.body}>{`We sent a six-digit code to ${email}. It works for ten minutes.`}</Text>
+      <Text style={styles.label}>Code</Text>
+      <TextInput testID="join-code" accessibilityLabel="Six-digit code" value={digits} onChangeText={t => { setDigits(t.replace(/\D/g, "").slice(0, 6)); setEmailError(null); }} placeholder="123456" placeholderTextColor={colors.muted}
+        style={styles.input} autoFocus keyboardType="number-pad" autoComplete="one-time-code" textContentType="oneTimeCode" returnKeyType="join" onSubmitEditing={() => ready && submit()} />
+      {emailError ? <Text accessibilityRole="alert" style={styles.error}>{emailError}</Text> : null}
+      <Button label="Continue" onPress={submit} busy={busy} disabled={!ready} style={styles.action} />
+      <Button label="Use another email or send a new code" kind="link" onPress={() => { setEmailError(null); setStep("form"); }} style={styles.after} />
+    </>);
   }
-  return (
-    <View style={styles.root}>
-      {title}
-      <ServeLoader size="large" />
-      <Text style={[styles.body, { marginTop: 16 }]}>{existing ? "Signing in…" : "Joining…"}</Text>
+
+  const legal = termsLinks(link.serverUrl);
+  const ready = !!legal && agreed.length === TERMS_CHECKS.length && (!askName || !!name.trim()) && (!askEmail || /\S+@\S+\.\S+/.test(email.trim()));
+  const submit = () => { if (ready && !busy) void (askEmail ? sendCode() : join()); };
+  const toggle = (id: string) => setAgreed(a => a.includes(id) ? a.filter(x => x !== id) : [...a, id]);
+  return page(<>
+    <Text accessibilityRole="header" style={styles.title}>{signIn ? `Sign in to ${team}` : `Join ${team}`}</Text>
+    {link.name ? <Text testID="join-as" style={styles.body}>{signIn ? `You'll be signed in as ${link.name}.` : `You'll join as ${link.name}.`}</Text> : null}
+    {askEmail ? <>
+      <Text style={styles.label}>Work email</Text>
+      <TextInput testID="join-email" accessibilityLabel="Work email" value={email} onChangeText={t => { setEmail(t); setEmailError(null); }} placeholder="you@example.gov" placeholderTextColor={colors.muted}
+        style={styles.input} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" autoComplete="email" textContentType="emailAddress" returnKeyType="next" onSubmitEditing={submit} />
+      {emailError ? <Text accessibilityRole="alert" style={styles.error}>{emailError}</Text> : <Text style={styles.hint}>{"We'll email you a code to confirm it's you."}</Text>}
+    </> : null}
+    {askName ? <>
+      <Text style={styles.label}>Your name</Text>
+      <TextInput testID="join-name" accessibilityLabel="Your name" value={name} onChangeText={t => { setName(t); setNameError(null); setTaken(false); }} placeholder="First and last name" placeholderTextColor={colors.muted}
+        style={styles.input} autoComplete="name" textContentType="name" maxLength={80} returnKeyType="join" onSubmitEditing={submit} />
+      {nameError ? <Text accessibilityRole="alert" style={styles.error}>{nameError}</Text> : null}
+      {taken ? <Button label="That's me. Sign in from my other device" kind="link" onPress={() => setStep("approve")} style={styles.start} /> : null}
+      {taken && proof ? <Button label="Use another work email" kind="link" onPress={() => { setProof(undefined); setWantsEmail(true); setWantsName(false); setTaken(false); setNameError(null); }} style={styles.start} /> : null}
+    </> : null}
+    <View style={styles.checks}>
+      {TERMS_CHECKS.map(c => {
+        const on = agreed.includes(c.id);
+        return <Pressable key={c.id} testID={`agree-${c.id}`} accessibilityRole="checkbox" aria-checked={on} accessibilityState={{ checked: on }} accessibilityLabel={c.label} accessibilityHint={c.detail} onPress={() => toggle(c.id)} style={({ pressed }) => [styles.check, pressed && pressedDim]}>
+          <CheckBox on={on} style={styles.box} />
+          <View style={styles.checkText}>
+            <Text style={styles.checkLabel}>{c.label}</Text>
+            <Text style={styles.checkDetail}>{c.detail}</Text>
+          </View>
+        </Pressable>;
+      })}
     </View>
-  );
+    {legal ? <View style={styles.links}>
+      <Link href={legal.terms} target="_blank" style={styles.link}>Terms of Service</Link>
+      <Link href={legal.privacy} target="_blank" style={styles.link}>Privacy policy</Link>
+    </View> : <Text accessibilityRole="alert" style={styles.error}>{"Couldn't find your server's terms. Ask for a new link."}</Text>}
+    <Button testID="join" label={askEmail ? "Email me a code" : signIn ? "Agree and sign in" : "Agree and join"} onPress={submit} busy={busy} disabled={!ready} style={styles.action} />
+    <Button label="Cancel" kind="link" onPress={leave} style={styles.after} />
+  </>);
 }
 
 const useStyles = createThemedStyles(({ colors, controls }) => StyleSheet.create({
-  root: { flex: 1, alignItems: "center", justifyContent: "center", padding: space.side, backgroundColor: colors.background, width: "100%", maxWidth: 480, alignSelf: "center" },
-  form: { flex: 1, backgroundColor: colors.background },
-  formContent: { padding: space.side, paddingVertical: space.lg, width: "100%", maxWidth: 480, alignSelf: "center" },
-  title: { ...typography.heading, color: colors.ink },
-  body: { ...typography.body, marginTop: space.xs, color: colors.muted, textAlign: "center" },
-  left: { textAlign: "left", color: colors.muted },
-  links: { flexDirection: "row", flexWrap: "wrap", gap: space.md, marginTop: space.xs },
-  link: { ...typography.caption, color: colors.blue, textDecorationLine: "underline", paddingVertical: space.sm, minHeight: 44 },
+  root: { flex: 1, backgroundColor: colors.background },
+  page: { padding: space.side, paddingTop: space.xl, paddingBottom: space.xxl, width: "100%", maxWidth: 480, alignSelf: "center" },
+  center: { flex: 1, alignItems: "center", justifyContent: "center", padding: space.side, backgroundColor: colors.background, width: "100%", maxWidth: 480, alignSelf: "center" },
+  centered: { textAlign: "center" },
+  title: { ...typography.title, color: colors.ink },
+  body: { ...typography.body, marginTop: space.xs, color: colors.muted },
   label: { ...typography.label, marginTop: space.lg, color: colors.ink },
+  hint: { ...typography.caption, marginTop: space.xs, color: colors.muted },
   input: { ...controls.input, marginTop: space.xs },
-  error: { ...typography.caption, marginTop: space.sm, color: colors.red },
-  check: { flexDirection: "row", gap: space.sm, marginTop: space.md, paddingVertical: space.xs },
+  error: { ...typography.caption, marginTop: space.xs, color: colors.red },
+  checks: { marginTop: space.md },
+  check: { flexDirection: "row", gap: space.sm, paddingVertical: space.sm },
+  checkText: { flex: 1, minWidth: 0 },
   box: { marginTop: 1 },
-  checkLabel: { ...typography.body, fontWeight: "600", color: colors.ink },
-  checkDetail: { ...typography.caption, marginTop: 2, color: colors.muted },
+  checkLabel: { ...typography.bodyStrong, color: colors.ink },
+  checkDetail: { ...typography.caption, marginTop: space.xxs, color: colors.muted },
+  links: { flexDirection: "row", flexWrap: "wrap", columnGap: space.lg, marginTop: space.xs },
+  link: { ...typography.caption, ...linkUnderline, color: colors.blue, paddingVertical: space.sm, minHeight: 44 },
+  action: { marginTop: space.md },
+  wideAction: { marginTop: space.lg, alignSelf: "stretch" },
+  start: { alignSelf: "flex-start", marginLeft: -space.side },
+  after: { marginTop: space.xs },
 }));

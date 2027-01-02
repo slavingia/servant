@@ -31,7 +31,7 @@ export const landingPage = ({ footer, theme } = {}) => publicPage("Servant — a
 <p>Servant gives public servants an agent they can ask for help, alongside channels, direct messages, files and voice memos. Your team runs the server and decides who can join.</p>
 <p><a class="button" href="/join">Join your team</a></p>
 <h2>Start with an invite</h2>
-<p>Ask your team for a Servant invite link. Install the app using the download link your team provides, then open your invite. You can also paste it into the app after choosing <strong>I'm new here</strong>.</p>
+<p>Ask your team for a Servant invite link. Install the app using the download link your team provides, then open your invite. You can also paste it into the app.</p>
 <h2>Run it yourself</h2>
 <p>Servant is free, open-source software under CC0. A team needs to run a Servant server on a Mac or Linux computer and send invitations. See the <a href="https://github.com/slavingia/servant#quickstart">setup guide</a>.</p>
 <p>Servant is an independent open-source project and is not affiliated with any government agency. <a href="/why">Why we built it</a>.</p>
@@ -43,7 +43,7 @@ export function supportPage({ contactEmail, footer, theme } = {}) {
 <h1>Servant support</h1>
 <p>For help with the app, accessibility, or a bug, ${contact ? `email ${contact}` : "ask the administrator of your team’s server"}. Include your device, app version and what happened. Do not include passwords, invite links or private messages.</p>
 <h2>Joining your team</h2>
-<p>Your team runs its own server and sends you an invite. Open Servant, choose <strong>I'm new here</strong>, paste the invite link and tap <strong>Continue</strong>. Read the terms, check the three boxes, tap <strong>Agree and join</strong>, then enter your name.</p>
+<p>Your team runs its own server and sends you an invite. Open Servant, paste the invite link and tap <strong>Continue</strong>. Enter your name, read the terms, check the three boxes and tap <strong>Agree and join</strong>.</p>
 <p>If your name is already taken, add an initial. If you already belong to this team, link your new device from <strong>Settings → Link a computer</strong> on a device where you are signed in.</p>
 <h2>Server access</h2>
 <p>Ask your team's server administrator about invitations, membership, server availability and access to team content.</p>

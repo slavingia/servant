@@ -518,6 +518,22 @@ test("the join link works for many people, asks each for a name, and a fresh lin
   assert.equal((await api("POST", "/v1/pair", { body: { terms: ACCEPT, code: next, name: "Ivy" } })).status, 201);
 });
 
+test("a link says what it is for before anyone joins, only to someone who has it", async () => {
+  const preview = async code => { const r = await api("POST", "/v1/pair/preview", { body: { code } }); return [r.status, r.json.error?.code ?? r.json]; };
+  const { code } = mod.joinLink({ fresh: true }), team = (await api("GET", "/v1/server")).json.name;
+  assert.deepEqual(await preview(code), [200, { team, signIn: false, name: "", needsEmail: false }], "the team link asks for a name");
+  const own = mod.createInvite({ name: "Preview Pat" });
+  assert.deepEqual(await preview(own), [200, { team, signIn: false, name: "Preview Pat", needsEmail: false }]);
+  const pat = await api("POST", "/v1/pair", { body: { terms: ACCEPT, code: own } });
+  assert.equal(pat.status, 201, "asking first used nothing up");
+  assert.deepEqual(await preview(own), [403, "invite_used"]);
+  const again = mod.createInvite({ userId: pat.json.user.id });
+  assert.deepEqual(await preview(again), [200, { team, signIn: true, name: "Preview Pat", needsEmail: false }]);
+  assert.deepEqual(await preview("ZZZZZ-ZZZZZ"), [403, "invalid_invite"]);
+  const plain = await fetch(`${base}/v1/pair/preview`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }) });
+  assert.equal(plain.status, 426, "never outside the encrypted connection");
+});
+
 // config.json is re-read per request; set work hours for one test.
 test("@agent with real work opens a shared agent chat with the request, linked from the thread", async () => {
   const ana = await pair("owner", "Work Ana");

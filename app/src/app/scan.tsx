@@ -3,7 +3,7 @@ import { Linking, StyleSheet, Text, View } from "react-native";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { router, useLocalSearchParams } from "expo-router";
 import { Button } from "../components/Button";
-import { parseInvite } from "../lib/invite";
+import { pairHref, parseInvite } from "../lib/invite";
 import { parseDeviceLink } from "../lib/device-link";
 import { scanOptions } from "../lib/scan-mode";
 import { useSession } from "../lib/session";
@@ -54,7 +54,7 @@ export default function Scan() {
             return;
           }
           done.current = true;
-          router.replace({ pathname: "/pair", params: { code: invite.code, key: invite.serverKey ?? "", d: invite.discovery ?? "", server: invite.server ?? "" } });
+          router.replace(pairHref(invite));
         }}
       />
       <View style={styles.hint}>

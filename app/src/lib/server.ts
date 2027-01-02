@@ -302,6 +302,28 @@ export function deviceLabel() {
 
 export type SignInLinkStatus = { status: "live" | "used" | "expired"; createdAt: number; expiresAt: number; usedAt?: number; device?: string };
 
+/** What an invite or sign-in link is for. `known` is false when the server is from before it could say. */
+export type InvitePreview = { serverUrl: string; known: boolean; team: string; signIn: boolean; name: string; needsEmail: boolean };
+
+export async function previewInvite(invite: Invite): Promise<InvitePreview> {
+  if (!validServerKey(invite.serverKey)) throw new ServerError("This invite needs an encryption key. Ask your admin for a new invite.", 0, "encryption_required");
+  const serverUrl = invite.discovery ? await discover(invite.discovery) : trim(invite.server!);
+  let res: SecureResponse;
+  try {
+    res = await secureFetch(serverUrl, invite.serverKey, "/v1/pair/preview", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: invite.code }) });
+  } catch {
+    throw new ServerError("The server isn't reachable right now");
+  }
+  if (res.ok) {
+    const said = await res.json();
+    return { serverUrl, known: true, team: String(said.team || ""), signIn: said.signIn === true, name: String(said.name || ""), needsEmail: said.needsEmail === true };
+  }
+  const error = await readError(res);
+  // These are about the link. Anything else is an older server that has no such question: joining asks as it goes.
+  if (/^(invite_|invalid_invite$|rate_limited$|encryption_required$)/.test(error.code)) throw error;
+  return { serverUrl, known: false, team: "", signIn: false, name: "", needsEmail: false };
+}
+
 // Email code sign-in: `emailChallenge` comes from sendEmailCode, `emailCode` is what the person typed.
 export type EmailProof = { challenge: string; code: string };
 export async function sendEmailCode(invite: Invite, email: string): Promise<{ challenge: string; email: string }> {

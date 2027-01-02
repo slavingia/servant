@@ -11,7 +11,7 @@ import { ProjectCredit } from "./ProjectCredit";
 
 // The Mac app's first screen: already use Servant on your phone? Approve this
 // Mac there. Otherwise paste a sign-in link or the team's invite.
-export function DesktopSignIn({ workspace, onUseInvite, device = "Mac" }: { workspace: DesktopWorkspace; onUseInvite: () => void; device?: "Mac" | "Browser" }) {
+export function DesktopSignIn({ workspace, onUseLink, device = "Mac" }: { workspace: DesktopWorkspace; onUseLink: () => void; device?: "Mac" | "Browser" }) {
   const styles = useStyles();
   const { setAccount } = useSession();
   const insets = useSafeAreaInsets();
@@ -21,8 +21,7 @@ export function DesktopSignIn({ workspace, onUseInvite, device = "Mac" }: { work
         <Text accessibilityRole="header" style={styles.title}>{device === "Mac" ? "Sign in on your Mac" : "Sign in to Servant"}</Text>
         <ApproveFromPhone side key={`${workspace.server}:${workspace.serverKey}:${workspace.discovery}`} workspace={workspace} device={device}
           onSignedIn={account => { setAccount(account); router.replace(landingHref(account.features ? normalizeFeatures(account.features) : ALL_FEATURES)); }} />
-        <Button label="Use sign-in link" kind="secondary" onPress={() => router.push("/sign-in")} style={styles.alt} />
-        <Button label="Join with invite" kind="link" onPress={onUseInvite} />
+        <Button label="Use a link instead" kind="secondary" onPress={onUseLink} style={styles.alt} />
       </ScrollView>
       <ProjectCredit />
     </View>
