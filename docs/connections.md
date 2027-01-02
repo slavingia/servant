@@ -77,7 +77,7 @@ Each variable is there twice, as `NAME` and as `SERVANT_OWN_NAME`. The agent's h
 
 **What the agent is told.** Each turn's instructions say what its commands have ("Your commands have this person's own GitHub token in GH_TOKEN and GITHUB_TOKEN (connected as @pat). Use it; don't use any other GitHub login.") and how to ask for what is missing: by writing `[[connect:github]]` on its own line. The server turns that line into the form and takes the marker out of the text; a type nobody defined is dropped. In a channel there is no form, so the agent is only told what it has.
 
-**Hiding.** Before anything the agent writes is stored or sent (reply text as it streams and when it ends, progress steps, an approval's command, a reply in a channel, a wiki page), the person's saved values and anything shaped like a known token are replaced with `[hidden]`. The same is done when a chat's history is read back from the agent.
+**Hiding.** Before anything the agent writes is stored or sent (reply text as it streams and when it ends, progress steps, an approval's command, a reply in a channel), the person's saved values and anything shaped like a known token are replaced with `[hidden]`. The same is done when a chat's history is read back from the agent.
 
 **Entitlements still apply.** A person's own GitHub token is the access; the entitlement is the permission. With `agentCapabilities` on, GitHub read and write are still asked for and granted as before, and with the network gate on, a host is still reached only through an entitlement that person holds.
 

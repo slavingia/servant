@@ -140,7 +140,7 @@ test('a removed part says so to an app from before it was removed, whatever conf
   configure({ social: true, secureInbox: true });
   assert.deepEqual(await me(), ALL_ON);
   for (const [route, options] of [['/v1/social'], ['/v1/social/posts'], ['/v1/social/replies', { method: 'POST', body: { text: 'Hello' } }]]) await refused(route, 'social media', options);
-  for (const [address, name] of [['file-drop', 'file drop'], ['feedback', 'feedback'], ['code-requests', 'code requests'], ['inbox', 'Cases'], ['recordings', 'Notetaker'], ['todos', 'the log'], ['log/timeline', 'the log'], ['work-log', 'the log'], ['saved-messages', 'saved messages']]) await refused(`/v1/${address}`, name);
+  for (const [address, name] of [['file-drop', 'file drop'], ['feedback', 'feedback'], ['code-requests', 'code requests'], ['inbox', 'Cases'], ['recordings', 'Notetaker'], ['todos', 'the log'], ['log/timeline', 'the log'], ['work-log', 'the log'], ['saved-messages', 'saved messages'], ['documents', 'Documents'], ['wiki', 'Documents'], ['lexicon', 'abbreviations']]) await refused(`/v1/${address}`, name);
   const contact = await fetch(base + '/contact');
   assert.equal(contact.status, 410); assert.match(await contact.text(), /This page is closed/, 'a visitor with a saved link is told in words');
   assert.equal((await request('/v1/social', { who: 'nobody' })).status, 401, 'only people on the server are answered');

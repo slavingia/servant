@@ -35,7 +35,6 @@ export const DESTINATIONS: Destination[] = [
   { id: "connections", label: "Connections", icon: "plug", path: "/connections", group: "team", settings: "Tools your agent signs in to as you", detail: "Your own logins for the tools your agent works with", keywords: "connections connect credentials token tokens github jira api key personal access login secrets tools" },
   { id: "tokens", label: "Access tokens", icon: "code", path: "/access-tokens", group: "team", settings: "Use Servant from a script or a shell", detail: "Use Servant from a script or a shell, without the app", keywords: "access token tokens personal pat api key script shell powershell curl terminal command line automation windows" },
   { id: "invite", label: "Invite people", icon: "addPerson", path: "/invite", group: "team", needs: "people", owner: true, detail: "Share an invite to your server", keywords: "people invite join link teammates" },
-  { id: "documents", label: "Documents", icon: "book", path: "/documents", group: "team", detail: "Architecture, security and other documents for each project, the team's pages, and the abbreviations that expand as you type", keywords: "documents docs wiki pages specs architecture security design decisions notes knowledge handbook guide text shortcuts abbreviations lexicon glossary expand" },
   { id: "usage", label: "Agent usage", icon: "clock", path: "/usage", group: "team", settings: "How much each person uses the agent", detail: "How much each person uses the agent", keywords: "agent usage tokens cost" },
 ];
 

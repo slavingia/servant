@@ -32,7 +32,6 @@ could not be saved"). People see no difference otherwise: an edited message show
 | An agent turn **ends** | the full approval record (what the agent asked to run, and the person's allow or deny decision) and the names, types and sizes of what was attached, which used to be blanked |
 | A **project file or project** is deleted | moved into `project-files/.removed/`, out of view and out of every listing |
 | A **live prototype is discarded**, or its chat deleted ([live-prototyping.md](live-prototyping.md#merge)) | not in the archive: the code changed in the chat is committed to the chat's branch (`live/<short>`) in the project's repository, and the branch stays. If it cannot be committed the folder is left in place and the chat says so |
-| A **document** (formerly wiki page) is edited or deleted | its title and Markdown text as they were, who last wrote them, who changed or deleted the page, when. Moving a page under another changes neither, so it archives nothing |
 
 The archive lives in `messages.db` (`records_archive`, `records_archive_files`). It cannot be edited or erased through SQL:
 triggers refuse `UPDATE` and `DELETE`. Each entry also carries the hash of the one before it and its own hash, so a change made
@@ -41,6 +40,8 @@ by someone with direct access to the file is **detectable**.
 ## For the records officer
 
 Cases, the public inbox, was removed. What it kept stays in `inbox.db`, unchanged: visitors' conversations, team notes, files, tasks and activity, with SQL triggers that still refuse changing or removing them. Nothing in the app opens it any more, so keep `inbox.db` and `inbox-key` in backups and read them with a SQLite tool when a request needs them.
+
+Documents and its abbreviations were removed. Every page stays in `messages.db` in `wiki_pages`, including private ones, and abbreviations in `text_shortcuts` and `project_glossary`. Shared project pages were also copied into the project's files ([projects.md](projects.md#documents-before-they-were-removed)). To read a page: `sqlite3 messages.db "SELECT title, body FROM wiki_pages"`.
 
 Notetaker, the Log and Saved were removed too, and what they kept also stays, unchanged and out of sight. Saved messages and their work notes are in `messages.db` (`saved_messages`, `saved_message_completions`), log entries and their history in the same file (`todos` and the tables starting `todo_`), and recordings with their transcripts and notes in the `recordings` folder. The triggers that refuse changing or removing completed work are still in those files. Include them in backups.
 

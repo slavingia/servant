@@ -156,10 +156,6 @@ function SessionNavigation() {
         <Stack.Screen name="chat/[id]" options={{ title: "", ...sidebarScreen }} />
         {/* Where a share from another app lands (share.tsx); the share waits natively through sign-in. */}
         <Stack.Screen name="share" options={{ title: "Send to agent", ...childScreen }} />
-        <Stack.Screen name="documents" options={{ title: "Documents", ...sidebarScreen }} />
-        <Stack.Screen name="wiki" options={{ title: "Documents", ...sidebarScreen }} />
-        {/* Where Text shortcuts used to be; it redirects to the wiki's Abbreviations page. */}
-        <Stack.Screen name="lexicon" options={{ title: "Documents", ...sidebarScreen }} />
         <Stack.Screen name="notifications" options={{ title: "Notifications", ...childScreen }} />
         <Stack.Screen name="entitlements" options={{ title: "Entitlements", ...childScreen }} />
         <Stack.Screen name="connections" options={{ title: "Connections", ...childScreen }} />
