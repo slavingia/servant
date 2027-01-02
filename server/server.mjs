@@ -27,7 +27,7 @@ import { whyPage } from "./why-page.mjs";
 import { termsPage } from "./terms-page.mjs";
 import { createEmailVerifier, commandSender, emailSettings, emailSetupWarning, normalizeEmail } from "./email-verify.mjs";
 import { createSessions } from "./session-expiry.mjs";
-import { CALLBACK_PATH, createSignIn, personFor, signInSettings, signInWarning } from "./oidc.mjs";
+import { CALLBACK_PATH, EVENTS_PATH, createSignIn, personFor, signInSettings, signInWarning } from "./oidc.mjs";
 import { signedInPage } from "./signed-in-page.mjs";
 import http from "node:http";
 import crypto from "node:crypto";
@@ -396,6 +396,13 @@ function readBody(req, limit = MAX_BODY) {
   });
 }
 
+// A body that isn't JSON, such as a signed event.
+async function readText(req, limit = 64 * 1024) {
+  const chunks = []; let size = 0;
+  for await (const c of req) { if ((size += c.length) > limit) throw requestError(413, "too_long", "That is too long"); chunks.push(c); }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
 // Why an invite can't be used right now, or null if it can. The wording tells the person
 // what to do next: a sign-in link is made on their other device, a team link by whoever invited them.
 function inviteProblem(invite, users) {
@@ -517,6 +524,24 @@ function revokeDevice(device) {
   device.revokedAt = now();
   delete device.push;
   delete device.pushPresence;
+}
+// Something happened to the account a person signs in with: every device of theirs, and every access token, from before
+// it stops. What they signed in on afterwards stays, so the same event arriving late or twice does no harm.
+function endSignIns({ issuer, sub, kind, why, at }, provider, cfg) {
+  const found = mutateState(state => {
+    const person = Object.values(activeUsers(state)).find(u => u.signIn?.issuer === issuer && u.signIn.sub === sub);
+    if (!person) return null;
+    const old = Object.values(state.devices).filter(d => d.userId === person.id && !d.revokedAt && d.createdAt <= at);
+    for (const d of old) revokeDevice(d);
+    return { person, devices: old.length };
+  });
+  if (!found) return;
+  const tokens = accessTokens().list(found.person.id).filter(t => t.state === "active" && t.createdAt <= at);
+  for (const t of tokens) accessTokens().revoke(t.id, found.person.id, "server");
+  console.log(`[servant] ${provider.name}: ${kind}. ${found.devices} device(s) and ${tokens.length} access token(s) signed out`);
+  if (!found.devices && !tokens.length) return;
+  try { notify(found.person, `${provider.name} told this server that ${why}, so you were signed out of Servant everywhere.${tokens.length ? " Your access tokens were stopped too." : ""} If that wasn't you, secure your ${provider.name} account.`, [], cfg); }
+  catch (error) { console.error("[servant] sign-in event notice", error.message); }
 }
 // A removed person keeps their record (name on old messages, their projects and chats) but is
 // no longer a member: every device signed out, and they vanish from people, search, mentions
@@ -1591,6 +1616,22 @@ async function handle(req, res, cfg) {
     const page = signedInPage({ back, webUrl: cfg.webUrl, theme: cfg.theme });
     res.writeHead(page.status, { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff", ...page.headers });
     return res.end(page.body);
+  }
+
+  // Login.gov says something happened to an account. It is signed by them, so anyone may call this. 202 for what it
+  // doesn't act on too: Login.gov only needs to know it arrived (RFC 8935).
+  if (method === "POST" && url.pathname === EVENTS_PATH) {
+    const provider = signInSettings(cfg, DATA_DIR);
+    if (!provider.on || provider.problem) return fail(res, 404, "not_found", "This server doesn't use a sign-in provider");
+    let ended;
+    try { ended = await signIns.events(await readText(req), provider); }
+    catch (error) {
+      if (error.status) return fail(res, error.status, "too_long", error.message);
+      console.error("[servant] a sign-in event was refused:", error?.message || error);
+      return send(res, 400, { err: "invalid_request", description: "The event could not be confirmed" });
+    }
+    for (const event of ended) endSignIns(event, provider, cfg);
+    return send(res, 202, undefined);
   }
 
   // What an invite is for, before anyone agrees to anything: the team, whose invite it is, and what the app has to ask.
