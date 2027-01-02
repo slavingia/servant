@@ -5,16 +5,16 @@ flowchart TB
     subgraph API["API release (immutable, switched by deploy.mjs)"]
       ST["Secure transport<br/>P-256 ECDH + HKDF + AES-GCM<br/>2-min timestamp, replay checks"]
       AU["Auth: device bearer token<br/>SHA-256 hash stored<br/>roles owner / member, agent tiers"]
-      MS["Messaging, files, voice memos,<br/>projects, wiki"]
+      MS["Chats, files, projects,<br/>live previews"]
       GATE["Warn-before-save checks<br/>PII + business-info filters"]
       RP["Records preservation<br/>(when enabled)"]
     end
-    WK["Durable worker<br/>channel agent turns + push<br/>(swapped by worker-swap.sh)"]
+    WK["Durable worker<br/>agent turns + push<br/>(swapped by worker-swap.sh)"]
     subgraph DATA["Data directory (gitignored, not encrypted by Servant)"]
       K["transport-key (0600)<br/>never leaves the Mac"]
       CFG["config.json<br/>adminKey"]
-      DB["SQLite: messages, agent-turns,<br/>chat-media, recordings, inbox,<br/>usage (token counts only)"]
-      FS["chat-files,<br/>recording audio"]
+      DB["SQLite: messages, agent-turns,<br/>chat-media,<br/>usage (token counts only)"]
+      FS["chat-files"]
     end
     HO["mote, full home<br/>one process per reply"]
     HM["mote, member home<br/>no tools, no memory"]
@@ -28,6 +28,6 @@ flowchart TB
   AU -.reads.-> CFG
   MS -- "agent turn" --> HO & HM & HR
   WK --> DB
-  WK -- "channel turns" --> HO & HM
+  WK -- "agent turns" --> HO & HM
   classDef key fill:#ffebee,stroke:#c62828,color:#000;
   class K,CFG key;
