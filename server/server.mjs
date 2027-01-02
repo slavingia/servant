@@ -886,12 +886,12 @@ function liveStillAllowed({ chatId, userId, deviceId }) {
 /** `{ frame: "desktop" }` for a project whose app is made for a wide screen, so the preview is shown wide; nothing for a phone app. */
 const liveFrameOf = project => (project && liveSettings(project)?.frame === "desktop" ? { frame: "desktop" } : {});
 /** What the app shows for a chat's live prototype. `ended` chats (merged, discarded) have no development server. */
-function liveView(chat, viewer, cfg) {
+function liveView(chat, viewer, cfg, changed = null) {
   const project = projectFor(viewer, chat.projectId);
   const ended = chat.live.status !== "open";
   const at = ended ? { state: chat.live.status } : live(cfg).status(chat.id);
   const may = liveMay(chat, viewer, project);
-  return { ...at, branch: chat.live.branch, workflow: project?.workflow || "main", ...(project ? { projectName: project.name } : {}), ...liveFrameOf(project), canMerge: !ended && may.merge, canDiscard: !ended && may.discard,
+  return { ...at, branch: chat.live.branch, workflow: project?.workflow || "main", ...(project ? { projectName: project.name } : {}), ...liveFrameOf(project), canMerge: !ended && may.merge, canDiscard: !ended && may.discard, ...(!ended && typeof changed === "boolean" ? { changed } : {}),
     ...(!ended && !may.merge ? { mergeNeeds: may.needs } : {}), ...(chat.live.result ? { result: chat.live.result } : {}), ...(!ended && chat.live.failed ? { failed: chat.live.failed } : {}) };
 }
 /**
@@ -1896,14 +1896,17 @@ async function handleLive(req, res, { chat, viewer, device, parts, method, cfg, 
   if (chat.mode !== "live" || !chat.live) return fail(res, 404, "not_found", "This chat is not prototyping an app");
   const project = projectFor(viewer, chat.projectId);
   if (!project) return fail(res, 404, "not_found", "That project is no longer available");
-  if (method === "GET" && parts.length === 4) return send(res, 200, { live: liveView(chat, viewer, cfg) });
+  // Whether there is anything to land yet, for the button that lands it. Left out when it can't be told.
+  const changed = () => liveOpen(chat) ? live(cfg).changed(chat.id) : null;
+  if (method === "GET" && parts.length === 4) { const has = await changed(); return send(res, 200, { live: liveView(readState().chats[chat.id] || chat, viewer, cfg, has) }); }
   if (method === "POST" && parts[4] === "open" && parts.length === 5) {
     await readAuthorizedBody(req);
     if (!liveOpen(chat)) return send(res, 200, { live: liveView(chat, viewer, cfg) });
     if (!liveSettings(project)) return fail(res, 409, "live_unavailable", `${project.name} no longer says how to run its app`);
     live(cfg).open(chat.id, project);
+    const has = await changed();
     const grant = live(cfg).grant(chat.id, { userId: viewer.id, deviceId: device?.id || "" });
-    return send(res, 200, { live: { ...liveView(chat, viewer, cfg), ...(grant ? { path: grant.path, url: `${publicOrigin(cfg)}${grant.path}`, expiresAt: grant.expiresAt } : {}) } });
+    return send(res, 200, { live: { ...liveView(readState().chats[chat.id] || chat, viewer, cfg, has), ...(grant ? { path: grant.path, url: `${publicOrigin(cfg)}${grant.path}`, expiresAt: grant.expiresAt } : {}) } });
   }
   const finishing = method === "POST" && parts.length === 5 && (parts[4] === "merge" || parts[4] === "discard");
   if (finishing) {

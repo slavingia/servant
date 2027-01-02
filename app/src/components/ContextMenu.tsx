@@ -1,7 +1,8 @@
 // A right-click menu for the browser and the Mac app (docs/design-system.md, "Menus"). A mouse or trackpad gets the
 // actions a long press opens on a phone, at the pointer, instead of the browser's Back, Reload and Inspect. Touch
 // screens never see it. Selected text and links keep the browser's own menu, so copying a phrase or opening a link
-// in a new tab still works, and so does a right-click with Shift held.
+// in a new tab still works, and so does a right-click with Shift held. The same menu opens under a ••• button, on any
+// screen: `openAt`. Its rows are then 44 points tall for a finger.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Modal, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { radius, space, typography, useTheme, createThemedStyles } from "../lib/theme";
@@ -54,8 +55,9 @@ export function useContextMenu() {
       },
     } as object;
   }, [supported]);
+  const openAt = useCallback((at: { x: number; y: number }, items: ContextMenuItem[]) => setOpened({ ...at, items }), []);
   const menu = opened ? <ContextMenuView opened={opened} onClose={close} /> : null;
-  return { bind, menu, open: opened !== null, close };
+  return { bind, openAt, menu, open: opened !== null, close };
 }
 
 function ContextMenuView({ opened, onClose }: { opened: Opened; onClose: () => void }) {
@@ -63,6 +65,7 @@ function ContextMenuView({ opened, onClose }: { opened: Opened; onClose: () => v
   const { colors } = useTheme();
   const { width, height } = useWindowDimensions();
   const [size, setSize] = useState({ w: MENU_WIDTH, h: 0 });
+  const [touch] = useState(() => !contextMenuSupported());
   const refs = useRef<unknown[]>([]);
   const actions = opened.items.map((item, i) => ("label" in item ? i : -1)).filter(i => i >= 0);
   const focus = (index: number) => (refs.current[index] as { focus?: () => void } | null)?.focus?.();
@@ -94,7 +97,7 @@ function ContextMenuView({ opened, onClose }: { opened: Opened; onClose: () => v
           return (
             <Pressable key={item.label} ref={node => { refs.current[i] = node; }} role="menuitem" accessibilityLabel={item.label}
               onPress={() => { onClose(); item.onPress(); }}
-              style={state => [styles.item, ((state as { hovered?: boolean; focused?: boolean }).hovered || (state as { focused?: boolean }).focused) && styles.itemActive]}>
+              style={state => [styles.item, touch && styles.itemTouch, ((state as { hovered?: boolean; focused?: boolean }).hovered || (state as { focused?: boolean }).focused) && styles.itemActive]}>
               <Text style={[styles.label, item.destructive && { color: colors.red }]}>{item.label}</Text>
               {item.hint ? <Text style={styles.hint}>{item.hint}</Text> : null}
             </Pressable>
@@ -108,6 +111,7 @@ function ContextMenuView({ opened, onClose }: { opened: Opened; onClose: () => v
 const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   menu: { position: "absolute", width: MENU_WIDTH, paddingVertical: space.xs, outlineStyle: "none", backgroundColor: colors.background, borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.borderStrong, boxShadow: `0 10px 28px -6px ${colors.scrim}` } as object,
   item: { flexDirection: "row", alignItems: "center", gap: space.xs, paddingVertical: space.xxs, paddingHorizontal: space.sm, marginHorizontal: space.xxs, borderRadius: radius.sm, outlineStyle: "none" } as object,
+  itemTouch: { minHeight: 44 },
   itemActive: { backgroundColor: colors.subtle },
   label: { ...typography.body, color: colors.ink, flex: 1, minWidth: 0 },
   hint: { ...typography.meta, color: colors.muted },

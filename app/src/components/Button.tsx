@@ -17,6 +17,8 @@ type Props = {
   busy?: boolean;
   disabled?: boolean;
   compact?: boolean;
+  /** Says why, when it is pressed or only pointed at while disabled. Without it a disabled button does nothing. */
+  onWhy?: (pressed: boolean) => void;
   /** A small picture after the words, for a button that leaves the app ("Open github.com"). */
   icon?: AppIconName;
   /** The longest words this button says, when its words change as it is pressed ("Copy", then "Copied"). The button
@@ -26,18 +28,20 @@ type Props = {
   testID?: string;
 };
 
-export function Button({ label, accessibilityLabel, onPress, kind = "primary", busy, disabled, compact, icon, widest, style, testID }: Props) {
+export function Button({ label, accessibilityLabel, onPress, kind = "primary", busy, disabled, compact, onWhy, icon, widest, style, testID }: Props) {
   const styles = useStyles();
   const { colors } = useTheme();
   const off = disabled || busy;
+  const why = disabled && !busy ? onWhy : undefined;
   return (
     <Pressable
       testID={testID}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ disabled: !!off, busy: !!busy }}
-      disabled={!!off}
-      onPress={off ? undefined : onPress}
+      disabled={!!off && !why}
+      onPress={off ? why && (() => why(true)) : onPress}
+      onHoverIn={why && (() => why(false))}
       style={({ pressed }) => [styles.base, styles[kind], compact && styles.compact, off && (kind === "primary" && !busy ? styles.primaryOff : styles.off), pressed && !off && styles.pressed, style]}
     >
       {/* A busy button keeps its words where they are, unseen, with the spinner laid over them. Swapping the words

@@ -143,7 +143,7 @@ test("it stops after half an hour with no preview request and no agent turn, and
   f.later(29 * 60_000); await live.sweep();
   assert.equal(live.status("cht_idle").state, "running");
   f.later(2 * 60_000); await live.sweep();
-  assert.deepEqual(live.status("cht_idle"), { state: "stopped", stoppedFor: "idle", viewers: 0 });
+  assert.deepEqual(live.status("cht_idle"), { state: "stopped", stoppedFor: "idle", idleMinutes: 30, viewers: 0 });
   assert.equal(alive(pid), false, "the process is gone");
   assert.equal(live.ready("cht_idle"), true, "the worktree stays");
   // Opening the chat brings it back, without installing again.
@@ -152,6 +152,34 @@ test("it stops after half an hour with no preview request and no agent turn, and
   await until(live, "cht_idle", ["running"]);
   assert.equal(fs.existsSync(path.join(live.paths("cht_idle").worktree, "installed.txt")), false);
   assert.match(await page(live, live.grant("cht_idle", { userId: "usr_pat" }).token), /What do you need\?/);
+});
+
+test("whether there is anything to merge is what Merge itself would find, and looking writes nothing", async t => {
+  const f = fixture(t), live = f.make();
+  assert.equal(await live.changed("cht_new"), null, "no copy yet: it can't be told");
+  live.open("cht_new", f.project);
+  await until(live, "cht_new", ["running"]);
+  const { worktree } = live.paths("cht_new");
+  const now = () => live.changed("cht_new");
+  assert.equal(now(), now(), "two panels asking at once share one look");
+  assert.equal(await now(), false, "what the install left is ignored, and nothing else is there");
+  fs.writeFileSync(path.join(worktree, "app.txt"), "Pay now\n");
+  assert.equal(await now(), true, "a file the agent changed");
+  sh(worktree, "git", "-c", "user.name=Pat Tester", "-c", "user.email=pat@example.gov", "-c", "commit.gpgsign=false", "commit", "--quiet", "-am", "Along the way");
+  assert.equal(await now(), true, "committed along the way is still a change");
+  fs.writeFileSync(path.join(worktree, "app.txt"), "What do you need?\n");
+  assert.equal(await now(), false, "put back to what main has");
+  fs.mkdirSync(path.join(worktree, "screens")); assert.equal(await now(), false, "an empty folder is nothing to git");
+  fs.writeFileSync(path.join(worktree, "screens", "new.txt"), "x");
+  assert.equal(await now(), true, "a new file");
+  assert.ok(sh(worktree, "git", "status", "--porcelain").includes("?? screens/"), "it was not added");
+  assert.equal(sh(worktree, "git", "diff", "--cached", "--name-only"), "");
+  // Main moving on is not a change made here.
+  fs.rmSync(path.join(worktree, "screens"), { recursive: true });
+  fs.writeFileSync(path.join(f.checkout, "other.txt"), "x"); sh(f.checkout, "git", "add", "-A"); sh(f.checkout, "git", "commit", "--quiet", "-m", "Other"); sh(f.checkout, "git", "push", "--quiet", "origin", "HEAD:main");
+  sh(worktree, "git", "fetch", "--quiet", "origin");
+  assert.equal(await now(), false);
+  assert.equal((await live.merge("cht_new", f.project, { title: "x" })).error, "Nothing has changed yet, so there is nothing to merge", "and Merge agrees");
 });
 
 test("only so many run at once: one more waits while the others are in use, and takes the place of one that is not", async t => {
