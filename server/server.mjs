@@ -2254,8 +2254,7 @@ async function handle(req, res, cfg) {
 
   // ----- chats with the agent -----
   if (parts[1] !== "chats") return fail(res, 404, "not_found", "Not found");
-  const up = agentFor(user, cfg);
-  if (!up) return fail(res, 503, "agent_unavailable", "The agent isn't set up on this server yet");
+  // Without an agent on this computer the chats are still there to read, start and write to each other in; only asking it is refused.
   const currentState = readState();
   requireAuth(req, currentState);
   const mine = Object.values(currentState.chats).filter((c) => c.userId === user.id && !c.deletedAt);
@@ -2314,8 +2313,7 @@ async function handle(req, res, cfg) {
   if (method === "POST" && parts.length === 2) {
     const body = await readAuthorizedBody(req);
     const creator = requireAuth(req).user;
-    const lane = agentFor(creator, cfg);
-    if (!lane) return fail(res, 503, "agent_unavailable", "The agent isn't set up on this server yet");
+    const lane = agentLane(creator, cfg);
     // The phone may name the chat itself, so it can open it before this answers (app/src/lib/new-chat.ts).
     if (body.id !== undefined && (typeof body.id !== "string" || !/^cht_[A-Za-z0-9_-]{8,40}$/.test(body.id))) return fail(res, 400, "bad_request", "That chat id isn't valid");
     if (body.id && readState().chats[body.id]) return fail(res, 409, "conflict", "That chat already exists");
@@ -2325,6 +2323,7 @@ async function handle(req, res, cfg) {
     // "Prototype the app" (docs/live-prototyping.md): the full agent, in a project that says how to run its app, for
     // someone who can write there. It starts a checkout and a development server on this computer.
     const liveMode = body.mode === "live";
+    if (liveMode && !agentFor(creator, cfg)) return fail(res, 503, "agent_unavailable", "The agent isn't set up on this server yet");
     if (liveMode && (lane !== "owner" || tier !== 3)) return fail(res, 403, "live_unavailable", "Prototyping an app needs the full agent. Ask a server owner");
     // Old builds send folderId, or project with ids this server may no longer know.
     const wanted = lane === "researcher" ? null : (body.projectId ?? body.folderId ?? (projects().byId(body.project) ? body.project : null));
@@ -2713,6 +2712,7 @@ function chatMediaOf(chat, users, cfg) {
 const shownMessage = (chat, message, viewer) => privateMessageView(message, viewer, agentTurns.messageSources(chat.id), { byMessage: agentTurns.messagePosters(chat.id), users: readState().users, authorId: chat.userId });
 /** The agent answers this person in this chat, or why not. What they write to the people there needs none of it. */
 function requireAgentHere(chat, user) {
+  if (!agentFor(user, loadConfig())) throw requestError(503, "agent_unavailable", "The agent isn't set up on this server yet");
   if (chat.userId === user.id) return;
   if (agentTierOf(user) === 0) throw requestError(403, "no_agent", noAgentMessage);
   if (chat.role !== "researcher" && turnRole(chat, user) === "researcher") throw requestError(403, "no_agent", "Your access doesn't include the agent in this chat. You can still write to the people in it");
