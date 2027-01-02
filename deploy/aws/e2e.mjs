@@ -124,9 +124,9 @@ try {
   await shut("the messages", "cat /srv/servant/data/messages.db"); await shut("the server's key", "cat /srv/servant/data/transport-key"); await shut("the gate's key", "cat /etc/servant/gate/key.pem"); await shut("environments on their way", "ls /run/servant/env");
   await shut("sudo", "sudo -n id", /no new privileges|password is required|not allowed/); await shut("being someone else", `sudo -n /usr/local/libexec/servant/as-person ${pat.id} /run/servant/env/env-${"0".repeat(24)} / id`, /no new privileges|password is required|not allowed/);
   await shut("the role", "curl -sS -m 5 -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 60'", /Failed to connect|Connection refused|Couldn't connect/i);
-  const joPort = devs[0].at(-1);
+  const preview = devs[0].at(-1);
   for (const [what, port] of [["the server", 8787], ["the gate", 8443]]) await shut(what, `curl -sSk -m 5 http://127.0.0.1:${port}/`, /Failed to connect|Connection refused|Couldn't connect|reset/i);
-  assert.match(await run(`curl -sS -m 5 http://127.0.0.1:${joPort}/`), /What do you need/, "its own previews are open to it");
+  assert.match(await run(`curl -sS -m 5 http://127.0.0.1:${preview}/`), /<title>Example app/, "its own previews are open to it");
   await shut("the network around it", "curl -sS -m 5 http://10.90.0.1/", /Failed to connect|Connection refused|Couldn't connect|unreachable/i);
   assert.match(await run("curl -sS -m 20 -o /dev/null -w 'got-%{http_code}' https://registry.npmjs.org/"), /got-200/, "packages can still be fetched");
   const seen = await run("env; cat /proc/[0-9]*/environ /proc/[0-9]*/cmdline 2>/dev/null | tr '\\0' '\\n'"); for (const secret of [...Object.values(SECRETS), "ASIAEXAMPLE"]) assert.ok(!seen.includes(secret), `the agent saw ${secret}`);
