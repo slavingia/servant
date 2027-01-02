@@ -19,7 +19,7 @@ A member on the limited agent can ask questions, work with text and pictures in 
 - **It is a different home.** The limited homes hold no `BODY.md`, no skills and no `.env`. The full agent's memory, skills and team credentials are not in them, and learning from a conversation is switched off there.
 - **The process gets nothing of the person's.** Connections, the gate token and the shell guard go only into the full agent's process ([connections.md](connections.md)). A limited reply starts with none of them, and with none of Servant's own variables.
 - **Files stay out.** A limited agent is sent pictures as pictures and nothing by path. A path it names in a reply is not read: only the full agent's replies may attach a file it saved.
-- **Text Servant did not write goes to the no-tools home.** A recording's transcript, a social media draft, a chat to be named: these are read by the no-tools agent whoever asked, so words inside them cannot run anything.
+- **Text Servant did not write goes to the no-tools home.** A recording's transcript, a chat to be named: these are read by the no-tools agent whoever asked, so words inside them cannot run anything.
 
 The model settings are shared: all three homes use the model the full home names, with the credentials in the worker's environment.
 

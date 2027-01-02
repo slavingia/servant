@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { capabilitySettings, createEntitlements, DEFAULT_CONFIRMATION, grantDaysSetting, NATIVE, ONCE_WINDOW_MS, SOCIAL_ENTITLEMENT } from "./entitlements.mjs";
+import { capabilitySettings, createEntitlements, DEFAULT_CONFIRMATION, grantDaysSetting, NATIVE, ONCE_WINDOW_MS } from "./entitlements.mjs";
 
 // Ana (owner) manages Jo; Jo manages Pat and Sam.
 function setup() {
@@ -118,7 +118,7 @@ test("editing, retiring and a person leaving close access without deleting anyth
 
 test("built-in entitlements are on every server, can't be retired or renamed, and are asked for by use", () => {
   const { store, file, done } = setup();
-  assert.deepEqual(store.list().map(e => [e.name, e.capability]), [["Deleting branches and repositories", "delete"], ["Filesystem read", "fs-read"], ["Filesystem write", "fs-write"], ["GitHub read", "github-read"], ["GitHub write", "github-write"], ["Social media", "social"]]);
+  assert.deepEqual(store.list().map(e => [e.name, e.capability]), [["Deleting branches and repositories", "delete"], ["Filesystem read", "fs-read"], ["Filesystem write", "fs-write"], ["GitHub read", "github-read"], ["GitHub write", "github-write"]]);
   assert.deepEqual(NATIVE.map(n => n.capability).sort(), ["delete", "fs-read", "fs-write", "github-read", "github-write"]);
   const github = store.get("native-github-write");
   assert.deepEqual(github.hosts, ["github.com", "*.github.com", "*.githubusercontent.com"]);
@@ -126,7 +126,7 @@ test("built-in entitlements are on every server, can't be retired or renamed, an
   fails(() => store.update(github.id, { name: "Git" }, "usr_ana"), 400);
   assert.deepEqual(store.update(github.id, { hosts: ["github.com"], name: "GitHub write" }, "usr_ana").hosts, ["github.com"], "an owner can still say which hosts it opens");
   store.create({ name: "Jira", hosts: ["jira.example.gov"] }, "usr_ana");
-  assert.deepEqual(store.list().map(e => e.name), ["Deleting branches and repositories", "Filesystem read", "Filesystem write", "GitHub read", "GitHub write", "Social media", "Jira"], "built-in ones first");
+  assert.deepEqual(store.list().map(e => e.name), ["Deleting branches and repositories", "Filesystem read", "Filesystem write", "GitHub read", "GitHub write", "Jira"], "built-in ones first");
   fails(() => store.use("usr_pat", "sudo"), 400);
 
   // The first use files a request with what the agent was about to do; repeats change nothing but that line.
@@ -140,13 +140,7 @@ test("built-in entitlements are on every server, can't be retired or renamed, an
   assert.equal(store.use("usr_gone", "fs-read").verdict, "deny", "someone who isn't on the server is refused");
   // Reopening the file adds no second copy and keeps the request.
   const reopened = createEntitlements(file);
-  assert.equal(reopened.list().filter(e => e.native).length, 6, "the five asked for by use, and Social media");
-  // Social media is built in but asked for by hand: it opens no hosts, the agent can't use it, and there is no "once".
-  const socialMedia = reopened.get(SOCIAL_ENTITLEMENT.id);
-  assert.deepEqual([socialMedia.name, socialMedia.native, socialMedia.byRequest, socialMedia.hosts], ["Social media", true, true, []]);
-  fails(() => reopened.use("usr_pat", "social"), 400, "bad_request");
-  fails(() => reopened.update(socialMedia.id, { name: "Posting" }, "usr_ana"), 400, "bad_request");
-  fails(() => reopened.retire(socialMedia.id, "usr_ana"), 400, "bad_request");
+  assert.equal(reopened.list().filter(e => e.native).length, 5);
   assert.equal(reopened.grant(github.id, "usr_pat").status, "requested");
   reopened.close();
   done();
@@ -423,5 +417,23 @@ test("in a project, a delete asks every time even with write held for every proj
   store.decide("native-delete@example-app", "usr_pat", { decision: "once", by: "usr_ana" });
   assert.equal(store.use("usr_pat", "delete", "", { project }).verdict, "allow");
   assert.equal(store.use("usr_pat", "delete", "", { project }).verdict, "wait");
+  done();
+});
+
+test("Social media was removed: a server that had it can't be asked for it, and who was granted it stays on record", () => {
+  const { file, done } = setup();
+  const db = new DatabaseSync(file);
+  db.prepare("INSERT INTO entitlements(id,name,description,hosts,confirmation,created_by,created_at,updated_at,capability) VALUES ('native-social','Social media','','[]','','server',1,1,'social')").run();
+  for (const [user, status] of [["usr_pat", "granted"], ["usr_jo", "requested"]]) db.prepare("INSERT INTO grants(entitlement_id,user_id,status,note,confirmation,requested_at) VALUES ('native-social',?,?,'','',1)").run(user, status);
+  db.close();
+  for (const pass of ["first start", "every start after"]) {
+    const store = createEntitlements(file, { isOwner: id => id === "usr_ana" });
+    assert.ok(!store.list().some(e => e.id === "native-social"), pass);
+    assert.deepEqual(store.waitingOn("usr_ana"), [], "nobody is left waiting for an answer");
+    fails(() => store.request("native-social", "usr_pat", { confirmed: true }), 404, "not_found");
+    assert.deepEqual(store.history("native-social").map(h => [h.action, h.by]), [["retired", "server"]], "recorded once");
+    assert.equal(store.grant("native-social", "usr_pat").status, "granted");
+    store.close();
+  }
   done();
 });

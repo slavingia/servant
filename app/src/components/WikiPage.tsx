@@ -5,7 +5,7 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { MessageText } from "./MessageText";
 import { ServerError, type Account } from "../lib/server";
 import { createThemedStyles, radius, space, typography, useTheme } from "../lib/theme";
-import { wikiAskPlaceholder, wikiChange, wikiEditedLine, wikiMarkNote, type WikiDraft, type WikiPage as Page } from "../lib/wiki";
+import { wikiAskPlaceholder, wikiChange, wikiEditedLine, type WikiDraft, type WikiPage as Page } from "../lib/wiki";
 import { wikiApi } from "../lib/wiki-api";
 import { ServeLoader } from "./ServeLoader";
 
@@ -134,7 +134,7 @@ export function WikiPage({ account, id, header, place = "everyone", fresh = fals
     <Text testID="wiki-title" accessibilityRole="header" style={styles.title}>{shown.title}</Text>
     {draft ? null : <View style={styles.metaRow}>
       <Text style={styles.meta}>{wikiEditedLine(page)}</Text>
-      {!page.private && page.mine && !page.kind && page.canEdit !== false ? <Button testID="wiki-make-private" label="Make private" kind="link" compact busy={sharing} onPress={() => void setPrivate(true)} /> : null}
+      {!page.private && page.mine && page.canEdit !== false ? <Button testID="wiki-make-private" label="Make private" kind="link" compact busy={sharing} onPress={() => void setPrivate(true)} /> : null}
     </View>}
     {/* Who sees it. A private document says so and offers to share it; its maker can take a shared one back. */}
     {!draft && page.private ? <View testID="wiki-private" style={styles.privateNote}>
@@ -143,7 +143,6 @@ export function WikiPage({ account, id, header, place = "everyone", fresh = fals
     </View> : null}
     {shareError ? <Text accessibilityRole="alert" style={styles.error}>{shareError}</Text> : null}
     {/* A page a part of Servant reads says so, so nobody changes it without knowing what follows. */}
-    {wikiMarkNote(page.kind) ? <View testID="wiki-mark-note" style={styles.markNote}><Text style={styles.markText}>{wikiMarkNote(page.kind)}</Text></View> : null}
     {shown.body.trim()
       ? <View testID="wiki-body" style={styles.body}><MessageText text={shown.body} /></View>
       : <Text style={styles.empty}>{draft ? "Agent's draft is an empty page." : page.canEdit === false ? "This document is empty." : "This document is empty. Tell Agent below what it should say."}</Text>}
@@ -180,8 +179,6 @@ const useStyles = createThemedStyles(({ colors, controls }) => StyleSheet.create
   error: { ...typography.body, color: colors.red },
   draftNote: { gap: space.sm, padding: space.sm, borderRadius: radius.md, backgroundColor: colors.blueSoft },
   draftText: { ...typography.bodyStrong, color: colors.ink },
-  markNote: { padding: space.sm, borderRadius: radius.md, backgroundColor: colors.surface },
-  markText: { ...typography.caption, color: colors.ink },
   privateNote: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: space.sm, padding: space.sm, borderRadius: radius.md, backgroundColor: colors.surface },
   privateText: { ...typography.body, color: colors.ink, flexShrink: 1, minWidth: 0 },
   ask: { gap: space.xs, marginTop: space.lg, paddingTop: space.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },

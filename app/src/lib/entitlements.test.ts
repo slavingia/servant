@@ -85,7 +85,6 @@ test("a standing grant with a lifetime says when it ends", () => {
 test("deleting branches and repositories is answered once at a time: no Allow always, and nobody asks for it ahead of time", () => {
   assert.deepEqual(answersFor({ native: true, onceOnly: true }), { once: true, always: false });
   assert.deepEqual(answersFor({ native: true }), { once: true, always: true });
-  assert.deepEqual(answersFor({ native: true, byRequest: true }), { once: false, always: true });
   assert.deepEqual(answersFor({}), { once: false, always: true });
   assert.equal(askable({ onceOnly: true }, null), false);
   assert.equal(askable({}, null), true);

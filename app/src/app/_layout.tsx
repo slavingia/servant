@@ -147,7 +147,6 @@ function SessionNavigation() {
         <Stack.Screen name="new-message" options={{ title: "New message", ...sidebarScreen }} />
         <Stack.Screen name="inbox" options={{ title: "Cases", ...sidebarScreen }} />
         <Stack.Screen name="inbox/[id]" options={{ title: "Conversation", ...childScreen }} />
-        <Stack.Screen name="social" options={{ title: "Social", ...sidebarScreen }} />
         <Stack.Screen name="browse" options={wide ? { headerShown: false } : { title: "", headerShadowVisible: false, ...phoneBack }} />
         <Stack.Screen name="archived-channels" options={{ title: "Archived", ...sidebarScreen }} />
         <Stack.Screen name="channel-info" options={{ title: "Details", ...childScreen }} />

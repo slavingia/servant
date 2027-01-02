@@ -25,7 +25,6 @@ const CHANGING = /\blabel=\{[^}"]*\? "([^"]+)" : "([^"]+)"\}/;
 
 test("the buttons whose words change beside another button", () => {
   for (const [file, words, widest] of [
-    ["components/SocialSchedule.tsx", ["Copied", "Copy"], "Copied"],                // beside "Open on X"
     ["components/CaseTasks.tsx", ["Reopen", "Complete"], "Complete"],               // beside "Edit"
     ["app/inbox.tsx", ["Link copied", "Copy public link"], "Copy public link"],     // beside "New case"
   ] as const) {

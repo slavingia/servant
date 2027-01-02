@@ -63,10 +63,10 @@ export function createWikiStore({ file, keepRecords = () => false, names = () =>
       updated_at INTEGER NOT NULL, updated_by TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1
     );
     CREATE INDEX IF NOT EXISTS wiki_pages_parent ON wiki_pages(parent_id, position);`);
-  // A marked page is one a part of Servant reads: the social media guide (social-draft.mjs) is the page Agent
-  // writes replies from. It is read and changed like any page; it can't be deleted while it is marked.
   const columns = () => db.prepare("PRAGMA table_info(wiki_pages)").all().map(column => column.name);
-  if (!columns().includes("kind")) db.exec("ALTER TABLE wiki_pages ADD COLUMN kind TEXT");
+  // The social media guide was marked as a page Servant reads, so it couldn't be moved or deleted. Social media was
+  // removed: the guide stays, as a page like any other.
+  if (columns().includes("kind")) db.exec("UPDATE wiki_pages SET kind=NULL WHERE kind IS NOT NULL");
   // Documents: the project a page belongs to (null: the workspace), and whether only its maker sees it.
   if (!columns().includes("project_id")) db.exec("ALTER TABLE wiki_pages ADD COLUMN project_id TEXT");
   if (!columns().includes("private")) db.exec("ALTER TABLE wiki_pages ADD COLUMN private INTEGER NOT NULL DEFAULT 0");
@@ -95,8 +95,7 @@ export function createWikiStore({ file, keepRecords = () => false, names = () =>
   const summary = (stored, user) => ({ id: stored.id, parentId: stored.parent_id, title: stored.title, position: stored.position,
     projectId: stored.project_id || null, private: !!stored.private, mine: stored.author_id === user.id,
     createdAt: stored.created_at, updatedAt: stored.updated_at, updatedByName: names()[stored.updated_by] || null, version: stored.version,
-    canEdit: writable(stored, user), canDelete: !stored.kind && canDelete(stored, user),
-    ...(stored.kind ? { kind: stored.kind } : {}) });
+    canEdit: writable(stored, user), canDelete: canDelete(stored, user) });
   const full = (stored, user) => ({ ...summary(stored, user), body: stored.body });
   const transaction = work => {
     db.exec("BEGIN IMMEDIATE");
@@ -123,7 +122,7 @@ export function createWikiStore({ file, keepRecords = () => false, names = () =>
     /** Every page without its text, for the tree. */
     /** Every page this person can see, without its text, for the tree. `projectId` narrows it to one place ("" = the workspace). */
     list(user, { projectId } = {}) {
-      const all = db.prepare("SELECT id,parent_id,title,position,author_id,created_at,updated_at,updated_by,version,kind,project_id,private FROM wiki_pages ORDER BY position,created_at,id").all();
+      const all = db.prepare("SELECT id,parent_id,title,position,author_id,created_at,updated_at,updated_by,version,project_id,private FROM wiki_pages ORDER BY position,created_at,id").all();
       const byId = new Map(all.map(stored => [stored.id, stored]));
       return all.filter(stored => (projectId === undefined || (stored.project_id || "") === projectId) && sees(stored, user, byId)).map(stored => summary(stored, user));
     },
@@ -173,9 +172,8 @@ export function createWikiStore({ file, keepRecords = () => false, names = () =>
         const projectId = parent ? parent.project_id || null : "projectId" in input ? projectOf(input) : stored.project_id || null;
         const isPrivate = "private" in input ? privateOf(input) : !!stored.private;
         if (isPrivate !== !!stored.private && stored.author_id !== user.id) throw fault(403, "forbidden", "Only the person who made this document can change who sees it");
-        if (isPrivate && stored.kind) throw fault(409, "marked", "Servant reads this document, so it can't be private");
         const relocated = projectId !== (stored.project_id || null);
-        if (relocated && (stored.kind || !rights(user, projectId).write)) throw fault(403, "forbidden", stored.kind ? "Servant reads this document, so it stays where it is" : "You can't add documents to that project");
+        if (relocated && !rights(user, projectId).write) throw fault(403, "forbidden", "You can't add documents to that project");
         const moved = parentId !== stored.parent_id || relocated;
         if (moved) {
           for (let at = parentId; at; at = row(at)?.parent_id) if (at === id) throw fault(409, "cycle", "A page can't sit under itself or one of its own subpages");
@@ -195,27 +193,10 @@ export function createWikiStore({ file, keepRecords = () => false, names = () =>
     remove(id, user) {
       return transaction(() => {
         const stored = found(id, user);
-        if (stored.kind) throw fault(409, "marked", "Servant reads this page, so it can't be deleted. Ask Agent to change what it says instead");
         if (!canDelete(stored, user)) throw fault(403, "forbidden", writable(stored, user) ? "Only the person who made this page or an owner can delete it" : "You can read this project's documents but not change them");
         if (db.prepare("SELECT 1 FROM wiki_pages WHERE parent_id=? LIMIT 1").get(id)) throw fault(409, "has_subpages", "This page has subpages. Move or delete them first");
         keep(stored, user, "wiki_page_deleted");
         db.prepare("DELETE FROM wiki_pages WHERE id=?").run(id);
-      });
-    },
-    /** The marked page of a kind, with its text, or null when there is none yet. */
-    marked(kind, user = { id: "server", role: "member" }) {
-      const stored = db.prepare("SELECT * FROM wiki_pages WHERE kind=? ORDER BY created_at LIMIT 1").get(String(kind));
-      return stored ? full(stored, user) : null;
-    },
-    /** The marked page of a kind, made from `start` the first time it is wanted. It sits at the top and counts toward no limit. */
-    ensureMarked(kind, start, now = Date.now()) {
-      return transaction(() => {
-        const existing = db.prepare("SELECT * FROM wiki_pages WHERE kind=? ORDER BY created_at LIMIT 1").get(String(kind));
-        if (existing) return full(existing, { id: "server", role: "member" });
-        const id = `wiki_${crypto.randomBytes(12).toString("base64url")}`;
-        db.prepare("INSERT INTO wiki_pages (id,parent_id,title,body,position,author_id,created_at,updated_at,updated_by,kind) VALUES (?,?,?,?,?,?,?,?,?,?)")
-          .run(id, null, text(start.title, "title", WIKI_LIMITS.title, { required: true, oneLine: true }), text(start.body, "text", WIKI_LIMITS.body), nextPosition(null), "server", now, now, "server", String(kind));
-        return full(row(id), { id: "server", role: "member" });
       });
     },
     close: () => db.close(),
