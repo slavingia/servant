@@ -20,10 +20,12 @@ Parameters:
   PermissionsBoundary: { Type: String, Default: "", Description: "A policy the account requires on every role, if it does" }
   Repository: { Type: String, Default: "https://github.com/slavingia/servant.git" }
   Commit: { Type: String, AllowedPattern: "[0-9a-f]{40}", Description: The commit of Servant to run }
+  SignIn: { Type: String, Default: cognito, AllowedValues: [cognito, servant], Description: "Who asks people to sign in - Cognito at the load balancer, or Servant itself with Login.gov (docs/aws.md)" }
   DeploySubject: { Type: String, Default: "", AllowedPattern: "(repo:[^*?]+:environment:[^*?]+)?", Description: "Who in GitHub Actions may deploy, or empty for nobody (docs/aws.md)" }
   DeployProvider: { Type: String, Default: "", Description: "The account's sign-in provider for GitHub Actions, if it has one. Empty to make it" }
 
 Conditions:
+  AsksCognito: !Equals [!Ref SignIn, cognito]
   HasZone: !Not [!Equals [!Ref HostedZoneId, ""]]
   MakesCertificate: !Equals [!Ref CertificateArn, ""]
   FromSnapshot: !Not [!Equals [!Ref Snapshot, ""]]
@@ -166,24 +168,29 @@ Resources:
       Port: 443
       SslPolicy: ELBSecurityPolicy-TLS13-1-2-Res-2021-06
       Certificates: [{ CertificateArn: !If [MakesCertificate, !Ref Certificate, !Ref CertificateArn] }]
-      # Anything not named below: sign in first.
+      # Anything not named below: sign in first, unless Servant asks by itself. The pool stays either way, so going back
+      # is one deploy and nobody needs a new password.
       DefaultActions:
-        - Type: authenticate-cognito
-          Order: 1
-          AuthenticateCognitoConfig:
-            UserPoolArn: !GetAtt UserPool.Arn
-            UserPoolClientId: !Ref UserPoolClient
-            UserPoolDomain: !Ref UserPoolDomain
-            Scope: openid email
-            SessionCookieName: AWSELBAuthSessionCookie
-            SessionTimeout: 43200
-            OnUnauthenticatedRequest: authenticate
+        - Fn::If:
+            - AsksCognito
+            - Type: authenticate-cognito
+              Order: 1
+              AuthenticateCognitoConfig:
+                UserPoolArn: !GetAtt UserPool.Arn
+                UserPoolClientId: !Ref UserPoolClient
+                UserPoolDomain: !Ref UserPoolDomain
+                Scope: openid email
+                SessionCookieName: AWSELBAuthSessionCookie
+                SessionTimeout: 43200
+                OnUnauthenticatedRequest: authenticate
+            - !Ref AWS::NoValue
         - { Type: forward, Order: 2, TargetGroupArn: !Ref Targets }
   # Requests a page makes by itself can't follow a redirect to a sign-in page, and a preview's page can't say who it is.
   # These pass with the person's signed name or without one, and the instance's gate (gate.mjs) turns away the ones without,
   # except a live preview's address, which holds a short-lived token that Servant gave to someone signed in.
   QuietRule:
     Type: AWS::ElasticLoadBalancingV2::ListenerRule
+    Condition: AsksCognito
     Properties:
       ListenerArn: !Ref Listener
       Priority: 10

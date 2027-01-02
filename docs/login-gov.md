@@ -54,7 +54,7 @@ Before you turn it on for a team that already uses Servant, have people attach L
 
 Production is `https://secure.login.gov/`. It needs an agreement between your agency and Login.gov that covers this app, and an authorization to operate for where the server runs. Login.gov's own guide has the current steps and timing: `https://developers.login.gov`.
 
-If something else asks for a sign-in in front of the server, such as Cognito in [aws.md](aws.md), people meet both. Login.gov accepts only `private_key_jwt` or PKCE, never a client secret, so it can't be plugged into Cognito or a load balancer. The callback address also has to be reachable through whatever is in front.
+On AWS, `signIn` goes in the team file and takes the place of Cognito: [aws.md](aws.md#logingov-instead-of-cognito). Anywhere else, if something in front of the server asks for a sign-in too, people meet both. Login.gov accepts only `private_key_jwt` or PKCE, never a client secret, so it can't be plugged into Cognito or a load balancer. The callback address also has to be reachable through whatever is in front.
 
 ## When someone is stuck
 

@@ -1,6 +1,6 @@
 # Servant on one EC2 instance
 
-For a team whose people describe changes to their app and try them as live previews, on a server in your own AWS account. One command makes everything and one command removes it. Only people you name can sign in.
+For a team whose people describe changes to their app and try them as live previews, on a server in your own AWS account. One command makes everything and one command removes it. Only people you name can sign in, with Cognito or [with Login.gov](#logingov-instead-of-cognito).
 
 This was written and tested without an AWS account: [what was tested](#what-was-tested-and-what-was-not) says what that leaves. Nothing here is an authorization to operate; ask whoever grants those before real work goes on it.
 
@@ -187,9 +187,40 @@ The model is extra, by use, and is likely to be the larger part.
 
 A development server for a large app was measured at 2.8 GB, so 16 GB runs about 3 previews at once; one more waits, or takes the place of one nobody is using. `m7i.2xlarge` (32 GB, $294) runs about 9 and makes it about $370 in all. Changing `instanceType` and running `deploy.sh` restarts the instance.
 
+## Login.gov instead of Cognito
+
+With `signIn` in the team file, Servant asks people to sign in with [Login.gov](login-gov.md) by itself and Cognito is not asked. People sign in once, not twice, and the phone and Mac apps work too, because nothing stands in front of them.
+
+1. Get the server's certificate: `deploy/aws/deploy.sh team.json sign-in-certificate`. Its key never leaves the server.
+2. Make the app configuration at Login.gov as in [login-gov.md](login-gov.md#set-it-up-in-the-sandbox), with that certificate and the redirect address `https://<your domain>/auth/callback`. Skip the steps there about `config.json`.
+3. Before you switch, have people who already use this server attach Login.gov to their account, or be ready to help them: see [login-gov.md](login-gov.md#set-it-up-in-the-sandbox).
+4. Add this to the team file, then run `deploy/aws/deploy.sh team.json`. GitHub can't do this step: it only updates the server.
+
+   ```json
+   "signIn": {
+     "issuer": "https://idp.int.identitysandbox.gov/",
+     "clientId": "urn:gov:gsa:openidconnect.profiles:sp:sso:example:servant",
+     "allow": ["pat.tester@example.gov", "jo.park@example.gov"]
+   }
+   ```
+
+5. Share the link from `deploy/aws/deploy.sh team.json sign-in-link`.
+
+**Who gets in.** Without `allow`, it is the addresses in `people`. A whole domain (`"allow": ["example.gov"]`) lets in everyone there. On this setup each of them may use the agent, which you pay for, and work in every project that doesn't name its own `access`. Set `"defaultAgentTier": 0` to let people in without the agent until an owner gives it to them.
+
+**What is different afterwards:**
+
+- **The address is open to the internet.** Anyone can load the sign-in page and the public pages. Everything else needs a device that has signed in. `CIDR=...` still limits who can reach it at all.
+- **Nobody is asked again every 12 hours.** A device stays signed in until it is removed.
+- **Taking someone off the list doesn't remove them.** It only stops them joining again. Remove them in Servant, under **People**, which signs them out everywhere at once.
+
+**Going back:** take `signIn` out and run `deploy.sh` again. The Cognito pool is kept for this, and costs nothing. If anything in `signIn` is wrong, `deploy.sh` refuses it and Cognito stays on. `signIn` in the server's own `config.json` is always set from the team file.
+
+**The certificate lasts a year.** Before it ends, remove `sign-in.pem` and `sign-in.crt` from `/srv/servant/data`, run `deploy.sh`, and give Login.gov the new one. Until you do, nobody new can join; people already signed in aren't affected.
+
 ## If sign-in should be your agency's
 
-Cognito holds the list so that nobody outside your team has to do anything. To use an agency's sign-in instead, add it to the Cognito pool as an OpenID Connect or SAML provider, or change the load balancer's two `authenticate-cognito` actions in [template.yaml](../deploy/aws/template.yaml) to `authenticate-oidc`. The gate still checks each email against `people`, so the provider must send a confirmed email address. Login.gov can't be added either way: both need a client secret, and [Login.gov doesn't use them](https://developers.login.gov/oidc/getting-started/). In GovCloud you need the second: AWS doesn't list Cognito sign-in for load balancers there.
+Cognito holds the list so that nobody outside your team has to do anything. To use an agency's sign-in instead, add it to the Cognito pool as an OpenID Connect or SAML provider, or change the load balancer's two `authenticate-cognito` actions in [template.yaml](../deploy/aws/template.yaml) to `authenticate-oidc`. The gate still checks each email against `people`, so the provider must send a confirmed email address. Both need a client secret. A provider without one, such as Login.gov, goes in `signIn` as above. In GovCloud use `signIn` or the second: AWS doesn't list Cognito sign-in for load balancers there.
 
 ## What was tested, and what was not
 

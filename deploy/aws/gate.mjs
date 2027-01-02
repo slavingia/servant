@@ -3,6 +3,8 @@
 // team's named people sent it, serves the browser app's files, and passes the rest to Servant on localhost (docs/aws.md).
 // Two addresses need no name: /healthz, and /l/<token>/, a live preview: its page runs in a sandbox that sends no
 // cookies, so the load balancer can't know who it is. Servant made that token for someone signed in, and checks it.
+// When the team file has "signIn", Servant asks people to sign in by itself and the load balancer doesn't. Then no
+// request needs a name here, and Servant's own device keys decide. Its administration stays closed to the outside.
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
@@ -10,6 +12,7 @@ import https from "node:https";
 import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { doorOf } from "./settings.mjs";
 
 const TYPES = { html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", json: "application/json", svg: "image/svg+xml", png: "image/png", jpg: "image/jpeg", ico: "image/x-icon", webp: "image/webp", woff: "font/woff", woff2: "font/woff2", ttf: "font/ttf", txt: "text/plain; charset=utf-8", wasm: "application/wasm" };
 const HSTS = { "Strict-Transport-Security": "max-age=31536000" };
@@ -47,7 +50,7 @@ export function createWho({ loadBalancer, region, now = Date.now, fetchImpl = fe
 /** The address the load balancer was called from: it adds it last, and anything before it is what the visitor sent. */
 export const clientAddress = req => String(req.headers["x-forwarded-for"] || "").split(",").map(s => s.trim()).filter(s => net.isIP(s)).at(-1) || req.socket.remoteAddress || "";
 
-export function createGate({ who, people, web = "", upstreamPort = 8787, tls, log = console }) {
+export function createGate({ who, people, named = true, web = "", upstreamPort = 8787, tls, log = console }) {
   const headersFor = req => {
     const headers = { ...req.headers };
     for (const name of Object.keys(headers)) if (/^x-(amz|forwarded)/.test(name) || name === "x-servant-admin") delete headers[name];
@@ -57,7 +60,7 @@ export function createGate({ who, people, web = "", upstreamPort = 8787, tls, lo
     return headers;
   };
   const mayPass = async req => {
-    if (PREVIEW.test(req.url || "")) return true;
+    if (!named || PREVIEW.test(req.url || "")) return true;
     const email = await who(req.headers["x-amzn-oidc-data"]);
     return email && people().includes(email) ? true : email ? "stranger" : "nobody";
   };
@@ -130,7 +133,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const FILE = "/etc/servant/settings.json", settings = JSON.parse(fs.readFileSync(FILE, "utf8"));
   const people = settings.team.people.map(email => email.toLowerCase());
   createGate({
-    who: createWho({ loadBalancer: settings.loadBalancer, region: settings.region, ...(settings.test?.keys ? { keyUrl: (_, kid) => `${settings.test.keys}/${kid}` } : {}) }), people: () => people, web: "/opt/servant/web",
+    who: createWho({ loadBalancer: settings.loadBalancer, region: settings.region, ...(settings.test?.keys ? { keyUrl: (_, kid) => `${settings.test.keys}/${kid}` } : {}) }), people: () => people, named: doorOf(settings.team) !== "servant", web: "/opt/servant/web",
     // The load balancer doesn't check this certificate; it keeps what passes between the two from being read.
     tls: { cert: fs.readFileSync("/etc/servant/gate/cert.pem"), key: fs.readFileSync("/etc/servant/gate/key.pem") },
   }).listen(8443, () => console.log("[gate] ready"));
