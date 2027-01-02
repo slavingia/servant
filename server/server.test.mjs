@@ -848,7 +848,7 @@ test("projects: the list comes from projects.json; a chat in one carries its rep
     assert.match(sys, /\(GitHub: slavingia\/servant\)/);
     assert.match(sys, /How we work: push to main, no PRs\./);
     assert.match(sys, /\n- Never rewrite pushed history/);
-    assert.match(sys, /Project notes from the team:\nShip small\./);
+    assert.match(sys, /Instructions for this project, from the team:\nShip small\./);
     assert.match(sys, line);
   }
   // The file is the source of truth: an edit by hand shows up on the next request.
@@ -1032,6 +1032,36 @@ test("shared projects: people in a project share its notes and files, and only t
   assert.equal((await api("DELETE", `/v1/projects/${project.id}`, { token: ben })).status, 200);
   assert.equal((await api("GET", `/v1/projects/${project.id}`, { token: ben })).status, 404);
   for (let last = -1, n = agent.sent().length; n !== last; await new Promise(r => setTimeout(r, 400))) { last = n; n = agent.sent().length; }
+});
+
+test("projects: a file is read back in ranges, a project opens to everyone, and the last owner stays one", async () => {
+  const lead = await pair("member", "Lia Lead"), mate = await pair("member", "Max Mate"), out = await pair("member", "Oz Outside");
+  const ids = Object.fromEntries((await api("GET", "/v1/people", { token: lead })).json.people.map(p => [p.name, p.id]));
+  const P = `/v1/projects/${(await api("POST", "/v1/projects", { token: lead, body: { name: "Shared plans" } })).json.project.id}`;
+  assert.equal((await api("GET", P, { token: mate })).status, 404, "a new project is its maker's");
+  assert.equal((await api("POST", `${P}/people`, { token: lead, body: { userId: ids["Max Mate"], level: "write" } })).status, 200);
+  const big = Buffer.alloc(3 * 1024 * 1024 + 10, "a"); big.write("end", big.length - 3);
+  const file = (await api("POST", `${P}/files`, { token: mate, body: { name: "plan.txt", data: big.toString("base64") } })).json.project.files[0];
+  const first = (await api("GET", `${P}/files/${file.id}`, { token: mate })).json;
+  const rest = (await api("GET", `${P}/files/${file.id}?offset=${3 * 1024 * 1024}`, { token: mate })).json;
+  assert.deepEqual([first.size, rest.offset], [big.length, 3 * 1024 * 1024]);
+  assert.ok(Buffer.concat([Buffer.from(first.data, "base64"), Buffer.from(rest.data, "base64")]).equals(big), "the two ranges are the file");
+  assert.equal((await api("GET", `${P}/files/${file.id}?offset=-1`, { token: mate })).status, 400);
+  assert.equal((await api("GET", `${P}/files/fil_nope`, { token: mate })).status, 404);
+  assert.equal((await api("GET", `${P}/files/${file.id}`, { token: out })).status, 404, "not for someone outside the project");
+  // Everyone: an owner's call, at a level, and back again.
+  assert.equal((await api("PATCH", P, { token: mate, body: { everyone: "read" } })).status, 403);
+  assert.equal((await api("PATCH", P, { token: lead, body: { everyone: "all" } })).status, 400);
+  assert.equal((await api("PATCH", P, { token: lead, body: { everyone: "read" } })).json.project.everyone, "read");
+  const seen = (await api("GET", P, { token: out })).json.project;
+  assert.deepEqual([seen.access, seen.canWrite, seen.people.length], ["read", false, 2]);
+  assert.equal((await api("PATCH", P, { token: lead, body: { everyone: null } })).json.project.everyone, null);
+  assert.equal((await api("GET", P, { token: out })).status, 404);
+  // The only owner can't stop being one; with a second owner they can.
+  const owner = (who, is) => api("POST", `${P}/people`, { token: lead, body: { key: ids[who], level: "merge", owner: is } });
+  assert.equal((await owner("Lia Lead", false)).status, 400);
+  assert.equal((await owner("Max Mate", true)).status, 200);
+  assert.equal((await owner("Lia Lead", false)).status, 200);
 });
 
 test("old builds: /v1/folders is projects under another name", async () => {

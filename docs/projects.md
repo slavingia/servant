@@ -2,7 +2,7 @@
 
 A project is a body of work the team shares: a name and a line of description, notes and reference files that every agent chat in it sees, usually a GitHub repo and the path on the owner's Mac where the agent works on it, the rules both people and the agent follow, and who can read, write or merge.
 
-Projects replaced folders (November 2026). Agent chats belong to a project instead of a folder, and sharing a chat with the project replaces sharing it with a folder. In the app, projects sit in the sidebar above your chats (on phones, above your chats on the first screen), and the New chat page's picker offers them. A project's page is a message box that starts a chat in it, and its chats below: yours, and the ones other people shared with the project, with everyone or with you. **See the app** opens the app running live from the server's own checkout of main ([live-prototyping.md](live-prototyping.md#preview-of-local-main)); it is there for a project with a `live` block or an exported app preview. Its settings (description, workflow, repo, rules, people, notes, files, outside reviewers) have no screen of their own (December 2026): edit `projects.json`.
+Projects replaced folders (November 2026). Agent chats belong to a project instead of a folder, and sharing a chat with the project replaces sharing it with a folder. In the app, projects sit in the sidebar above your chats (on phones, above your chats on the first screen), and the New chat page's picker offers them. A project's page is a message box that starts a chat in it, and its chats below: yours, and the ones other people shared with the project, with everyone or with you. **See the app** opens the app running live from the server's own checkout of main ([live-prototyping.md](live-prototyping.md#preview-of-local-main)); it is there for a project with a `live` block or an exported app preview. Beside the chats in a wide window, and behind **Instructions, files and people** everywhere else, is what every chat in the project shares: the instructions the agent follows (`notes` in the file below), the files it can read, and who is in it. Anyone who can write changes the instructions and the files. An owner adds and removes people, says what each can do, opens the project to everyone on the server, renames it and deletes it. A new project is open only to the person who made it. The rest (description, workflow, repo, rules, outside reviewers) has no screen: edit `projects.json`.
 
 ## Where projects live
 
@@ -69,7 +69,7 @@ Every turn of a chat in a project starts with the project's instructions (they a
    - write: `Ana can write but not merge: push following the workflow above, but never merge on their behalf; leave merging to someone who can.`
    - read: `Ana can read only: don't push or merge on their behalf; propose changes or open a PR for someone with write.`
    - not listed (an admin who isn't in the project): `Ana has no access to this project's repository: don't push, merge or change it on their behalf; propose changes instead.`
-5. The project notes, then the reference files: paths for the full agent; small text files inline, and only the names of the rest, for the restricted member agent (which never gets local paths).
+5. The project's instructions, then the reference files: paths for the full agent; small text files inline, and only the names of the rest, for the restricted member agent (which never gets local paths).
 
 A project without a repo or path (notes and files only) skips the workflow and access lines. If the person who started a chat is no longer in its project, the chat carries no project context.
 
@@ -95,8 +95,8 @@ Servant had a Documents section (earlier Wiki): written pages for the workspace 
 - `GET /v1/projects` lists the projects you can see, plus `vibeCoder` and `vibe` (whether prototyping is set up).
 - `POST /v1/projects` `{ name, description?, notes?, repo?, path?, workflow?, rules? }` makes one you own.
 - `GET /v1/projects/<id>` returns the project and `sharedChats` (teammates' chats shared with it).
-- `PATCH /v1/projects/<id>`: `notes` with write access; the rest as an owner.
+- `PATCH /v1/projects/<id>`: `notes` with write access; the rest as an owner. `everyone` (`read`, `write`, `merge` or `null`) opens the project to everyone on the server at that level, or only to the people listed.
 - `DELETE /v1/projects/<id>` (owner): chats stay, they just leave the project.
 - `POST /v1/projects/<id>/people` `{ userId | github | key, level, owner? }` (owner) sets one person's level; `DELETE /v1/projects/<id>/people/<key or me>` removes them, or you leave (the only owner can't).
-- `POST /v1/projects/<id>/files` `{ name, data }` and `DELETE /v1/projects/<id>/files/<fileId>` with write access.
+- `POST /v1/projects/<id>/files` `{ name, data }` and `DELETE /v1/projects/<id>/files/<fileId>` with write access. `GET /v1/projects/<id>/files/<fileId>?offset=` reads one back for anyone who can see the project, up to 3 MB at a time as `{ data, offset, size }`.
 - `POST /v1/chats` `{ projectId }` starts a chat in a project; `PATCH /v1/chats/<id>` `{ projectId }` moves one (null takes it out), `{ projectShared: true }` opens it, read only, to everyone in the project.

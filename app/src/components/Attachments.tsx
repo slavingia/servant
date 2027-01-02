@@ -9,6 +9,7 @@ import type { SharedFile } from "../lib/share-payload";
 import { radius, space, typography, useTheme, createThemedStyles, linkUnderline, pressedDim } from "../lib/theme";
 import { formatFileSize, isPreviewImage, isPreviewVideo, jpegPhotoUpload, MAX_FILE_BYTES, MAX_UPLOAD_BYTES, MAX_VIDEO_BYTES, uploadImageUri, uploadMediaMime, validateAttachmentSelection } from "../lib/media";
 import { PICTURE_MAX_HEIGHT, pictureBox, pictureSize, rememberSize, sameBox, sizeFor } from "../lib/picture-box";
+import { PROJECT_FILE_MAX } from "../lib/project-details";
 import { LOADER_DELAY_MS, LOADER_FADE_MS } from "../lib/serve-loop";
 import { MediaGalleryProvider, useAttachmentContent, useMediaGallery } from "./MediaGallery";
 import { DraftVideoPreview, VideoPreview } from "./VideoMedia";
@@ -156,6 +157,16 @@ export async function attachmentsFromFiles(list: readonly (Blob & { name?: strin
     files.push(file); remaining -= file.size;
   }
   return files;
+}
+
+/** One file for a project (components/ProjectDetails.tsx), read whole: it goes up in one request. */
+export async function pickProjectFile(): Promise<{ name: string; data: string } | null> {
+  const picked = await DocumentPicker.getDocumentAsync({ type: "*/*", multiple: false, copyToCacheDirectory: true });
+  const asset = picked.assets?.[0];
+  if (picked.canceled || !asset) return null;
+  const size = asset.size ?? asset.file?.size ?? (Platform.OS !== "web" ? new File(asset.uri).size : 0);
+  if (size > PROJECT_FILE_MAX) throw new Error("Choose a file under 20 MB");
+  return { name: asset.name, data: (await readFile(asset.uri, size, asset.file, PROJECT_FILE_MAX, PROJECT_FILE_MAX)).data };
 }
 
 export async function pickDocuments(existing: readonly DraftAttachment[] = []): Promise<DraftAttachment[]> {

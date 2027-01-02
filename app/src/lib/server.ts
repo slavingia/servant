@@ -20,6 +20,7 @@ import { normalizeTheme } from './theme-colors.ts';
 import { noteSessionExpired } from './session-expiry';
 import { SESSION_EXPIRED, type SessionInfo } from './session-expiry-rules';
 import type { ConnectPart, ConnectTool, ConnectionStanding, ConnectionsPage } from "./connections.ts";
+import { downloadDocument } from "./document-upload";
 export { accountId } from './accounts-store';
 export type { Account, Accounts } from './accounts-store';
 export type { SessionInfo } from './session-expiry-rules';
@@ -34,7 +35,7 @@ export type ProjectPerson = { key: string; id?: string; name: string; github?: s
 // A body of work the team shares (docs/projects.md). access: your level (null for an admin who isn't listed);
 // canEdit: you own it or are an admin; canWrite: you may change its notes and files.
 export type OutsideReviewer = { email: string; /** A few words on what they are there for: "Product owner". */ label: string };
-export type Project = { id: string; name: string; description: string; notes: string; repo: string; path: string; pages: string; workflow: "main" | "pr"; rules: string[]; files: { id: string; name: string; size: number }[]; people: ProjectPerson[]; access: ProjectLevel | null; canEdit: boolean; canWrite: boolean; /** The project says how to run its app, so "Prototype the app" is offered (docs/live-prototyping.md). */ live?: boolean; chatCount: number; sharedCount: number; /** Business owners and subject matter experts outside the server, named once (docs/prototype-reviews.md). */ outsideReviewers?: OutsideReviewer[]; createdAt?: number; updatedAt?: number };
+export type Project = { id: string; name: string; description: string; notes: string; repo: string; path: string; pages: string; workflow: "main" | "pr"; rules: string[]; files: { id: string; name: string; size: number }[]; people: ProjectPerson[]; /** What everyone on the server may do here, when it is open to them. */ everyone?: ProjectLevel | null; access: ProjectLevel | null; canEdit: boolean; canWrite: boolean; /** The project says how to run its app, so "Prototype the app" is offered (docs/live-prototyping.md). */ live?: boolean; chatCount: number; sharedCount: number; /** Business owners and subject matter experts outside the server, named once (docs/prototype-reviews.md). */ outsideReviewers?: OutsideReviewer[]; createdAt?: number; updatedAt?: number };
 // mode "vibe": a vibe-coding chat that builds a prototype with a preview link.
 /**
  * Where a live prototype's development server is at (docs/live-prototyping.md). `path` is this person's own address
@@ -460,9 +461,14 @@ export const api = {
   projects: (a: Account) => request(a, "/v1/projects").then(json<{ projects: Project[]; vibeCoder: boolean; vibe: boolean; vibeProject?: string; vibeLinks?: { primary: string; backup: string } }>),
   project: (a: Account, id: string) => request(a, `/v1/projects/${encodeURIComponent(id)}`).then(json<{ project: Project; sharedChats: Chat[]; appPreview?: { path: string; url: string; builtAt: string | null; commit: string | null } | null }>),
   createProject: (a: Account, body: { name: string; description?: string; notes?: string }) => request(a, "/v1/projects", { method: "POST", body: JSON.stringify(body) }).then(json<{ project: Project }>).then(d => d.project),
-  updateProject: (a: Account, id: string, change: Partial<Pick<Project, "name" | "description" | "notes" | "repo" | "path" | "pages" | "workflow" | "rules">> & { outsideReviewers?: OutsideReviewer[] }) => request(a, `/v1/projects/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(change) }).then(json<{ project: Project }>).then(d => d.project),
+  updateProject: (a: Account, id: string, change: Partial<Pick<Project, "name" | "description" | "notes" | "repo" | "path" | "pages" | "workflow" | "rules" | "everyone">> & { outsideReviewers?: OutsideReviewer[] }) => request(a, `/v1/projects/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(change) }).then(json<{ project: Project }>).then(d => d.project),
   deleteProject: (a: Account, id: string) => request(a, `/v1/projects/${encodeURIComponent(id)}`, { method: "DELETE" }),
   addProjectFile: (a: Account, id: string, name: string, data: string) => request(a, `/v1/projects/${encodeURIComponent(id)}/files`, { method: "POST", body: JSON.stringify({ name, data }) }).then(json<{ project: Project }>).then(d => d.project),
+  /** A project file's bytes, as base64. */
+  projectFile: async (a: Account, id: string, fileId: string) => {
+    const part = (offset: number) => request(a, `/v1/projects/${encodeURIComponent(id)}/files/${encodeURIComponent(fileId)}?offset=${offset}`).then(json<{ data: string; offset: number; size: number }>);
+    return downloadDocument(await part(0), part);
+  },
   removeProjectFile: (a: Account, id: string, fileId: string) => request(a, `/v1/projects/${encodeURIComponent(id)}/files/${encodeURIComponent(fileId)}`, { method: "DELETE" }).then(json<{ project: Project }>).then(d => d.project),
   // who: a Servant person (userId), a GitHub login (github) or someone already listed (key).
   setProjectPerson: (a: Account, id: string, who: { userId?: string; github?: string; key?: string }, level: ProjectLevel, owner?: boolean) => request(a, `/v1/projects/${encodeURIComponent(id)}/people`, { method: "POST", body: JSON.stringify({ ...who, level, ...(owner === undefined ? {} : { owner }) }) }).then(json<{ project: Project }>).then(d => d.project),

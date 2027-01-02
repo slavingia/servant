@@ -133,7 +133,7 @@ test("what the agent is told: the workflow in plain words, the rules, and what t
   const notesOnly = tell(plain, users.usr_ana);
   assert.match(notesOnly, /project "Refunds"\. Everyone's chats/);
   assert.doesNotMatch(notesOnly, /How we work|can merge|can read/);
-  assert.match(notesOnly, /Project notes from the team:\nAudience: customers\./);
+  assert.match(notesOnly, /Instructions for this project, from the team:\nAudience: customers\./);
   assert.match(notesOnly, /"brief\.md" \(11 bytes\): \/files\/refunds\/fil_1/);
   assert.match(tell(plain, users.usr_ana, { full: false }), /File "brief\.md":\ninline text/, "restricted agents get small text files inline, never paths");
   // Vibe coding: the prototype folder, the preview line, the project's rules, but no access line.
