@@ -10,7 +10,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), "signin-watch-"));
 const file = (name: string, body: unknown) => { const f = path.join(dir, name); fs.writeFileSync(f, typeof body === "string" ? body : JSON.stringify(body)); return f; };
 const person = file("person.json", { type: "authorized_user", client_id: "id", client_secret: "s", refresh_token: "r" });
 const google = (status: number, body: unknown) => (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
-const settings = { conversation: "ch_team", mention: "@channel", timeZone: "America/New_York" };
+const settings = { chat: "cht_team", timeZone: "America/New_York" };
 const at = (iso: string) => Date.parse(iso);
 
 test("only Google refusing the sign-in counts as expired; anything unclear changes nothing", async () => {
@@ -31,7 +31,7 @@ test("the reason never holds what was sent to Google", async () => {
 
 test("the message says how long, from when to when, why, and what to do", () => {
   assert.equal(message(at("2026-03-03T02:13:00Z"), at("2026-03-03T14:37:00Z"), settings),
-    "@channel The agent is back. It was away for about 12.4 hours (Monday 9:13 PM to 9:37 AM) because the Google sign-in it runs on expired. If you asked it something in that time and got an error, ask again.");
+    "The agent is back. It was away for about 12.4 hours (Monday 9:13 PM to 9:37 AM) because the Google sign-in it runs on expired. If you asked it something in that time and got an error, ask again.");
   assert.equal(message(at("2026-03-03T14:30:00Z"), at("2026-03-03T14:37:00Z"), { timeZone: "America/New_York", reason: "my sign-in expired" }),
     "The agent is back. It was away for about 7 minutes (9:30 AM to 9:37 AM) because my sign-in expired. If you asked it something in that time and got an error, ask again.");
   assert.deepEqual([20000, 60000, 59 * 60000, 60 * 60000, 95 * 60000].map(length), ["1 minute", "1 minute", "59 minutes", "1 hour", "1.6 hours"]);
@@ -39,7 +39,7 @@ test("the message says how long, from when to when, why, and what to do", () => 
 
 test("away then back posts once; a working sign-in, or one that stays expired, posts nothing", async () => {
   const posts: string[][] = [];
-  const post = async (conversation: string, text: string) => { posts.push([conversation, text]); };
+  const post = async (chat: string, text: string) => { posts.push([chat, text]); };
   let state: State = {};
   const run = async (seen: "ok" | "expired" | "unknown", now: string) => { const r = await step(state, seen, "why", settings, post, at(now)); state = r.state; return r.note; };
 
@@ -50,10 +50,10 @@ test("away then back posts once; a working sign-in, or one that stays expired, p
   assert.equal(await run("unknown", "2026-03-03T02:17:00Z"), "no change: why");
   assert.equal(posts.length, 0);
 
-  assert.equal(await run("ok", "2026-03-03T14:37:00Z"), "agent back after 12.4 hours: told ch_team");
+  assert.equal(await run("ok", "2026-03-03T14:37:00Z"), "agent back after 12.4 hours: told cht_team");
   assert.equal(posts.length, 1);
-  assert.equal(posts[0]![0], "ch_team");
-  assert.match(posts[0]![1]!, /^@channel The agent is back\. It was away for about 12\.4 hours/);
+  assert.equal(posts[0]![0], "cht_team");
+  assert.match(posts[0]![1]!, /^The agent is back\. It was away for about 12\.4 hours/);
   assert.deepEqual(state, { lastAway: { from: at("2026-03-03T02:13:00Z"), to: at("2026-03-03T14:37:00Z") } });
 
   assert.equal(await run("ok", "2026-03-03T14:39:00Z"), undefined);

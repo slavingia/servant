@@ -40,6 +40,7 @@ before(async () => {
     s.users.owner = { id: 'owner', name: 'Pat Tester', role: 'owner' };
     s.users.member = { id: 'member', name: 'Jo Park', role: 'member' };
     const device = (token, id, userId) => { s.devices[crypto.createHash('sha256').update(token).digest('hex')] = { id, userId, createdAt: Date.now(), sessionVerifiedAt: Date.now(), legacyPlaintextUntil: Date.now() + 60_000 }; };
+    s.chats.cht_spring = { id: 'cht_spring', userId: 'owner', role: 'owner', hermesSessionId: 's', title: 'Spring notice', together: true, members: [{ userId: 'member', since: 0 }], createdAt: 1, updatedAt: 1 };
     device(owner, 'owner-device', 'owner');
     device(member, 'member-browser', 'member');
   });
@@ -53,6 +54,7 @@ async function api(method, route, body, token) {
   const response = await testFetch(directory, base + route, { method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   return { status: response.status, body: await response.json() };
 }
+const write = text => api('POST', '/v1/chats/cht_spring/messages', { text, agent: false, mentions: ['member'] }, owner);
 const until = async (check, wait = 8000) => { for (const end = Date.now() + wait; Date.now() < end;) { if (check()) return true; await new Promise(r => setTimeout(r, 50)); } return check(); };
 
 test('a browser registers and is alerted; the push service gets nothing it can read', async () => {
@@ -72,10 +74,9 @@ test('a browser registers and is alerted; the push service gets nothing it can r
   assert.deepEqual([registered.status, registered.body.registered, registered.body.deviceId], [200, true, 'member-browser']);
   assert.equal((await api('PATCH', '/v1/notifications', { mode: 'all' }, member)).status, 200);
 
-  // Pat writes in #general.
-  const general = (await api('GET', '/v1/conversations', undefined, owner)).body.conversations.find(c => c.name === 'general');
-  const posted = await api('POST', `/v1/conversations/${general.id}/messages`, { text: 'The intake form went live this morning.' }, owner);
-  assert.equal(posted.status, 201, JSON.stringify(posted.body));
+  // Pat names them in a chat they share.
+  const posted = await write('The intake form went live this morning.');
+  assert.equal(posted.status, 200, JSON.stringify(posted.body));
   assert.ok(await until(() => delivered.length === 1), 'one request to the push service');
   const { url, options } = delivered[0];
   assert.equal(url, ENDPOINT);
@@ -92,22 +93,21 @@ test('a browser registers and is alerted; the push service gets nothing it can r
 
   // Sealed: no name, word or id in what was sent. Opened with the browser's keys, it is the usual alert.
   const body = Buffer.from(options.body);
-  assert.doesNotMatch(body.toString('latin1'), /Pat Tester|intake|general|member|owner/);
+  assert.doesNotMatch(body.toString('latin1'), /Pat Tester|intake|Spring|member|owner/);
   const message = JSON.parse(decryptPush(body, receiver, authSecret));
-  assert.deepEqual(message, { title: 'Pat Tester in #general', body: 'The intake form went live this morning.', tag: general.id,
-    data: { userId: 'member', deviceId: 'member-browser', conversationId: general.id, messageId: posted.body.message.id } });
+  assert.deepEqual(message, { title: 'Pat Tester in Spring notice', body: 'The intake form went live this morning.', tag: 'cht_spring',
+    data: { userId: 'member', deviceId: 'member-browser', chatId: 'cht_spring' } });
 });
 
 test('a subscription the push service says is gone stops being used', async () => {
   delivered.length = 0;
   answer = 410;
-  const general = (await api('GET', '/v1/conversations', undefined, owner)).body.conversations.find(c => c.name === 'general');
-  assert.equal((await api('POST', `/v1/conversations/${general.id}/messages`, { text: 'A second message.' }, owner)).status, 201);
+  assert.equal((await write('A second message.')).status, 200);
   assert.ok(await until(() => delivered.length === 1));
   assert.ok(await until(() => state.read().devices && !Object.values(state.read().devices).find(d => d.id === 'member-browser').push), 'the registration is removed');
   assert.equal((await api('GET', '/v1/notifications', undefined, member)).body.registered, false);
   answer = 201;
-  assert.equal((await api('POST', `/v1/conversations/${general.id}/messages`, { text: 'A third message.' }, owner)).status, 201);
+  assert.equal((await write('A third message.')).status, 200);
   await new Promise(r => setTimeout(r, 600));
   assert.equal(delivered.length, 1, 'nothing more is sent to it');
 });

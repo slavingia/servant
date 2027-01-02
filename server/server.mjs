@@ -12,7 +12,7 @@
 //   node server/server.mjs revoke <deviceId>   revoke a device
 //   node server/server.mjs people | remove-person <name or id>   list people / remove someone who left
 //   node server/server.mjs session-reset <name, user id or device id>   let someone back in when sessions expire (session-expiry.mjs)
-//   node server/server.mjs release <build> <notes.md>   post a build's notes to #whats-new
+//   node server/server.mjs notify [--to <userId>] <text | ->   tell someone something, in their own "Notices" chat
 
 import { joinPage } from "./join-page.mjs";
 import { removePrototype } from "./prototypes.mjs";
@@ -30,8 +30,8 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { createMessaging } from "./messaging.mjs";
-import { normalizeFeatures, featureOffMessage, REMOVED } from "./features.mjs";
+import { createTeam } from "./team.mjs";
+import { OLD_APP_FEATURES, REMOVED, removedMessage } from "./features.mjs";
 import { normalizeBanner } from "./banner.mjs";
 import { normalizeTheme } from "./theme.mjs";
 import { piiWarningEnabled, screenText } from "./pii-gate.mjs";
@@ -45,7 +45,6 @@ import { createPushService, preferences, previewText, updatePushRegistration, up
 import { createPushTransport } from "./push-transport.mjs";
 import { createLiveActivities, validToken as validLiveActivityToken } from "./live-activities.mjs";
 import { vapidSubject, webPushIdentity } from "./web-push.mjs";
-import { createLinkPreviews } from "./link-preview.mjs";
 import { createSecureTransport, serverIdentity } from "./secure-transport.mjs";
 import { createStateStore } from "./state-store.mjs";
 import { createDeviceLink, previewDeviceLink, approveDeviceLink, denyDeviceLink, pollDeviceLink, createSignInLink } from "./device-links.mjs";
@@ -54,7 +53,6 @@ import { createChatMediaStore } from "./chat-media.mjs";
 import { createUsageStore, limitMessage, agentTierOf, RESEARCHER_TIER, TOKEN_LIMIT_CHOICES, MAX_AGENT_TIER } from "./usage.mjs";
 import { tierCosts } from "./usage-cost.mjs";
 import { jobRoleOf, validJobRole } from "./job-roles.mjs";
-import { onboardingNote } from "./onboarding-note.mjs";
 import { createAgentTurns, terminalTurn } from "./agent-turns.mjs";
 import { apiSchema } from "./access-token-openapi.mjs";
 import { readTurnResult, RESULT_INSTRUCTION } from "./turn-result.mjs";
@@ -70,7 +68,6 @@ import { MAX_PEOPLE, MAX_PROJECTS, accessOf, rank, accessibleProjects, cleanDesc
 import { moveDocuments } from "./moved-documents.mjs";
 import { validTermsAcceptance } from "./terms.mjs";
 import { autoTitle, cleanChatTitle } from "./chat-title.mjs";
-import { composeForward } from "./forward.mjs";
 import { stepDetail, THINKING_LINE, toolStatusLine, WRITING_LINE } from "./agent-status.mjs";
 import { agentDocuments } from "./agent-files.mjs";
 import { sharedAgent } from "./run-as.mjs";
@@ -185,8 +182,6 @@ export function loadConfig() {
     sessionGraceHours: cfg.sessionGraceHours,
     // Shown on the public /privacy page for data deletion and questions. Optional: without it the page says to ask whoever runs the server.
     contactEmail: typeof cfg.contactEmail === "string" ? cfg.contactEmail.trim() : "",
-    // The server reads a posted link's page for its title (link-preview.mjs). `"linkPreviews": false` stops it.
-    linkPreviews: cfg.linkPreviews !== false,
     // Optional one-line note shown at the bottom of the public join and privacy pages, for example who runs this server.
     footer: typeof cfg.footer === "string" ? cfg.footer.trim().slice(0, 300) : "",
     // Where the server can be reached from phones. Filled in by the tunnel script.
@@ -198,8 +193,6 @@ export function loadConfig() {
     downloads: cfg.downloads || {},
     // Stable URL that always returns {"url": "<current publicUrl>"}.
     discoveryUrl: process.env.SERVANT_DISCOVERY_URL || cfg.discoveryUrl || "",
-    // Which parts of the app this instance uses (features.mjs). Each is on unless set to exactly false.
-    features: normalizeFeatures(cfg.features),
     // Personal access tokens and the plain HTTPS API they open at /api/v1/ (docs/access-tokens.md). Off unless enabled.
     accessTokens: accessTokenSettings(cfg.accessTokens),
     // One server-wide banner for signed-in apps (banner.mjs). Null when off.
@@ -208,7 +201,7 @@ export function loadConfig() {
     theme: normalizeTheme(cfg.theme),
     piiWarning: cfg.piiWarning && typeof cfg.piiWarning === "object" ? cfg.piiWarning : undefined,
     recordsPreservation: cfg.recordsPreservation && typeof cfg.recordsPreservation === "object" ? cfg.recordsPreservation : undefined,
-    // Lets build scripts on this Mac post release notes. Never leaves the Mac.
+    // Lets commands on this computer reach the running server (`servant notify`, `servant rename`). Never leaves it.
     adminKey: process.env.SERVANT_ADMIN_KEY || cfg.adminKey || "",
     // Where projects live (docs/projects.md). A relative path is inside the data dir.
     projectsFile: path.resolve(DATA_DIR, expandPath(process.env.SERVANT_PROJECTS_FILE || cfg.projectsFile || "projects.json")),
@@ -285,7 +278,7 @@ export function mutateStateForTest(fn) {
 }
 
 /** Tests only: where the agent's network gate listens, and a token that makes traffic count as one person's. */
-export const egressForTest = () => ({ port: egressProxy?.port, use: (body, config) => agentUse(body, config), mint: (userId, chatId) => egressStore().tokenFor(userId, chatId), working: userId => egressStore().working(userId) });
+export const egressForTest = () => ({ port: egressProxy?.port, use: (body, config) => agentUse(body, config), mint: (userId, chatId) => egressStore().tokenFor(userId, chatId) });
 export function createInvite({ name, role = "member", userId }) {
   return mutateState(state => {
     if (!["owner", "member"].includes(role)) throw new Error("role must be owner or member");
@@ -495,7 +488,7 @@ function revokeDevice(device) {
 }
 // A removed person keeps their record (name on old messages, their projects and chats) but is
 // no longer a member: every device signed out, and they vanish from people, search, mentions
-// and new conversations. Everything that asks "who is on this server" goes through this.
+// and new chats. Everything that asks "who is on this server" goes through this.
 const isRemoved = user => !!user?.removedAt;
 function activeUsers(state) {
   const all = state.users;
@@ -518,15 +511,6 @@ function removePerson(state, targetId) {
   projects().mutate(data => { for (const p of data.projects) removeAccess(p, targetId, state.users, data.people); });
   return target.name;
 }
-// True when this was the person's last active device, i.e. they've left.
-function leftServer(state, userId) {
-  return !Object.values(state.devices).some((d) => d.userId === userId && !d.revokedAt);
-}
-function noteIfLeft(left, userId, name) {
-  if (!left || !messaging) return;
-  try { messaging.noteMemberLeft(userId, name); } catch (e) { console.error("[servant] left note", e); }
-}
-
 // ---------- the agent (mote, started here: mote.mjs) ----------
 
 // Owner, 10/31: the agent has full access for everyone (files, shell, web, memory).
@@ -587,20 +571,6 @@ function agentFor(user, cfg) {
 const chatShared = chat => chat.shared === true;
 /** Whether its starter let anyone else in: everyone, the project's people, or people by name. */
 const openToOthers = chat => chatShared(chat) || !!chat.projectShared || !!chat.members?.length;
-// "Forward" on an agent chat message: post it, with a server-written header,
-// into a channel or DM the person is in. Agent chat documents stay on disk
-// with the chat and are named instead of copied.
-async function forwardChatMessage(req, res, { chat, author, user, device, messageId, cfg, readAuthorizedBody }) {
-  const body = await readAuthorizedBody(req);
-  if (!messaging) return fail(res, 404, "not_found", "Messages aren't set up on this server");
-  const source = chatMediaStore().forwardable(chat.id, messageId);
-  if (!source || !source.text && !source.files.length) return fail(res, 404, "not_found", "That message is unavailable");
-  const { text, attachments } = composeForward({ text: String(body.text || "").trim(), attachments: [] }, {
-    author: source.role === "assistant" ? cfg.agentName || "Agent" : author?.name || "Former member",
-    where: "an agent chat", at: source.at, text: source.text, files: source.files,
-  }, { skippedNote: name => `> [Attachment: ${name}]` });
-  return send(res, 201, messaging.forwardInto(body.conversationId, user, text, attachments, device));
-}
 
 function canReadChat(chat, viewer) {
   return !!chat && !chat.deletedAt && !!viewer && (chat.userId === viewer.id || viewer.role === "owner" || chatShared(chat) || !!chatMember(chat, viewer) || projectSharedWith(projects().read(), readState().users, chat, viewer));
@@ -688,11 +658,46 @@ function tellPeople(chat, to, { eventId, title, body }) {
   try { push?.enqueue({ kind: "note", eventId, to, title, body: previewText(body, 240), chatId: chat.id }); }
   catch (error) { console.warn("[chat] could not queue the alert:", error?.code || error?.name || "error"); }
 }
+/** Every open app shows a changed name, role or photo, or a new person, straight away. The change itself is already saved. */
+function personChanged(userId) {
+  try { team?.personChanged(userId); } catch (error) { console.error("[servant] person update", error); }
+}
+/** A new private chat of one person's, as the app's own "New chat" makes it. */
+const privateChat = (user, cfg, title) => {
+  const chatId = id("cht");
+  return { id: chatId, userId: user.id, role: agentLane(user, cfg) === "researcher" ? "researcher" : user.role, hermesSessionId: `servant_${user.id}_${chatId}`, title, shared: false, together: true, startedAt: now(), createdAt: now(), updatedAt: now() };
+};
+/** A chat started through /api/v1/ (docs/access-tokens.md), with the person's message on its way to the agent as they wrote it. */
+function startApiChat({ user, device, text, requestId, via, cfg }) {
+  if (!agentFor(user, cfg)) throw new Error("the agent isn't set up");
+  const chat = { ...privateChat(user, cfg, text.replace(/\s+/g, " ").slice(0, 60)), ...(requestId ? { apiRequestId: requestId } : {}) };
+  mutateState(state => { state.chats[chat.id] = chat; });
+  chat.firstTurnId = agentTurns.enqueue({ chat, user, device, text: text.slice(0, INLINE_MESSAGE_CHARS), attachments: [], requestId, via }).id;
+  return chat;
+}
+/** `servant notify`: something a script on this computer has to tell one person. It is kept in their own "Notices" chat, where
+ * they can ask the agent about it, and they are alerted as for any reply. */
+function notify(target, said, attachments, cfg) {
+  const text = String(said || "").trim().slice(0, 8000);
+  if (!text && !attachments.length) throw requestError(400, "empty", "Write the message first");
+  const mine = chat => chat.notices && chat.userId === target.id && !chat.deletedAt;
+  const chat = mutateState(state => {
+    const found = Object.values(state.chats).find(mine) ?? { ...privateChat(target, cfg, "Notices"), titledBy: "user", notices: true };
+    state.chats[found.id] = found;
+    found.updatedAt = now(); delete found.archivedAt;
+    return found;
+  });
+  const messageId = id("notice");
+  chatMediaStore().post(chat.id, text, attachments, messageId);
+  try { push?.enqueue({ kind: "note", eventId: messageId, to: [target.id], title: cfg.agentName || "Agent", body: previewText(text, 240) || "Sent an attachment", chatId: chat.id }); }
+  catch (error) { console.error("[servant] notice alert", error.message); }
+  return { chatId: chat.id, messageId };
+}
 
 let push;
 let businessReports;
 const reports = () => businessReports ??= createBusinessReports({ file: path.join(DATA_DIR, "business-reports.db") });
-let messaging = null;
+let team = null;
 let secureTransport = null;
 let chatMedia;
 let agentTurns;
@@ -710,7 +715,7 @@ function preserveAgentChat(chat, actor) {
   const entries = [[{ ...base, event: "agent_chat_deleted", text: chat.title ?? null, detail: { shared: chat.shared === true, projectId: chat.projectId ?? null, hermesSessionId: chat.hermesSessionId ?? null } }, []]];
   for (const m of chatMediaStore().preservable(chat.id)) entries.push([{ ...base, event: "agent_chat_message", text: m.text, created_at: m.at, detail: { role: m.role, id: m.id } }, m.files.filter(f => !f.onDisk)]);
   for (const t of agentTurns?.preservable(chat.id) ?? []) entries.push([{ ...base, event: "agent_turn", text: t.text, created_at: t.created_at, detail: { id: t.id, status: t.status, reply: t.assistant_text, userId: t.user_id } }, []]);
-  messaging.keepAll(entries);
+  team.keepAll(entries);
 }
 let documentStore;
 let projectFileStore;
@@ -786,7 +791,7 @@ function liveMay(chat, viewer, project) {
 }
 // A line from Servant in the chat: what a Merge or Discard came to. Shown as the agent's, like every reply.
 function liveSay(chatId, text) {
-  try { chatMediaStore().accept(chatId, "assistant", text, [], id("live")); mutateState(state => { if (state.chats[chatId]) state.chats[chatId].updatedAt = now(); }); }
+  try { chatMediaStore().post(chatId, text, [], id("live")); mutateState(state => { if (state.chats[chatId]) state.chats[chatId].updatedAt = now(); }); }
   catch (error) { console.error("[servant] live prototype: its result could not be written in the chat:", error.message); }
 }
 const fenced = text => "```\n" + String(text).replace(/`{3}/g, "` ` `").trim() + "\n```";
@@ -846,7 +851,6 @@ function chatContextBase(chat, asker, at = file => file) {
 }
 const documents = () => documentStore ??= createDocumentStore(path.join(DATA_DIR, "chat-files"), { keep: () => recordsPreservationEnabled(loadConfig().recordsPreservation) });
 let usageDb;
-let workChatStarter = null;
 let otaServer;
 const ota = () => otaServer ??= createOta({ dir: path.join(DATA_DIR, "ota") });
 let entitlementDb = null, egressDb = null, egressProxy = null, tokenDb = null;
@@ -995,12 +999,11 @@ async function handleTokenApi(req, res, url, parts, cfg) {
         if (privateTimer) void agentTurns.processNext();
         return send(res, 202, { chatId: chat.id, turnId: turn.id, status: turn.status, read: `/api/v1/agent/${chat.id}`, followUp: followUp(chat.id) });
       }
-      if (!workChatStarter) return fail(res, 503, "agent_unavailable", "The agent isn't running on this server");
       // Again, with nothing awaited between this look and the chat being written: two retries sent together make one chat.
       const raced = keyed();
       if (raced) return replayed(raced, agentTurns.replay({ chat: raced, text, attachments: [], requestId }));
       let chat;
-      try { chat = await workChatStarter({ userId: user.id, deviceId: device.id, title: text.replace(/\s+/g, " ").slice(0, 60), where: "an access token", transcript: text, shared: false, asWritten: true, requestId, via, beforeEnqueue: requestId ? c => { c.apiRequestId = requestId; } : undefined }); }
+      try { chat = startApiChat({ user, device, text, requestId, via, cfg }); }
       catch (error) { if (error?.status) throw error; return fail(res, 503, "agent_unavailable", "The agent didn't take the message. Try again in a moment"); }
       if (privateTimer) void agentTurns.processNext();
       return send(res, 202, { chatId: chat.id, turnId: chat.firstTurnId, status: "queued", read: `/api/v1/agent/${chat.id}`, followUp: followUp(chat.id) });
@@ -1143,6 +1146,11 @@ function missedTalk(missed, users, cfg, limit = 8000) {
   }
   return kept.length ? `(Since you last answered here, this was said in the chat and not to you:\n${kept.join("\n\n")})` : "";
 }
+/** What Servant wrote in a chat itself since the agent last answered there: a notice, or what a Merge or Discard came to. */
+function writtenHere(chatId) {
+  const lines = chatMediaStore().postedSinceAnswer(chatId);
+  return lines.length ? `(Since you last answered here, Servant posted this in the chat:\n${lines.join("\n\n").slice(-8000)})` : "";
+}
 function earlierTalk(chatId, nameOf, cfg, asking, limit = 12000) {
   const lines = chatMediaStore().history(chatId).filter(m => m.text && m.id !== asking).map(m => `${m.role === "assistant" ? cfg.agentName || "Agent" : nameOf(m.id) || "Person"}: ${m.text}`);
   let kept = [], size = 0;
@@ -1278,12 +1286,6 @@ async function agentDoor(req, res, config) {
   } catch { return reply(400, { verdict: "deny", message: "That check could not be read." }); }
   const { status, answer } = await agentUse(body, config);
   return reply(status, answer);
-}
-// The agent working for someone outside an agent chat (a reply to @agent): counted while it lasts, so
-// the gate can judge traffic that carries no token.
-async function whileWorkingFor(cfg, userId, fn) {
-  const done = egressOn(cfg) && userId ? egressStore().working(userId) : null;
-  try { return await fn(); } finally { done?.(); }
 }
 // One alert to named people about an entitlement: who asked, what was decided, or what the agent was refused.
 function tellAbout(to, title, body) {
@@ -1521,7 +1523,7 @@ async function handle(req, res, cfg) {
     if (method === "POST" && parts.length === 4 && parts[3] === "poll") {
       const body = await readBody(req);
       const result = mutateState(state => pollDeviceLink(state, parts[2], body?.secret));
-      return send(res, 200, result.status === "approved" ? { ...result, server: { name: cfg.name }, features: normalizeFeatures(cfg.features), banner: cfg.banner ?? null, theme: normalizeTheme(cfg.theme) } : result);
+      return send(res, 200, result.status === "approved" ? { ...result, server: { name: cfg.name }, features: OLD_APP_FEATURES, banner: cfg.banner ?? null, theme: normalizeTheme(cfg.theme) } : result);
     }
     if (method === "GET" && parts.length === 3) {
       const state = readState();
@@ -1648,16 +1650,13 @@ async function handle(req, res, cfg) {
       };
       return { token, user, isNew: !existing };
     });
-    messaging?.joinDefaults(user.id);
-    // A new person's first unread: a question from the agent, with quick answers. Never blocks pairing.
+    // Everyone else's People list shows them straight away.
+    personChanged(user.id);
     if (verifiedEmail) emailVerifier.consume(body.emailChallenge);
-    // The app opens it straight away: onboarding is a conversation with the agent (onboarding-note.mjs).
-    let welcome = null;
-    if (isNew) { try { welcome = messaging?.welcomeFromAgent(user.id) ?? null; } catch (error) { console.error("[servant] welcome", error); } }
-    return send(res, 201, { token, user: { id: user.id, name: user.name, role: user.role }, server: { name: cfg.name }, hub: { name: cfg.name }, banner: cfg.banner ?? null, features: normalizeFeatures(cfg.features), theme: normalizeTheme(cfg.theme), ...(welcome?.id ? { welcome: { conversationId: welcome.id } } : {}) });
+    return send(res, 201, { token, user: { id: user.id, name: user.name, role: user.role }, server: { name: cfg.name }, hub: { name: cfg.name }, banner: cfg.banner ?? null, features: OLD_APP_FEATURES, theme: normalizeTheme(cfg.theme) });
   }
 
-  // Build scripts on this Mac post release notes. Tunnel traffic always carries
+  // Commands on this computer reach the running server here. Tunnel traffic always carries
   // cf-connecting-ip, so it can't reach this even with the key.
   const adminAllowed = () => {
     const local = ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress) && !req.headers["cf-connecting-ip"];
@@ -1677,17 +1676,16 @@ async function handle(req, res, cfg) {
       target.name = name;
       return target.id;
     });
-    try { messaging?.personChanged(done); } catch (e) { console.error("[servant] person update", e); }
+    personChanged(done);
     return send(res, 200, { ok: true, name });
   }
   if (method === "POST" && url.pathname === "/admin/people/remove") {
     if (!adminAllowed()) return fail(res, 403, "forbidden", "Not allowed");
     const body = await readBody(req);
     const name = mutateState(state => removePerson(state, String(body.userId || "")));
-    if (name) noteIfLeft(true, String(body.userId), name);
     return send(res, 200, { ok: true, removed: !!name, name });
   }
-  // Scripts on this Mac (cron jobs, alerts) notify someone through the agent: `servant notify`.
+  // Scripts on this computer (cron jobs, alerts) tell someone something: `servant notify`.
   if (method === "POST" && url.pathname === "/admin/notify") {
     if (!adminAllowed()) return fail(res, 403, "forbidden", "Not allowed");
     const body = await readBody(req, MAX_UPLOAD_BODY);
@@ -1695,16 +1693,8 @@ async function handle(req, res, cfg) {
     const target = body.userId ? people[String(body.userId)] : Object.values(people).find((u) => u.role === "owner");
     if (!target) return fail(res, 404, "not_found", "No such person");
     const attachments = validateUploads(body.attachments || [], { mediaOnly: true });
-    return send(res, 200, messaging.notifyFromAgent(target.id, body.text, { attachments }));
+    return send(res, 200, notify(target, body.text, attachments, cfg));
   }
-  if (method === "POST" && url.pathname === "/admin/releases") {
-    if (!adminAllowed()) return fail(res, 403, "forbidden", "Not allowed");
-    const body = await readBody(req);
-    const owner = Object.values(readState().users).find((u) => u.role === "owner");
-    if (!owner) return fail(res, 409, "no_owner", "Pair the owner first");
-    return send(res, 200, { release: messaging.postRelease({ build: body.build, notes: body.notes, authorId: owner.id }) });
-  }
-
   // Everything below needs a device token.
   if (parts[0] !== "v1") return fail(res, 404, "not_found", `This server has no ${method} ${url.pathname}`);
   const state = readState();
@@ -1721,15 +1711,11 @@ async function handle(req, res, cfg) {
   if (method === "GET" && url.pathname === "/v1/me") {
     mutateAuthenticated(req, (_state, current) => { current.device.lastSeenAt = now(); });
     return send(res, 200, { user: { id: user.id, name: user.name, role: user.role, ...(user.emailVerifiedAt ? { emailVerified: true } : {}), ...(jobRoleOf(user) ? { jobRole: jobRoleOf(user) } : {}) },
-      emailRequired: emailSettings(cfg).enabled && !user.emailVerifiedAt, device: { id: device.id, label: device.label }, session: sessions.view(device, user), server: { name: cfg.name }, hub: { name: cfg.name }, features: normalizeFeatures(cfg.features), banner: cfg.banner ?? null, theme: normalizeTheme(cfg.theme), ...(recordsPreservationEnabled(cfg.recordsPreservation) ? { recordsKept: true } : {}) });
+      emailRequired: emailSettings(cfg).enabled && !user.emailVerifiedAt, device: { id: device.id, label: device.label }, session: sessions.view(device, user), server: { name: cfg.name }, hub: { name: cfg.name }, features: OLD_APP_FEATURES, banner: cfg.banner ?? null, theme: normalizeTheme(cfg.theme), ...(recordsPreservationEnabled(cfg.recordsPreservation) ? { recordsKept: true } : {}) });
   }
 
   if (method === "POST" && url.pathname === "/v1/signout") {
-    const left = mutateAuthenticated(req, (state, current) => {
-      revokeDevice(current.device);
-      return leftServer(state, current.user.id) ? current.user.id : null;
-    });
-    noteIfLeft(!!left, left);
+    mutateAuthenticated(req, (_state, current) => { revokeDevice(current.device); });
     return send(res, 200, { ok: true });
   }
 
@@ -1798,20 +1784,17 @@ async function handle(req, res, cfg) {
       return send(res, 200, { devices: list });
     }
     if (method === "DELETE" && parts[1] === "devices" && parts.length === 3) {
-      const left = mutateAuthenticated(req, state => {
+      mutateAuthenticated(req, state => {
         const d = Object.values(state.devices).find((x) => x.id === parts[2]);
         if (!d) throw requestError(404, "not_found", "No such device");
-        const wasActive = !d.revokedAt;
         revokeDevice(d);
-        return wasActive && leftServer(state, d.userId) ? d.userId : null;
       }, true);
-      noteIfLeft(!!left, left);
       return send(res, 200, { ok: true });
     }
     return fail(res, 404, "not_found", "Not found");
   }
 
-  // ----- channels, direct messages, threads -----
+  // ----- a file in a chat -----
   if (method === "GET" && parts[1] === "attachments" && parts.length === 3 && parts[2].startsWith("chatfile_")) {
     const a = chatMediaStore().attachment(parts[2]);
     const state = readState();
@@ -1830,7 +1813,9 @@ async function handle(req, res, cfg) {
     return send(res, 200, { data: Buffer.from(a.data).toString("base64") });
   }
   // Parts of Servant that were removed: an app from before then is told so, rather than that something is missing.
-  if (Object.hasOwn(REMOVED, parts[1])) return fail(res, 404, "feature_off", featureOffMessage(REMOVED[parts[1]]));
+  // It asks for its list of channels and direct messages all the time, so that one is answered: there are none.
+  if (method === "GET" && parts[1] === "conversations" && parts.length === 2) return send(res, 200, { conversations: [] });
+  if (Object.hasOwn(REMOVED, parts[1])) return fail(res, 404, "feature_off", removedMessage(parts[1]));
   // Your own personal access tokens (docs/access-tokens.md): made, listed and revoked from the app, over the app's
   // own encrypted API. A token is returned once, when it is made.
   if (parts[1] === "tokens") {
@@ -2160,7 +2145,6 @@ async function handle(req, res, cfg) {
       if (parts[2] === auth.user.id) throw requestError(400, "bad_request", "You can't remove yourself");
       return removePerson(state, parts[2]);
     }, true);
-    if (name) noteIfLeft(true, parts[2], name);
     return send(res, 200, { ok: true });
   }
   // Everyone changes their own name. Names stay unique so @mentions and the roster stay clear.
@@ -2180,7 +2164,7 @@ async function handle(req, res, cfg) {
         me.name = name;
       }
     });
-    try { messaging?.personChanged(user.id); } catch (e) { console.error("[servant] person update", e); }
+    personChanged(user.id);
     const jobRole = jobRoleOf(roleSet ? { jobRole: body.jobRole } : user);
     return send(res, 200, { user: { id: user.id, name: name || user.name, role: user.role, ...(jobRole ? { jobRole } : {}) } });
   }
@@ -2237,12 +2221,12 @@ async function handle(req, res, cfg) {
       raised = raised();
       return { id: target.id, name: target.name, agentTier: agentTierOf(target), unlimitedTokens: !!target.unlimitedTokens, tokenLimit: target.tokenLimit ?? null };
     }, true);
-    if (rename) try { messaging?.personChanged(parts[2]); } catch (e) { console.error("[servant] person update", e); }
-    // Only when it goes up: the agent congratulates them in their own conversation with it. Never blocks the change.
-    if (raised) try { messaging?.congratulateLimit(parts[2], raised); } catch (e) { console.error("[servant] limit note", e); }
+    if (rename) personChanged(parts[2]);
+    // Only when it goes up: they are told, and it opens their usage. Never blocks the change.
+    if (raised) try { push?.enqueue({ kind: "note", eventId: id("limit"), to: [parts[2]], title: "Your daily agent limit went up", body: Number.isFinite(raised) ? `You can use ${raised.toLocaleString("en-US")} tokens a day` : "You no longer have a daily limit", page: "usage" }); } catch (error) { console.error("[servant] limit note", error.message); }
     return send(res, 200, { person });
   }
-  if (messaging && (await messaging.handle(req, res, { user, device, method, parts, url, send, fail, readBody: readAuthorizedBody, cors: CORS,
+  if (team && (await team.handle(req, res, { user, device, method, parts, url, send, fail, readBody: readAuthorizedBody, cors: CORS,
     isAuthorized: () => authenticate(req, readState())?.user.id === user.id,
   }))) return undefined;
 
@@ -2270,8 +2254,7 @@ async function handle(req, res, cfg) {
 
   // ----- chats with the agent -----
   if (parts[1] !== "chats") return fail(res, 404, "not_found", "Not found");
-  const up = agentFor(user, cfg);
-  if (!up) return fail(res, 503, "agent_unavailable", "The agent isn't set up on this server yet");
+  // Without an agent on this computer the chats are still there to read, start and write to each other in; only asking it is refused.
   const currentState = readState();
   requireAuth(req, currentState);
   const mine = Object.values(currentState.chats).filter((c) => c.userId === user.id && !c.deletedAt);
@@ -2330,8 +2313,7 @@ async function handle(req, res, cfg) {
   if (method === "POST" && parts.length === 2) {
     const body = await readAuthorizedBody(req);
     const creator = requireAuth(req).user;
-    const lane = agentFor(creator, cfg);
-    if (!lane) return fail(res, 503, "agent_unavailable", "The agent isn't set up on this server yet");
+    const lane = agentLane(creator, cfg);
     // The phone may name the chat itself, so it can open it before this answers (app/src/lib/new-chat.ts).
     if (body.id !== undefined && (typeof body.id !== "string" || !/^cht_[A-Za-z0-9_-]{8,40}$/.test(body.id))) return fail(res, 400, "bad_request", "That chat id isn't valid");
     if (body.id && readState().chats[body.id]) return fail(res, 409, "conflict", "That chat already exists");
@@ -2341,6 +2323,7 @@ async function handle(req, res, cfg) {
     // "Prototype the app" (docs/live-prototyping.md): the full agent, in a project that says how to run its app, for
     // someone who can write there. It starts a checkout and a development server on this computer.
     const liveMode = body.mode === "live";
+    if (liveMode && !agentFor(creator, cfg)) return fail(res, 503, "agent_unavailable", "The agent isn't set up on this server yet");
     if (liveMode && (lane !== "owner" || tier !== 3)) return fail(res, 403, "live_unavailable", "Prototyping an app needs the full agent. Ask a server owner");
     // Old builds send folderId, or project with ids this server may no longer know.
     const wanted = lane === "researcher" ? null : (body.projectId ?? body.folderId ?? (projects().byId(body.project) ? body.project : null));
@@ -2405,10 +2388,6 @@ async function handle(req, res, cfg) {
   if (visible && parts[3] === "live" && canReadChat(visible, viewer)) return handleLive(req, res, { chat: visible, viewer, device, parts, method, cfg, readAuthorizedBody });
   if (visible && visible.userId !== user.id && !joining && canReadChat(visible, viewer)) {
     // Someone else's shared chat (or any chat, for the owner): read only.
-    // A shared chat's messages can be forwarded to a channel or DM for feedback.
-    if (method === "POST" && parts[3] === "messages" && parts[5] === "forward" && parts.length === 6 && chatShared(visible)) {
-      return forwardChatMessage(req, res, { chat: visible, author: currentState.users[visible.userId], user: viewer, device, messageId: parts[4], cfg, readAuthorizedBody });
-    }
     // They see the agent work as it happens, like everyone else there.
     const from = chatVisibleFrom(visible, viewer), turnsSeen = () => agentTurns.latest(visible.id).filter(t => t.createdAt >= from);
     if (method === "GET" && parts[3] === "turns") {
@@ -2660,10 +2639,6 @@ async function handle(req, res, cfg) {
     return send(res, 200, { reactions });
   }
 
-  if (method === "POST" && parts[3] === "messages" && parts[5] === "forward" && parts.length === 6) {
-    return forwardChatMessage(req, res, { chat, author: currentState.users[agentTurns.messagePosters(chat.id).get(parts[4]) || chat.userId], user, device, messageId: parts[4], cfg, readAuthorizedBody });
-  }
-
   if (method === "POST" && parts[3] === "messages" && parts.length === 4) {
     const body = await readAuthorizedBody(req, MAX_UPLOAD_BODY);
     let text = String(body.text || "").trim();
@@ -2673,28 +2648,17 @@ async function handle(req, res, cfg) {
     let attachments = [...validateUploads(inline, { mediaOnly: agentRole(turnRole(chat, viewer), cfg) !== "owner" }), ...documents().resolve({ chatId: chat.id, userId: user.id, parts: uploaded })];
     // Only the server writes forward headers; typed lookalikes don't render as one.
     if (/^Forwarded message from /.test(text)) text = `\u200B${text}`;
-    const ownText = text;
-    let privateForward = false;
-    // "Ask the agent" about a channel or DM message the person can see.
-    if (body.forward != null) {
-      if (!messaging) return fail(res, 404, "not_found", "That message is unavailable");
-      const source = messaging.forwardSource(body.forward, user.id);
-      // A DM or private channel must not leak into a chat the server can read.
-      if (source.private && (chatShared(readState().chats[chat.id] || chat) || (readState().chats[chat.id] || chat).projectShared)) return fail(res, 409, "forward_private", "Messages from private conversations go into a private chat");
-      privateForward = source.private;
-      ({ text, attachments } = composeForward({ text, attachments }, source));
-    }
     if (!text && !attachments.length) return fail(res, 400, "empty", "Type a message first");
     // A token typed into chat is not stored or sent to the agent: it belongs in Connections (docs/connections.md).
-    const tokenTyped = tokenRefusal(ownText);
+    const tokenTyped = tokenRefusal(text);
     if (tokenTyped) return fail(res, 400, "secret_in_chat", tokenTyped);
     // Warn before personal information is saved (pii-gate.mjs); the person can send anyway.
-    if (body.confirmPii === true && body.reportFalseAlarm === true && ownText && reportingEnabled(cfg.piiWarning)) {
+    if (body.confirmPii === true && body.reportFalseAlarm === true && text && reportingEnabled(cfg.piiWarning)) {
       // Sent anyway, and the person says the warning was wrong: queue it for the owner to review (business-reports.mjs).
-      void reportFalseAlarm({ store: reports, userId: user.id, text: ownText, verdict: businessVerdict, personal: screenText });
+      void reportFalseAlarm({ store: reports, userId: user.id, text: text, verdict: businessVerdict, personal: screenText });
     }
-    if (body.confirmPii !== true && ownText && piiWarningEnabled(cfg.piiWarning)) {
-      const warn = await screenMessage(ownText, cfg.piiWarning);
+    if (body.confirmPii !== true && text && piiWarningEnabled(cfg.piiWarning)) {
+      const warn = await screenMessage(text, cfg.piiWarning);
       if (warn) return fail(res, 409, "pii_warning", warn.message, { types: warn.types || [], ...(warn.business && reportingEnabled(cfg.piiWarning) ? { reportable: true } : {}) });
     }
     // Only the full agent can read a saved long message from disk.
@@ -2712,16 +2676,14 @@ async function handle(req, res, cfg) {
     const turn = mutateAuthenticated(req, (state, current) => {
       const active = requireChatParticipant(state, current.user.id, chat.id);
       requireLiveProject(active, current.user);
-      if (privateForward && openToOthers(active)) throw requestError(409, "forward_private", "Messages from private conversations go into a private chat");
       const queued = agentTurns.enqueue({ chat: active, user: current.user, device: current.device, text, attachments, requestId: body.requestId, said, role: turnRole(active, current.user) });
-      if (privateForward) active.privateForward = true;
-      if (active.title === "New chat" && active.titledBy !== "user") active.title = titleFrom(ownText || (body.forward != null ? `About: ${text.split("\n")[1]?.replace(/^> /, "") || "a message"}` : "") || text || attachments[0].name);
+      if (active.title === "New chat" && active.titledBy !== "user") active.title = titleFrom(text || attachments[0].name);
       active.startedAt ??= now();
       active.updatedAt = now();
       delete active.archivedAt;
       return queued;
     });
-    if (mentioned.length) { const named = readState().chats[chat.id]; tellPeople(named, mentioned, { eventId: `mention:${turn.id}`, title: `${user.name} in ${named.title}`, body: ownText || "Sent a file" }); }
+    if (mentioned.length) { const named = readState().chats[chat.id]; tellPeople(named, mentioned, { eventId: `mention:${turn.id}`, title: `${user.name} in ${named.title}`, body: text || "Sent a file" }); }
     if (said) return send(res, 200, { message: shownMessage(chat, keep(turn), viewer) });
     if (privateTimer) void agentTurns.processNext();
     return streamPrivateTurn(req, res, turn.id, () => {
@@ -2750,6 +2712,7 @@ function chatMediaOf(chat, users, cfg) {
 const shownMessage = (chat, message, viewer) => privateMessageView(message, viewer, agentTurns.messageSources(chat.id), { byMessage: agentTurns.messagePosters(chat.id), users: readState().users, authorId: chat.userId });
 /** The agent answers this person in this chat, or why not. What they write to the people there needs none of it. */
 function requireAgentHere(chat, user) {
+  if (!agentFor(user, loadConfig())) throw requestError(503, "agent_unavailable", "The agent isn't set up on this server yet");
   if (chat.userId === user.id) return;
   if (agentTierOf(user) === 0) throw requestError(403, "no_agent", noAgentMessage);
   if (chat.role !== "researcher" && turnRole(chat, user) === "researcher") throw requestError(403, "no_agent", "Your access doesn't include the agent in this chat. You can still write to the people in it");
@@ -2911,7 +2874,7 @@ async function executePrivateTurn(turn, hooks, cfg) {
     try {
       const known = mote(cfg).has(turn.session_id, lane, user), names = readState().users;
       const heard = known ? missedTalk(hooks.missed?.(role => agentFor({ role }, cfg) === lane) ?? [], names, cfg) : "";
-      result = await mote(cfg).run({ lane, session: turn.session_id, text: [heard, input.text].filter(Boolean).join("\n\n"), images: input.images, notes: instructions, who: writerOf(user), cwd: workdir,
+      result = await mote(cfg).run({ lane, session: turn.session_id, text: [known && writtenHere(turn.chat_id), heard, input.text].filter(Boolean).join("\n\n"), images: input.images, notes: instructions, who: writerOf(user), cwd: workdir,
         earlier: known ? "" : earlierTalk(turn.chat_id, id => names[hooks.posters?.().get(id) || chat.userId]?.name, cfg, asking),
         env: full ? turnEnv(cfg, turn.user_id, turn.chat_id, { connections: personal }) : {}, tools: full ? checkedTools(cfg, user) : undefined, onAccepted, onEvent, checkpoint: hooks.checkpoint, controls: hooks.controls, steered });
     } catch (error) {
@@ -2938,87 +2901,17 @@ function createServices(fixedCfg, { externalWorker = false, autoDrain = true } =
   servedConfig = fixedCfg;
   store();
   let servicePush;
-  const readLink = createLinkPreviews();
-  const serviceMessaging = createMessaging({
-    linkPreview: link => (fixedCfg || loadConfig()).linkPreviews === false ? null : readLink(link),
+  const serviceTeam = createTeam({
     file: path.join(DATA_DIR, "messages.db"),
-    externalWorker,
     users: () => activeUsers(readState()),
     managerOf: person => managerOf(readState(), person)?.id || null,
-    onMessage: event => servicePush.enqueue(event),
     agentName: () => (fixedCfg || loadConfig()).agentName || "Agent",
-    features: () => normalizeFeatures((fixedCfg || loadConfig()).features),
     emailChecks: () => emailSettings(fixedCfg || loadConfig()).enabled,
-    piiWarning: () => { const c = (fixedCfg || loadConfig()).piiWarning; return piiWarningEnabled(c) ? c : false; },
-    // A token typed into a channel or a direct message is refused, not stored (docs/connections.md).
-    refuseText: tokenRefusal,
-    // Sent anyway and marked "this wasn't sensitive": queued for the owner to review (business-reports.mjs).
-    reportFalseAlarm: (userId, text) => reportFalseAlarm({ store: reports, userId, text, verdict: businessVerdict, personal: screenText }),
     recordsPreservation: () => recordsPreservationEnabled((fixedCfg || loadConfig()).recordsPreservation),
     // Dollars beside a limit, for owners: each role's agent prices and this server's last 30 days of tokens in and out.
     tierCosts: () => {
       const cfg = fixedCfg || loadConfig();
       return tierCosts({ upstreams: { owner: cfg.agent, member: cfg.agent, researcher: cfg.agent }, laneOf: tier => agentLane({ agentTier: tier }, cfg), mix: usageStore().mix({ since: Date.now() - 30 * 24 * 60 * 60 * 1000 }) });
-    },
-    // Channels use the same agent as private chats: full access unless the
-    // server is set to "agentAccess": "limited".
-    onUsage: recordUsage,
-    // @agent in a channel or DM asked for real work: open a shared agent chat for the person who
-    // asked, with the conversation as its first message, and start the agent on it.
-    startWorkChat: workChatStarter = async ({ userId, deviceId, title, where, transcript, projectId, shared = true, beforeEnqueue, asWritten = false, requestId, via }) => {
-      const cfg = fixedCfg || loadConfig();
-      const state = readState();
-      const user = state.users[userId];
-      if (!user) throw new Error("that person is gone");
-      const device = Object.values(state.devices).find(d => d.id === deviceId && d.userId === userId && !d.revokedAt)
-        ?? Object.values(state.devices).find(d => d.userId === userId && !d.revokedAt);
-      if (!device) throw new Error("no signed-in device");
-      const projectData = projects().read();
-      const project = projectId ? projectData.projects.find(p => p.id === projectId) : null;
-      if (projectId && (!project || !accessOf(project, user, activeUsers(state), projectData.people).visible)) throw requestError(404, "not_found", "That project is no longer available");
-      const up = agentFor(user, cfg);
-      if (!up) throw new Error("the agent isn't set up");
-      const chatId = id("cht"), hermesSessionId = `servant_${user.id}_${chatId}`;
-      const chat = { id: chatId, userId: user.id, role: agentLane(user, cfg) === "researcher" ? "researcher" : user.role, hermesSessionId, title: title.slice(0, 80), shared, together: true,
-        ...(project ? { projectId: project.id } : {}),
-        startedAt: now(), createdAt: now(), updatedAt: now(), fromConversation: where };
-      // Link and recheck the todo before publishing the chat or exposing its turn to a worker.
-      beforeEnqueue?.(chat);
-      mutateState(s => { s.chats[chatId] = chat; });
-      // A message the person wrote themselves (through /api/v1/) goes to the agent as they wrote it.
-      const text = (asWritten ? transcript : `${user.name} asked for this in ${where}. Do the work here${shared ? "; others can follow along" : ""}.\n\n${transcript}`).slice(0, INLINE_MESSAGE_CHARS);
-      const turn = serviceTurns.enqueue({ chat, user, device, text, attachments: [], requestId, via });
-      chat.firstTurnId = turn.id;
-      return chat;
-    },
-    askAgent: async ({ sessionId, fresh, text, restartText, attachments, onDelta, onUsage = () => {}, userId, agentDm = false }) => {
-      if (usageStore().overLimit(readState().users[userId])) return limitText(readState().users[userId]);
-      const cfg = fixedCfg || loadConfig();
-      const asker = readState().users[userId];
-      const lane = asker ? agentLane(asker, cfg) : "member";
-      // A researcher's @agent runs on the researcher agent too, never the full one.
-      const up = lane === "researcher" ? agentFor(asker, cfg) : agentFor({ role: "member" }, cfg);
-      if (!up) return "The agent isn't set up on this server yet";
-      // A thread's session is shared by whoever mentions the agent in it; each reply is the asker's: their own
-      // connections reach its commands, and their saved values are hidden in what it writes. A channel has no form
-      // for a missing connection, so the agent is only told what it has.
-      const fullTurn = up === "owner";
-      // A thread the agent has no session for (a new one, or one begun on another agent) gets the whole thread.
-      if (!fresh && restartText && !mote(cfg).has(sessionId, up, asker)) text = restartText;
-      const hide = replyCleaner([userId]);
-      const pieces = createTextStream(piece => stripConnectMarkers(hide(piece)), hide);
-      const input = agentInput(text, attachments, { full: fullTurn });
-      const result = await whileWorkingFor(cfg, userId, () => mote(cfg).run({ lane: up, session: sessionId, text: input.text, images: input.images, who: writerOf(asker),
-        notes: [agentDm && asker ? onboardingNote({ user: asker, lane, limitFor: person => usageStore().limitFor(person), manager: managerOf(readState(), asker), capabilities: capabilitySettings(cfg.agentCapabilities).mode, egress: egressSettings(cfg.agentEgress).mode, serverName: cfg.name, agentName: cfg.agentName }) : "", fullTurn ? connectionNotes(userId, sessionId, { ask: false }) : ""].filter(Boolean).join("\n\n"), env: fullTurn ? turnEnv(cfg, userId, sessionId) : {}, tools: fullTurn ? checkedTools(cfg, asker) : undefined,
-        onEvent: (name, p) => {
-          if (name !== "assistant.delta") return;
-          const piece = pieces.push(p.delta || "");
-          if (piece) onDelta(piece);
-        } }));
-      if (result.status !== "completed") throw requestError(502, "agent_error", "The agent run did not finish. Try again");
-      if (result.usage) onUsage(result.usage);
-      const reply = normalizeMediaContent(result.answer);
-      return { ...reply, text: readConnectMarkers(hide(reply.text), connectionTools()).text };
     },
   });
   const serviceTurns = createAgentTurns({ file: path.join(DATA_DIR, "agent-turns.db"), keepRecords: recordsPreservationEnabled((fixedCfg || loadConfig()).recordsPreservation),
@@ -3032,12 +2925,11 @@ function createServices(fixedCfg, { externalWorker = false, autoDrain = true } =
     mutate: mutateState,
     stale: (device, user) => sessions.status(device, user).expired,
     resolve: (event, user) => {
-      if (event.kind === "message") return serviceMessaging.notificationFor(event.messageId, user, event);
       // An entitlement request, decision or refusal: only for the people it names.
       // A short note to named people that opens a page of the app, or one of their own agent chats.
       if (event.kind === "note") {
         if (!Array.isArray(event.to) || !event.to.includes(user.id)) return null;
-        if (event.page === "entitlements") return { kind: "agent", title: event.title, body: event.body, page: event.page };
+        if (event.page === "entitlements" || event.page === "usage") return { kind: "agent", title: event.title, body: event.body, page: event.page };
         const chat = typeof event.chatId === "string" ? readState().chats[event.chatId] : null;
         return canReadChat(chat, user) ? { kind: "agent", title: event.title, body: event.body, chatId: chat.id } : null;
       }
@@ -3051,7 +2943,7 @@ function createServices(fixedCfg, { externalWorker = false, autoDrain = true } =
   // Agent replies followed on an iPhone's Lock Screen: kept current from the same turns, pushed straight to APNs.
   const serviceLiveActivities = createLiveActivities({ file: path.join(DATA_DIR, "live-activities.db"),
     latest: chatId => serviceTurns.latest(chatId)[0] || null, send: pushTransport.liveActivity });
-  return { messaging: serviceMessaging, push: servicePush, agentTurns: serviceTurns, liveActivities: serviceLiveActivities,
+  return { team: serviceTeam, push: servicePush, agentTurns: serviceTurns, liveActivities: serviceLiveActivities,
     closeState: () => { chatMedia?.close(); chatMedia = null; usageDb?.close(); usageDb = null; stateStore?.close(); stateStore = null; } };
 }
 
@@ -3086,7 +2978,7 @@ export function startServer(fixedCfg) {
   const emailWarning = emailSetupWarning(cfg);
   if (emailWarning) console.warn(emailWarning);
   const externalWorker = process.env.SERVANT_WORKER_MODE === "external";
-  if (!messaging) ({ messaging, push, agentTurns, liveActivities } = createServices(fixedCfg, { externalWorker, autoDrain: !externalWorker }));
+  if (!team) ({ team, push, agentTurns, liveActivities } = createServices(fixedCfg, { externalWorker, autoDrain: !externalWorker }));
   if (!externalWorker && !privateTimer) {
     agentTurns.recoverInterrupted();
     let liveTick = 0;
@@ -3102,7 +2994,7 @@ export function startServer(fixedCfg) {
   // is allowed is read for every connection. With only the checks on, it proxies nothing.
   if ((egressSettings(cfg.agentEgress).mode === "ask" || capabilitySettings(cfg.agentCapabilities).mode === "ask") && !egressProxy) {
     egressProxy = createEgressProxy({ store: egressStore(), settings: () => egressSettings((fixedCfg || loadConfig()).agentEgress), allowed: (userId, host) => entitlementStore().allows(userId, host),
-      active: () => [...(agentTurns?.workingFor() || []), ...egressStore().workingFor()], known: userId => { const u = readState().users[userId]; return !!u && !isRemoved(u); }, blocked: egressBlocked, hint: egressHint, local: (req, res) => agentDoor(req, res, () => fixedCfg || loadConfig()),
+      active: () => agentTurns?.workingFor() || [], known: userId => { const u = readState().users[userId]; return !!u && !isRemoved(u); }, blocked: egressBlocked, hint: egressHint, local: (req, res) => agentDoor(req, res, () => fixedCfg || loadConfig()),
       ...(globalThis.__servantEgressTest || {}) });
     // A new release starts while the old one still holds the port, so this keeps trying until the port is free.
     const what = egressSettings(cfg.agentEgress).mode === "ask" ? "network gate" : "entitlement checks";
@@ -3112,11 +3004,8 @@ export function startServer(fixedCfg) {
   }
   sessions.start(() => fixedCfg || loadConfig());
   migrateProjects();
-  const moved = moveDocuments({ db: messaging.db, projects: projects(), files: projectFiles() });
+  const moved = moveDocuments({ db: team.db, projects: projects(), files: projectFiles() });
   if (moved) console.log(`[servant] ${moved} document(s) became project files`);
-  messaging.ensureGeneral();
-  messaging.joinEveryone(Object.keys(activeUsers(readState())));
-  try { messaging.ensureAgentDms(Object.keys(activeUsers(readState()))); } catch (error) { console.error("[servant] agent conversations", error); }
   let draining = false;
   const requests = new Set();
   const server = http.createServer((req, res) => {
@@ -3160,11 +3049,10 @@ export function startServer(fixedCfg) {
     clearInterval(privateTimer); privateTimer = null;
     await agentTurns?.whenIdle();
     agentTurns?.drainOutbox(event => push.enqueue(event));
-    await messaging?.whenIdle();
     await push?.shutdown();
     push = null;
     businessReports?.close(); businessReports = null;
-    messaging?.close(); messaging = null;
+    team?.close(); team = null;
     agentTurns?.close(); agentTurns = null;
     liveActivities?.close(); liveActivities = null;
     chatMedia?.close(); chatMedia = null; usageDb?.close(); usageDb = null;
@@ -3183,12 +3071,12 @@ export function startServer(fixedCfg) {
   server.drain = () => {
     draining = true;
     for (const end of [...apiWaiters]) end();
-    messaging?.closeEvents();
+    team?.closeEvents();
     if (externalWorker) for (const close of [...privateStreams]) close();
   };
   // The proxy first retires persistent event streams while allowing requests
   // already assigned to this version to reach the still-open listener.
-  server.drainEvents = () => { messaging?.closeEvents(); if (externalWorker) for (const close of [...privateStreams]) close(); };
+  server.drainEvents = () => { team?.closeEvents(); if (externalWorker) for (const close of [...privateStreams]) close(); };
   let shutdownPromise;
   server.shutdown = ({ timeoutMs = 300000 } = {}) => {
     if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 0) throw new Error("Invalid shutdown timeout");
@@ -3287,7 +3175,7 @@ if (isMain) {
       console.log(`Phones on runtime ${runtime} go back to the version built into their app (${r.id}).`);
     } else { console.error("Usage: servant ota status | publish | rollback --runtime <v>"); process.exit(2); }
   } else if (cmd === "notify") {
-    // server.mjs notify [--to <userId>] [--file <image>]... <text | -> : the agent tells them in their agent conversation.
+    // server.mjs notify [--to <userId>] [--file <image>]... <text | -> : it is posted in their own "Notices" chat, and they are alerted.
     const args = process.argv.slice(3); let to = null; const files = []; const words = [];
     for (let i = 0; i < args.length; i++) {
       if (args[i] === "--to") to = args[++i];
@@ -3300,29 +3188,8 @@ if (isMain) {
     const attachments = files.map((f) => ({ name: path.basename(f), data: fs.readFileSync(f).toString("base64") }));
     const { r, data } = await adminPost("/admin/notify", { userId: to || undefined, text, attachments });
     if (!r.ok) { console.error(`Couldn't notify (${r.status}): ${data.error?.message || "server not running?"}`); process.exit(1); }
-    console.log(`Posted in ${data.conversationId} (message ${data.messageId})`);
+    console.log(`Posted in ${data.chatId}`);
 
-  } else if (cmd === "release") {
-    const [build, file] = process.argv.slice(3);
-    if (!build || !file) {
-      console.error("usage: server.mjs release <build> <notes.md>");
-      process.exit(2);
-    }
-    const adminPort = await activeAdminPort();
-    const raw = loadJson(CONFIG_FILE, {});
-    if (!raw.adminKey) saveJson(CONFIG_FILE, { ...raw, adminKey: crypto.randomBytes(24).toString("base64url") });
-    const cfg = loadConfig();
-    const r = await fetch(`http://127.0.0.1:${adminPort}/admin/releases`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-Servant-Admin": cfg.adminKey },
-      body: JSON.stringify({ build, notes: fs.readFileSync(file, "utf8") }),
-    }).catch((e) => ({ ok: false, status: 0, json: async () => ({ error: { message: e.message } }) }));
-    const data = await r.json().catch(() => ({}));
-    if (!r.ok) {
-      console.error(`Couldn't post the notes (${r.status}): ${data.error?.message || "server not running?"}`);
-      process.exit(1);
-    }
-    console.log(`${data.release.updated ? "Updated" : "Posted"} build ${build} notes in #whats-new (message ${data.release.messageId})`);
   } else if (cmd === "business-reports") {
     // server.mjs business-reports list | approve <id|all> | reject <id|all> | export [file]
     // People report "this warning was wrong"; nothing is trained on until you approve it here (business-reports.mjs).
@@ -3397,7 +3264,7 @@ if (isMain) {
       if (found.length !== 1) { console.error(found.length ? "More than one person has that name. Use the id from: server.mjs people" : "No one by that name. List people with: server.mjs people"); process.exit(1); }
       const { r, data } = await adminPost("/admin/people/remove", { userId: found[0].id });
       if (!r.ok) { console.error(`Couldn't remove them (${r.status}): ${data.error?.message || "server not running?"}`); process.exit(1); }
-      console.log(data.removed ? `Removed ${data.name}. Their devices are signed out and #general says they left.` : `${found[0].name} was already removed`);
+      console.log(data.removed ? `Removed ${data.name}. Their devices are signed out.` : `${found[0].name} was already removed`);
     }
   } else if (cmd === "rename") {
     // server.mjs rename "<name or id>" "<new name>" — fix someone's name; everyone's app updates live.

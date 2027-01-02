@@ -4,22 +4,16 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { createMessaging } from "./messaging.mjs";
+import { createTeam } from "./team.mjs";
 import { createChatMediaStore } from "./chat-media.mjs";
-import { ensureRecordsSchema, listPreserved, preserve, preservedFile, recordsPreservationEnabled, verifyChain } from "./records-preserve.mjs";
+import { ensureRecordsSchema, preserve, recordsPreservationEnabled, verifyChain } from "./records-preserve.mjs";
 
 const people = { ann: { id: "ann", name: "Ann", role: "owner" }, bo: { id: "bo", name: "Bo", role: "member" }, cy: { id: "cy", name: "Cy", role: "member" } };
 
 function setup(t, { keeping = true } = {}) {
-  let on = keeping;
-  const m = createMessaging({ file: ":memory:", users: () => people, agentName: () => "Agent", recordsPreservation: () => on });
+  const m = createTeam({ file: ":memory:", users: () => people, agentName: () => "Agent", recordsPreservation: () => keeping });
   t.after(() => m.close());
-  const call = async (user, method, p, body) => {
-    let out;
-    await m.handle({}, { setHeader() {} }, { user, method, parts: p.split("/").filter(Boolean), url: new URL("http://x/" + p), readBody: async () => body ?? {}, send: (_r, status, data) => { out = { status, data }; }, fail: (_r, status, code, message) => { out = { status, code, message }; } });
-    return out;
-  };
-  return { m, call, set: v => { on = v; } };
+  return { m };
 }
 const archive = (m, where = "1=1", ...args) => m.db.prepare(`SELECT * FROM records_archive WHERE ${where} ORDER BY id`).all(...args);
 
@@ -29,88 +23,8 @@ test("it is off unless config turns it on, and then the schema does not even exi
   assert.equal(recordsPreservationEnabled({ enabled: true }), true);
   const t = { after() {} };
   const { m } = setup(t, { keeping: false });
-  const ch = m.createChannel(people.ann, { name: "plain" });
-  m.post(ch, "ann", "hello");
+  assert.equal(m.keepAll([[{ event: "agent_chat_message", conversation_id: "chat1", text: "hello" }, []]]), null);
   assert.equal(m.db.prepare("SELECT name FROM sqlite_master WHERE name = 'records_archive'").get(), undefined, "a server that never turns it on is unchanged");
-});
-
-test("an edit keeps the original wording and who changed it; the person still sees the edit", async t => {
-  const { m, call } = setup(t);
-  const ch = m.createChannel(people.ann, { name: "design", memberIds: ["bo"] });
-  const posted = m.post(ch, "bo", "The deadline is Friday");
-  const edited = await call(people.bo, "PATCH", `v1/messages/${posted.seq}`, { text: "The deadline is Monday" });
-  assert.equal(edited.status, 200);
-  assert.equal(edited.data.message.text, "The deadline is Monday", "people see the edit as before");
-  const kept = archive(m, "event = 'message_edited'");
-  assert.equal(kept.length, 1);
-  assert.equal(kept[0].text, "The deadline is Friday", "the wording before the edit is kept");
-  assert.deepEqual([kept[0].author_id, kept[0].actor_id, kept[0].conversation_name], ["bo", "bo", "design"]);
-});
-
-test("deleting a message keeps its text, author, time, thread and attachments", async t => {
-  const { m, call } = setup(t);
-  const ch = m.createChannel(people.ann, { name: "ops", memberIds: ["bo"] });
-  const posted = m.post(ch, "bo", "Approved the $40,000 purchase", null, { attachments: [{ name: "quote.pdf", mime: "application/pdf", data: Buffer.from("PDFDATA") }] });
-  const gone = await call(people.bo, "DELETE", `v1/messages/${posted.seq}`);
-  assert.equal(gone.status, 200);
-  const shown = m.db.prepare("SELECT text, deleted_at FROM messages WHERE seq = ?").get(posted.seq);
-  assert.equal(shown.text, "", "people see it as deleted");
-  assert.ok(shown.deleted_at);
-  const [row] = archive(m, "event = 'message_deleted'");
-  assert.equal(row.text, "Approved the $40,000 purchase");
-  assert.equal(row.author_id, "bo");
-  assert.equal(row.created_at, posted.created_at);
-  const [e] = listPreserved(m.db, { conversationId: ch.id }).filter(x => x.event === "message_deleted");
-  assert.deepEqual(e.files.map(f => [f.name, f.size]), [["quote.pdf", 7]], "the attachment is kept too");
-  assert.equal(Buffer.from(preservedFile(m.db, e.files[0].id).data).toString(), "PDFDATA");
-});
-
-test("the owner deleting someone else's message records who did it", async t => {
-  const { m, call } = setup(t);
-  const ch = m.createChannel(people.ann, { name: "gen", memberIds: ["bo"] });
-  const posted = m.post(ch, "bo", "something");
-  assert.equal((await call(people.ann, "DELETE", `v1/messages/${posted.seq}`)).status, 200);
-  const [row] = archive(m, "event = 'message_deleted'");
-  assert.deepEqual([row.author_id, row.actor_id], ["bo", "ann"], "author and the person who deleted it are different, and both are kept");
-});
-
-test("deleting a DM, which removes both people's messages, keeps every one of them", async t => {
-  const { m, call } = setup(t);
-  const dm = m.openDm(people.ann, ["bo"]);
-  m.post(dm, "ann", "first");
-  m.post(dm, "bo", "second");
-  const del = await call(people.bo, "DELETE", `v1/conversations/${dm.id}`);
-  assert.equal(del.status, 200);
-  assert.equal(m.db.prepare("SELECT COUNT(*) AS n FROM messages WHERE conversation_id = ?").get(dm.id).n, 0, "gone from view");
-  const kept = archive(m, "conversation_id = ? AND event = 'conversation_deleted_message'", dm.id);
-  assert.deepEqual(kept.map(r => [r.author_id, r.text]), [["ann", "first"], ["bo", "second"]]);
-  const [head] = archive(m, "event = 'conversation_deleted'");
-  assert.equal(head.actor_id, "bo");
-  assert.deepEqual(JSON.parse(head.detail).members.sort(), ["ann", "bo"], "who was in it is kept");
-});
-
-test("deleting a channel keeps its messages, name and members", async t => {
-  const { m, call } = setup(t);
-  const ch = m.createChannel(people.ann, { name: "launch", memberIds: ["bo", "cy"], private: true });
-  m.post(ch, "ann", "plan");
-  m.post(ch, "cy", "ack");
-  assert.equal((await call(people.ann, "DELETE", `v1/conversations/${ch.id}`)).status, 200);
-  const msgs = archive(m, "conversation_id = ? AND event = 'conversation_deleted_message'", ch.id);
-  assert.deepEqual(msgs.filter(r => r.text === "plan" || r.text === "ack").map(r => [r.author_id, r.text]), [["ann", "plan"], ["cy", "ack"]], "both real messages are kept");
-  assert.ok(msgs.length >= 2, "and so are the system notices (who joined), which are part of the conversation's history");
-  const head = archive(m, "event = 'conversation_deleted'")[0];
-  assert.equal(head.conversation_name, "launch");
-  assert.equal(JSON.parse(head.detail).private, true);
-});
-
-test("if the record cannot be saved, the delete does not happen", async t => {
-  const { m, call } = setup(t);
-  const ch = m.createChannel(people.ann, { name: "ops2", memberIds: ["bo"] });
-  const posted = m.post(ch, "bo", "keep me");
-  ensureRecordsSchema(m.db);
-  m.db.exec("CREATE TEMP TRIGGER fail_archive BEFORE INSERT ON records_archive BEGIN SELECT RAISE(ABORT, 'disk full'); END");
-  await assert.rejects(call(people.bo, "DELETE", `v1/messages/${posted.seq}`), e => e.status === 503 && e.code === "records_preservation_failed" && !/disk full/.test(e.message), "a plain 503 the app can show, not a raw database error");
-  assert.equal(m.db.prepare("SELECT text FROM messages WHERE seq = ?").get(posted.seq).text, "keep me", "and the message is untouched");
 });
 
 test("preserved records cannot be edited or erased, even by SQL", t => {
@@ -160,12 +74,10 @@ test("an agent chat's messages are Servant's own record: sending more never remo
 // one is either preceded by a preservation hook or gated on the switch, so a future edit cannot quietly add a new unguarded delete.
 test("every destructive path the records audit found is guarded by the preservation switch", () => {
   const read = f => fs.readFileSync(new URL(f, import.meta.url), "utf8");
-  const messaging = read("./messaging.mjs");
   const check = (src, anchor, guard, why) => { const i = src.indexOf(anchor); assert.ok(i > 0, `${why}: anchor found`); assert.ok(src.slice(Math.max(0, i - 400), i).includes(guard), `${why}: ${guard} comes before ${anchor}`); };
-  check(messaging, "st.setText.run(", "keepMessage(", "edit");
-  check(messaging, "st.softDelete.run(", "keepMessage(", "delete message");
-  assert.equal([...messaging.matchAll(/st\.deleteConv\.run\(/g)].length, 2, "exactly two conversation deletes exist (DM and channel)");
-  for (const m of messaging.matchAll(/st\.deleteConv\.run\(/g)) assert.ok(messaging.slice(m.index - 500, m.index).includes("keepConversation("), "each conversation delete is preceded by keepConversation");
+  // Channels and direct messages were removed from Servant, and what was said in them stays where it is: no code touches it.
+  for (const file of fs.readdirSync(new URL(".", import.meta.url)).filter(f => f.endsWith(".mjs") && !f.endsWith(".test.mjs")))
+    assert.doesNotMatch(read(`./${file}`), /(DELETE FROM|UPDATE|DROP TABLE( IF EXISTS)?) (conversations|messages|members|attachments|reactions|message_reads)\b/, `${file} leaves old conversations alone`);
   const server = read("./server.mjs");
   check(server, 'mutateAuthenticated(req, (state, current) => { requireChat(state, current.user.id, chat.id).deletedAt = now(); });', "preserveAgentChat(", "agent chat delete");
   // An agent chat's messages are removed in one place only, when the chat is deleted, and that follows the archive step.

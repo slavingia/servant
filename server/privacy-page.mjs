@@ -24,15 +24,15 @@ body{max-width:712px;margin:0 auto;padding:24px 16px 48px}
 </style>
 </head><body>
 <h1>Servant privacy policy</h1>
-<p>Last updated November 11, 2026</p>
-<p>Servant is a messaging app for teams: channels, direct messages, files and an agent. Each team runs its own Servant server. You can only join a server with an invite from that team.</p>
+<p>Last updated January 2, 2027</p>
+<p>Servant is an app where a team works with one agent, in chats people can share. Each team runs its own Servant server. You can only join a server with an invite from that team.</p>
 
 <h2>What the server stores</h2>
 <ul>
 <li>Your name and, if your team turns it on, your work email address</li>
 <li>Your profile photo, if you add one</li>
-<li>Messages, files, and conversations with the agent</li>
-<li>What people saved in parts of Servant that have since been removed, such as voice memos</li>
+<li>Messages and files in your chats, with the agent and with other people</li>
+<li>What people saved in parts of Servant that have since been removed, such as channels, direct messages and voice memos</li>
 <li>Your devices: a name like "iPhone", when they were last used, and a hashed sign-in token</li>
 <li>When you agreed to the terms</li>
 <li>How much each person uses the agent, so the team can see usage</li>

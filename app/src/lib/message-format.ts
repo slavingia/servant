@@ -13,6 +13,7 @@ export type Block =
 type Style = Omit<Inline, 'text'>;
 
 // In-app links the server writes (an agent chat opened for a @agent request) are allowed too.
+const BARE_URL = /(https?:\/\/[^\s<>"'`]*[^\s<>"'`.,;:!?)\]}*_~])/;
 const SAFE_URL = /^(https?:\/\/|mailto:|\/chat\/cht_[\w-]+$)[^\s<>"]*$/i;
 export function safeUrl(url: string): string | undefined {
   const trimmed = url.trim().replace(/^<(.*)>$/, '$1');
@@ -25,7 +26,7 @@ const unescape = (text: string) => text.replace(/\\([\\`*_{}[\]()#+\-.!|~>])/g, 
 const INLINE = new RegExp([
   /(`+)([^`\n]+?)\1/.source,                                   // 1,2 code
   /!?\[((?:[^\][\n]|\[[^\][\n]*\])+)\]\s{0,3}\(\s*<?([^()\s<>]+(?:\([^()\s]*\)[^()\s<>]*)*)>?(?:\s+"[^"\n]*")?\s*\)/.source, // 3,4 link or image
-  /(https?:\/\/[^\s<>"'`]*[^\s<>"'`.,;:!?)\]}*_~])/.source,      // 5 bare url
+  BARE_URL.source,      // 5 bare url
   /\*\*(?=\S)([^\n]*?\S)\*\*/.source,                          // 6 strong
   /(?<![\w_])__(?=\S)([^\n]*?\S)__(?![\w_])/.source,           // 7 strong
   /~~(?=\S)([^~\n]*?\S)~~/.source,                             // 8 strike
@@ -156,3 +157,6 @@ export function messageBlocks(text: string, { chat = false }: { chat?: boolean }
   flush();
   return blocks;
 }
+
+/** What a person typed, with its web addresses apart from the words around them. Nothing else in it is formatting. */
+export const linkParts = (text: string) => text.split(new RegExp(BARE_URL.source, "i")).map((part, i) => ({ text: part, link: i % 2 === 1 })).filter(part => part.text);

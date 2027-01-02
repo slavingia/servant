@@ -226,17 +226,12 @@ test("a reply's process is told whose it is, and while it runs unnamed traffic c
   assert.equal(unnamed.status, 403);
   assert.doesNotMatch(unnamed.text, /no agent turn is running/);
   assert.deepEqual(await pushed(1), [{ to: "push-owner", title: "Agent · blocked", body: "Sam Lee's agent tried unnamed.example.org, which no entitlement covers" }]);
-  // A reply outside an agent chat (to @agent in a channel) counts the same way while it lasts.
   agent.finish(running, "Done");
   const sent = await sending;
   assert.ok(sent.status < 300, `the turn was accepted: ${sent.status}`);
   await sent.body?.cancel();
   for (let i = 0; i < 300; i++) { const r = await connectThrough("idle.example.org:443", ""); if (/no agent turn is running/.test(r.text)) break; await new Promise(r => setTimeout(r, 20)); }
   assert.match((await connectThrough("idle.example.org:443", "")).text, /no agent turn is running/, "once the turn ends nobody is working");
-  const done = mod.egressForTest().working(people.sam.id);
-  assert.doesNotMatch((await connectThrough("channel.example.org:443", "")).text, /no agent turn is running/);
-  done();
-  assert.match((await connectThrough("idle.example.org:443", "")).text, /no agent turn is running/);
   await pushed(1); pushes.length = 0;
 });
 

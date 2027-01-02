@@ -4,35 +4,27 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createPushService, defaults, isMention, notificationPayload, previewText, wantsNotification, updatePushRegistration, updatePreferences } from './push.mjs';
-import { createMessaging } from './messaging.mjs';
+import { createPushService, defaults, notificationPayload, previewText, wantsNotification, updatePushRegistration, updatePreferences } from './push.mjs';
 import { fcmMessage, apnsPayload, apnsTopic, createPushTransport, webPushMessage } from './push-transport.mjs';
 import { decryptPush, temporaryWebPushIdentity } from './web-push.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'servant-push-'));
 const user = { id: 'u_alice', name: 'Alice Smith' };
-const info = { kind: 'channel', conversationId: 'ch_test', title: 'Bob in #test', body: 'Hello Alice', messageId: '10', mentioned: true, badge: 2 };
+const info = { kind: 'agent', chatId: 'cht_test', title: 'Bob in Spring notice', body: 'Hello Alice', badge: 2 };
 const tick = () => new Promise(r => setTimeout(r, 0));
-test('Slack-style default recipients and privacy settings', () => {
-  assert.ok(isMention('Hello @Alice!', user));
-  assert.ok(isMention('@Alice Smith please', user));
-  assert.ok(isMention('@alice-smith please', user));
-  assert.ok(isMention('@channel hello', user));
-  assert.equal(isMention('alice@example.com or @Alicee', user), false);
-  assert.equal(wantsNotification({ ...info, mentioned: false }, defaults), false);
-  assert.ok(wantsNotification({ ...info, mentioned: false, participant: true }, defaults));
-  assert.ok(wantsNotification({ ...info, mentioned: false, kind: 'dm' }, defaults));
-  assert.ok(wantsNotification({ ...info, mentioned: false, kind: 'agent' }, defaults));
+test('who is alerted, and privacy settings', () => {
+  for (const mode of ['mentions', 'all']) assert.ok(wantsNotification(info, { ...defaults, mode }), 'either of the old choices is on');
+  assert.equal(wantsNotification(null, defaults), false);
   assert.equal(wantsNotification(info, { ...defaults, pausedUntil: Date.now() + 60000 }), false);
   assert.equal(wantsNotification(info, { ...defaults, mode: 'none' }), false);
   const n = notificationPayload(info, { ...user, notifications: { contentPreviews: false } }, 'd_1');
   assert.equal(n.title, 'Servant'); assert.equal(n.body, 'You have a new message');
   assert.equal(n.data.userId, user.id); assert.equal(n.data.deviceId, 'd_1');
-  assert.equal(apnsPayload(n).aps['thread-id'], 'ch_test');
+  assert.equal(apnsPayload(n).aps['thread-id'], 'cht_test');
   // expo-notifications on iOS reads tap data only from userInfo.body.
-  assert.equal(apnsPayload(n).body.conversationId, 'ch_test');
+  assert.equal(apnsPayload(n).body.chatId, 'cht_test');
   assert.equal(apnsPayload(n).body.userId, n.data.userId);
-  assert.equal(JSON.parse(fcmMessage('fake', n).message.data.body).conversationId, 'ch_test');
+  assert.equal(JSON.parse(fcmMessage('fake', n).message.data.body).chatId, 'cht_test');
 });
 test('registration moves a token to the new session, settings validate inputs', () => {
   const token = 'a'.repeat(64);
@@ -75,19 +67,19 @@ test('a browser alert is the same title, body and routing ids, sealed so the pus
   const identity = temporaryWebPushIdentity();
   const requests = [];
   const transport = createPushTransport(() => ({}), async (url, options) => { requests.push({ url, options }); return { status: 201 }; }, () => ({ identity, subject: 'mailto:team@example.gov' }));
-  const notification = notificationPayload({ kind: 'channel', conversationId: 'ch_1', messageId: 7, title: 'Jo Park in #general', body: 'Two requests have come in already.', secret: 'never' },
+  const notification = notificationPayload({ kind: 'agent', chatId: 'cht_1', title: 'Jo Park in Spring notice', body: 'Two requests have come in already.', secret: 'never' },
     { id: 'u1', notifications: { contentPreviews: true } }, 'd1');
   assert.deepEqual(await transport(device, { ...notification, internal: 'never' }), { ok: true });
   assert.equal(requests[0].url, device.token);
   const message = JSON.parse(decryptPush(requests[0].options.body, receiver, auth));
-  assert.deepEqual(message, { title: 'Jo Park in #general', body: 'Two requests have come in already.', tag: 'ch_1', data: { userId: 'u1', deviceId: 'd1', conversationId: 'ch_1', messageId: '7' } });
-  assert.equal(webPushMessage(notification).data.conversationId, 'ch_1');
-  assert.doesNotMatch(Buffer.from(requests[0].options.body).toString('latin1'), /Jo Park|requests|ch_1|u1/, 'nothing readable leaves the server');
+  assert.deepEqual(message, { title: 'Jo Park in Spring notice', body: 'Two requests have come in already.', tag: 'cht_1', data: { userId: 'u1', deviceId: 'd1', chatId: 'cht_1' } });
+  assert.equal(webPushMessage(notification).data.chatId, 'cht_1');
+  assert.doesNotMatch(Buffer.from(requests[0].options.body).toString('latin1'), /Jo Park|requests|cht_1|u1/, 'nothing readable leaves the server');
   assert.match(requests[0].options.headers.Topic, /^[A-Za-z0-9_-]{32}$/);
   // With previews off the browser gets the same generic words as a phone.
-  const generic = notificationPayload({ kind: 'dm', conversationId: 'dm_1', title: 'Jo Park', body: 'private words' }, { id: 'u1', notifications: { contentPreviews: false } }, 'd1');
+  const generic = notificationPayload({ kind: 'agent', chatId: 'cht_1', title: 'Jo Park', body: 'private words' }, { id: 'u1', notifications: { contentPreviews: false } }, 'd1');
   await transport(device, generic);
-  assert.deepEqual(JSON.parse(decryptPush(requests[1].options.body, receiver, auth)), { title: 'Servant', body: 'You have a new message', tag: 'dm_1', data: { userId: 'u1', deviceId: 'd1', conversationId: 'dm_1' } });
+  assert.deepEqual(JSON.parse(decryptPush(requests[1].options.body, receiver, auth)), { title: 'Servant', body: 'You have a new message', tag: 'cht_1', data: { userId: 'u1', deviceId: 'd1', chatId: 'cht_1' } });
   // No signing identity: nothing is sent.
   await assert.rejects(createPushTransport(() => ({}), async () => assert.fail('must not send'))(device, notification), /WEB_PUSH_NOT_CONFIGURED/);
 });
@@ -100,10 +92,10 @@ test('a browser subscription that is gone is removed, and one that fails for now
   const sent = [];
   let now = 1000;
   const service = createPushService({ file: path.join(dir, 'push.db'), state: () => state, mutate: change => change(state), autoDrain: false, clock: () => now, log: () => {},
-    resolve: event => ({ kind: 'dm', conversationId: 'dm_1', title: 'Jo Park', body: event.text }),
+    resolve: event => ({ kind: 'agent', chatId: 'cht_1', title: 'Jo Park', body: event.text }),
     send: async (target, notification) => { sent.push({ target, notification }); return answers.shift(); } });
   try {
-    service.enqueue({ kind: 'message', messageId: 1, text: 'Hello' });
+    service.enqueue({ kind: 'agent', eventId: 1, text: 'Hello' });
     await service.drain();
     assert.deepEqual([sent.length, service.pending(), sent[0].target.platform, sent[0].target.token], [1, 1, 'web', endpoint]);
     now += 6000;
@@ -113,59 +105,32 @@ test('a browser subscription that is gone is removed, and one that fails for now
   } finally { service.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('message eligibility respects private membership, personal archive, sender, reads and thread participation', async () => {
-  const dir = tmp(); const people = { a: { id: 'a', name: 'Alice' }, b: { id: 'b', name: 'Bob' }, c: { id: 'c', name: 'Cora' } };
-  const queued = [];
-  const m = createMessaging({ file: path.join(dir, 'messages.db'), users: () => people, agentName: () => 'Agent', askAgent: async () => 'Finished reply', onMessage: e => queued.push(e) });
-  try {
-    const ch = m.createChannel(people.a, { name: 'private', private: true, memberIds: ['b'] });
-    assert.equal(queued.length, 0, 'membership activity does not enqueue push notifications');
-    const activity = m.db.prepare("SELECT seq FROM messages WHERE activity IS NOT NULL LIMIT 1").get();
-    assert.equal(m.notificationFor(activity.seq, people.b), null);
-    const root = m.post(ch, 'a', 'Hi @Bob');
-    assert.equal(m.notificationFor(root.seq, people.a), null);
-    assert.equal(m.notificationFor(root.seq, people.c), null);
-    assert.equal(m.notificationFor(root.seq, people.b).mentioned, true);
-    m.db.prepare('UPDATE members SET archived_at = 1 WHERE user_id = ?').run('b');
-    assert.equal(m.notificationFor(root.seq, people.b), null);
-    m.db.prepare('UPDATE members SET archived_at = NULL WHERE user_id = ?').run('b');
-    const reply = m.post(ch, 'b', 'Answer', root.seq);
-    assert.equal(m.notificationFor(reply.seq, people.a).participant, true);
-    const before = queued.length;
-    await m.agentReply(ch, root);
-    assert.equal(queued.length, before + 1, 'only completed agent response is notified');
-    const agent = m.db.prepare("SELECT * FROM messages WHERE user_id = 'agent'").get();
-    assert.equal(m.notificationFor(agent.seq, people.a).body, 'Finished reply');
-    m.db.prepare('UPDATE members SET last_read_seq = ? WHERE user_id = ?').run(root.seq, 'b');
-    assert.equal(m.notificationFor(root.seq, people.b), null);
-  } finally { m.close(); fs.rmSync(dir, { recursive: true, force: true }); }
-});
 test('durable queue retries and rechecks revoked devices and changed membership', async () => {
   const dir = tmp(); let now = 1000, delivered = 0, visible = true;
   const state = { users: { u: { ...user, id: 'u' } }, devices: { d: { id: 'd', userId: 'u', push: { token: 'fake', platform: 'android' } } } };
   const options = { file: path.join(dir, 'push.db'), state: () => state, mutate: fn => fn(state), resolve: () => visible ? info : null, clock: () => now, log: () => {} };
   let p = createPushService({ ...options, send: async () => ({ ok: false, retry: true, code: 'UNAVAILABLE' }) });
-  p.enqueue({ kind: 'message', messageId: '1' });await tick();assert.equal(p.pending(), 1);p.close();
+  p.enqueue({ kind: 'agent', eventId: '1' });await tick();assert.equal(p.pending(), 1);p.close();
   now += 6000;
   p = createPushService({ ...options, send: async () => { delivered++; return { ok: true }; } });
   await p.drain();assert.equal(delivered, 1);assert.equal(p.pending(), 0);
   state.devices.d.revokedAt = now;
-  p.enqueue({ kind: 'message', messageId: '2' });await tick();assert.equal(p.pending(), 0);
+  p.enqueue({ kind: 'agent', eventId: '2' });await tick();assert.equal(p.pending(), 0);
   delete state.devices.d.revokedAt;
-  state.devices.d.pushPresence = { conversation: 'ch_test', until: now + 1000 };
-  p.enqueue({ kind: 'message', messageId: '3' });await tick();assert.equal(delivered, 1);
+  state.devices.d.pushPresence = { conversation: 'cht_test', until: now + 1000 };
+  p.enqueue({ kind: 'agent', eventId: '3' });await tick();assert.equal(delivered, 1);
   delete state.devices.d.pushPresence;
   now += 1500;await p.drain();assert.equal(delivered, 2, "background transition must not lose an unread message");
   p.close();
   p = createPushService({ ...options, send: async () => ({ ok: false, retry: true }) });
-  p.enqueue({ kind: 'message', messageId: '4' });await tick();visible = false;now += 6000;await p.drain();assert.equal(p.pending(), 0);
+  p.enqueue({ kind: 'agent', eventId: '4' });await tick();visible = false;now += 6000;await p.drain();assert.equal(p.pending(), 0);
   p.close();fs.rmSync(dir, { recursive: true, force: true });
 });
 test('unregistered tokens are removed without touching replacement tokens', async () => {
   const dir = tmp();const device = { id: 'd', userId: 'u', push: { token: 'old' } };
   const state = { users: { u: { ...user, id: 'u' } }, devices: { d: device } };
   const p = createPushService({ file: path.join(dir, 'push.db'), state: () => state, mutate: fn => fn(state), resolve: () => info, send: async () => { device.push.token = 'new';return { ok: false, invalid: true }; } });
-  p.enqueue({ kind: 'message', messageId: '5' });await tick();assert.equal(device.push.token, 'new');assert.equal(p.pending(), 0);
+  p.enqueue({ kind: 'agent', eventId: '5' });await tick();assert.equal(device.push.token, 'new');assert.equal(p.pending(), 0);
   p.close();fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -177,16 +142,16 @@ test('graceful shutdown records an in-flight delivery and preserves unsent jobs 
   let sends = 0;
   let p = createPushService({ ...options, send: () => { sends++; started.resolve(); return response.promise; } });
   try {
-    p.enqueue({ kind: 'message', messageId: '1' });
+    p.enqueue({ kind: 'agent', eventId: '1' });
     await started.promise;
-    p.enqueue({ kind: 'message', messageId: '2' });
+    p.enqueue({ kind: 'agent', eventId: '2' });
     const shutdown = p.shutdown();
     assert.equal(p.shutdown(), shutdown, 'repeated shutdown shares completion');
     let finished = false;
     shutdown.then(() => { finished = true; });
     // Producers normally stop before shutdown. A late enqueue remains durable
     // while the existing send is finishing, and must not start another delivery.
-    p.enqueue({ kind: 'message', messageId: '3' });
+    p.enqueue({ kind: 'agent', eventId: '3' });
     await tick();
     assert.equal(finished, false);
     assert.equal(sends, 1);
@@ -194,7 +159,7 @@ test('graceful shutdown records an in-flight delivery and preserves unsent jobs 
     response.resolve({ ok: true });
     await shutdown;
     p.close(); // Immediate close after graceful shutdown is harmless.
-    assert.throws(() => p.enqueue({ kind: 'message', messageId: '4' }), /closed/);
+    assert.throws(() => p.enqueue({ kind: 'agent', eventId: '4' }), /closed/);
 
     p = createPushService({ ...options, send: async () => { sends++; return { ok: true }; } });
     assert.equal(p.pending(), 2, 'the confirmed delivery is removed before closing');
@@ -213,7 +178,7 @@ test('graceful shutdown records a failed send retry before closing', async () =>
   const started = Promise.withResolvers(), response = Promise.withResolvers();
   let p = createPushService({ ...options, send: () => { started.resolve(); return response.promise; } });
   try {
-    p.enqueue({ kind: 'message', messageId: '1' });
+    p.enqueue({ kind: 'agent', eventId: '1' });
     await started.promise;
     const shutdown = p.shutdown();
     response.reject(new Error('transport unavailable'));
@@ -231,10 +196,10 @@ test('graceful shutdown records a failed send retry before closing', async () =>
 });
 
 
-test('alerts show sender and message by default, for channels, DMs and agent replies', () => {
+test('alerts show who wrote and what, by default', () => {
   const channel = notificationPayload(info, user, 'd_1');
-  assert.equal(channel.title, 'Bob in #test'); assert.equal(channel.body, 'Hello Alice');
-  const dm = notificationPayload({ kind: 'dm', conversationId: 'dm_x', title: 'Bob Jones', body: 'Lunch?' }, user, 'd_1');
+  assert.equal(channel.title, 'Bob in Spring notice'); assert.equal(channel.body, 'Hello Alice');
+  const dm = notificationPayload({ kind: 'agent', chatId: 'cht_x', title: 'Bob Jones', body: 'Lunch?' }, user, 'd_1');
   assert.equal(dm.title, 'Bob Jones'); assert.equal(dm.body, 'Lunch?');
   const agent = notificationPayload({ kind: 'agent', chatId: 'cht_x', title: 'Agent · Refund status', body: '## Done\n\n**Two** files changed, see `a.js`' }, user, 'd_1');
   assert.equal(agent.title, 'Agent · Refund status'); assert.equal(agent.body, 'Done Two files changed, see a.js');
@@ -269,7 +234,7 @@ test('transport passes only title, body and opaque routing fields', () => {
     const s = JSON.stringify(payload);
     assert.equal(s.includes('Sensitive extra field'), false);
     assert.equal(s.includes('secret-ish'), false);
-    assert.ok(s.includes('ch_test'), 'opaque destination is retained for notification taps');
+    assert.ok(s.includes('cht_test'), 'opaque destination is retained for notification taps');
   }
   assert.equal(apnsPayload({ ...n, title: '', body: null }).aps.alert.body, 'You have a new message');
 });
@@ -295,9 +260,9 @@ test('multi-server clients retain their aggregate badge when another server push
   const dir = tmp();
   const delivered = [];
   const push = createPushService({ file: path.join(dir, 'push.db'), state: () => state, mutate: fn => fn(state),
-    resolve: () => ({ kind: 'dm', conversationId: 'dm_test', badge: 2 }), send: async (target, notification) => { delivered.push(notification); return { ok: true }; }, autoDrain: false });
+    resolve: () => ({ kind: 'agent', chatId: 'cht_test', badge: 2 }), send: async (target, notification) => { delivered.push(notification); return { ok: true }; }, autoDrain: false });
   try {
-    push.enqueue({ kind: 'dm', messageId: '1' });
+    push.enqueue({ kind: 'agent', eventId: '1' });
     await push.drain();
     assert.equal(delivered.length, 1);
     assert.equal(delivered[0].badge, null);

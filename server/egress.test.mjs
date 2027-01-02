@@ -79,22 +79,6 @@ test("a chat's token is signed, never changes, and can't be made up; refusals te
   store.close(); fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test("work outside an agent chat counts while it lasts, and a row nobody ended ages out", () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "servant-egress-"));
-  let now = 1_800_000_000_000;
-  const store = createEgressStore(path.join(dir, "egress.db"), { clock: () => now });
-  const endPat = store.working("usr_pat"), endPatAgain = store.working("usr_pat"), endJo = store.working("usr_jo");
-  assert.deepEqual(store.workingFor().sort(), ["usr_jo", "usr_pat"]);
-  endPat();
-  assert.deepEqual(store.workingFor().sort(), ["usr_jo", "usr_pat"], "Pat's second reply is still going");
-  endPatAgain(); endJo();
-  assert.deepEqual(store.workingFor(), []);
-  store.working("usr_sam");
-  now += 3600_001;
-  assert.deepEqual(store.workingFor(), [], "a crashed reply stops counting after an hour");
-  store.close(); fs.rmSync(dir, { recursive: true, force: true });
-});
-
 // A raw CONNECT through the proxy; resolves with the status line, headers and anything read after them.
 function connectThrough(proxyPort, target, { token, send } = {}) {
   return new Promise((resolve, reject) => {

@@ -28,7 +28,7 @@ summary{cursor:pointer;font-weight:600;padding:11px 0}
 export const landingPage = ({ footer, theme } = {}) => publicPage("Servant — agents for public servants", `
 <h1>Agents for public servants.</h1>
 <p class="lede">An agent your team shares, on a server your team runs.</p>
-<p>Servant gives public servants an agent they can ask for help, alongside channels, direct messages and files. Your team runs the server and decides who can join.</p>
+<p>Servant gives public servants an agent they can ask for help, in chats they can share with their team. Your team runs the server and decides who can join.</p>
 <p><a class="button" href="/join">Join your team</a></p>
 <h2>Start with an invite</h2>
 <p>Ask your team for a Servant invite link. Install the app using the download link your team provides, then open your invite. You can also paste it into the app.</p>

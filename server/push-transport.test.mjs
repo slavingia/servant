@@ -46,7 +46,7 @@ test('APNs sends alerts using the configured app topic and signed credentials', 
     const config = { apnsKeyPath: keyPath, apnsKeyId: 'fixture-key', apnsTeamId: 'fixture-team', ...(topic ? { apnsTopic: topic } : {}) };
     const send = createPushTransport(() => config);
     const result = await send({ platform: 'ios', token: 'a'.repeat(64), environment: 'production' }, {
-      title: 'A message', body: 'Hello', data: { conversationId: 'ch_test' },
+      title: 'A message', body: 'Hello', data: { chatId: 'cht_test' },
     });
     assert.equal(result.ok, true);
     const request = sent.at(-1);
@@ -56,7 +56,7 @@ test('APNs sends alerts using the configured app topic and signed credentials', 
     assert.equal(request.headers['apns-topic'], topic || 'com.example.servant');
     assert.equal(request.headers['apns-push-type'], 'alert');
     assert.equal(request.body.aps.alert.body, 'Hello');
-    assert.equal(request.body.body.conversationId, 'ch_test');
+    assert.equal(request.body.body.chatId, 'cht_test');
     assert.ok(request.headers['apns-collapse-id']);
     const [header, payload, signature] = request.headers.authorization.replace(/^bearer /, '').split('.');
     assert.deepEqual(JSON.parse(Buffer.from(header, 'base64url')), { alg: 'ES256', kid: 'fixture-key' });
@@ -94,7 +94,7 @@ test('a device is sent to with the credentials and topic of the app it runs; an 
   const config = { apnsKeyPath: own.file, apnsKeyId: 'own-key', apnsTeamId: 'own-team', apnsTopic: 'com.example.servant',
     apps: { 'com.example.other': { apnsKeyPath: other.file, apnsKeyId: 'other-key', apnsTeamId: 'other-team' } } };
   const send = createPushTransport(() => config);
-  const alert = { title: 'A message', body: 'Hello', data: { conversationId: 'ch_test' } };
+  const alert = { title: 'A message', body: 'Hello', data: { chatId: 'cht_test' } };
   const device = app => ({ platform: 'ios', token: 'a'.repeat(64), environment: 'production', ...(app ? { app } : {}) });
   const signedBy = request => { const [header, payload, signature] = request.headers.authorization.replace(/^bearer /, '').split('.');
     return { kid: JSON.parse(Buffer.from(header, 'base64url')).kid, iss: JSON.parse(Buffer.from(payload, 'base64url')).iss,

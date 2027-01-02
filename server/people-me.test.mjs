@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createStateStore } from './state-store.mjs';
 import { testFetch } from './encrypted-test-client.mjs';
-import { createMessaging } from './messaging.mjs';
+import { preferences, wantsNotification } from './push.mjs';
 
 // What a person changes about themselves (PATCH /v1/people/me), and what is left of Deep work: a quiet mode that
 // hid People and silenced notifications until the person switched it off. The switch is gone, so someone who had it
@@ -69,15 +69,7 @@ test('someone who had Deep work on is shown as anyone else, and an old app canno
   assert.equal(state.read().users.owner.deepWorkSince, 1, 'what was saved stays as it was');
 });
 
-test('someone who had Deep work on is notified again', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'servant-people-me-msg-'));
-  const users = { a: { id: 'a', name: 'Ana Ruiz', role: 'owner' }, b: { id: 'b', name: 'Pat Tester', role: 'member', deepWorkSince: 1 } };
-  const messaging = createMessaging({ file: path.join(dir, 'messages.db'), users: () => users, agentName: () => 'Agent', askAgent: async () => 'ok' });
-  try {
-    const message = messaging.post(messaging.openDm(users.a, ['b']), 'a', 'Are you back?');
-    assert.ok(messaging.notificationFor(message.seq, users.b));
-  } finally {
-    messaging.close();
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+test('someone who had Deep work on is alerted like anyone else', () => {
+  const user = { id: 'b', name: 'Pat Tester', deepWorkSince: 1 };
+  assert.ok(wantsNotification({ kind: 'agent', chatId: 'cht_1' }, preferences(user)));
 });

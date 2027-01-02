@@ -1,5 +1,5 @@
 // The roles a person can say they have, on their profile. This is the one list: edit it here and
-// the profile, the People list and the agent's onboarding note (onboarding-note.mjs) follow.
+// the profile and the People list follow.
 //
 // A role describes someone's work. It tailors the first asks the agent suggests, and it shows
 // beside their name. It is never read by anything that decides what an agent may do: not the access level

@@ -60,14 +60,14 @@ Do not weaken these without an explicit decision recorded in the docs. If a chan
 - **The agent is reachable only from the server.** There is no agent API to reach: the agent is a process the server starts for one reply and ends with it ([docs/agent.md](docs/agent.md)). A limited member's reply runs in a home with no tools, and a researcher's in one with connectors only; Servant writes both before every start ([docs/member-security.md](docs/member-security.md)).
 - **A live preview is never public, and never on Servant's origin.** A "Prototype the app" chat's development server ([docs/live-prototyping.md](docs/live-prototyping.md)) listens on `127.0.0.1` and is reached only at `/l/<token>/`, with a short-lived token the signed-in API gives to someone who can read the chat and see its project. Pages are sandboxed, no cookie or header of the person's is passed to the development server, and it gets none of Servant's own environment.
 - **No prompt text in `usage.db`.** Usage stores only the token counts the agent reports and topic labels, never request or reply text.
-- **Notifications carry only what [docs/notifications.md](docs/notifications.md) says:** a title and body (sender, conversation or chat title, up to 240 characters of text, or none when the person turns off **Show sender and message**) plus opaque routing ids. Provider payloads are allowlisted; nothing else leaves the server.
-- **Feature flags only hide.** Turning a `features` flag off (channels, direct messages) never deletes data.
+- **Notifications carry only what [docs/notifications.md](docs/notifications.md) says:** a title and body (sender, chat title, up to 240 characters of text, or none when the person turns off **Show sender and message**) plus opaque routing ids. Provider payloads are allowlisted; nothing else leaves the server.
+- **Removing a part of Servant never deletes what it stored.** Its tables and files stay in the data folder unchanged, and [docs/records-management.md](docs/records-management.md#for-the-records-officer) says where.
 
 ## Records preservation invariants
 
 See [docs/records-management.md](docs/records-management.md) and `server/records-preserve.mjs`. When `"recordsPreservation": { "enabled": true }` is set:
 
-- Servant must not destroy authored content. Every path that edits or deletes a message, deletes a conversation or agent chat, drops a message from the agent's history, removes a project or file, or blanks an agent turn's approval record (nothing writes one any more; a turn from an earlier version may still hold one) must first copy the content into the append-only, hash-chained archive (`records_archive` in `messages.db`).
+- Servant must not destroy authored content. Every path that deletes an agent chat, drops a message from the agent's history, removes a project or file, or blanks an agent turn's approval record (nothing writes one any more; a turn from an earlier version may still hold one) must first copy the content into the append-only, hash-chained archive (`records_archive` in `messages.db`).
 - The copy is made in the same transaction as the change. If the copy cannot be saved, the change does not happen and the person is told.
 - The archive is never updated or deleted (triggers refuse it); nothing adds a retention or disposition path.
 - Any new way to edit, delete or drop content must go through the same preservation step and come with a test that proves both the archived copy and the refusal when archiving fails.

@@ -84,10 +84,6 @@ test('a replaced API preserves owner-only device source while the worker stays r
 
   const before = await submit('Before API rollout', 'source-before-rollout');
   assert.deepEqual(before.find(item => item.event === 'sent').data.message.sourceDevice, { kind: 'mobile', label: 'Mobile' });
-  const channelResponse = await request('/v1/conversations', 'owner-phone', 'POST', { name: 'compatibility' });
-  assert.equal(channelResponse.status, 201);
-  const channelId = (await channelResponse.json()).conversation.id;
-
   api.child.kill('SIGTERM'); await api.closed;
   api = await start(serverDirectory, 'server');
   assert.equal(worker.child.exitCode, null, 'The worker must survive the API replacement');
@@ -126,15 +122,6 @@ test('a replaced API preserves owner-only device source while the worker stays r
   assert.ok(agent.sent().some(sent => sent.text.includes('Member phone input')));
   assert.ok(agent.sent().every(sent => !/FORGED|sourceDevice/.test(sent.text)));
 
-  const channelMessage = await request(`/v1/conversations/${channelId}/messages`, 'owner-computer', 'POST', { text: '@agent Check mixed versions' });
-  assert.equal(channelMessage.status, 201);
-  const trigger = (await channelMessage.json()).message;
-  assert.equal(trigger.sourceDevice.kind, 'computer');
-  const channelHistory = await until(async () => {
-    const data = await (await request(`/v1/conversations/${channelId}/threads/${trigger.id}`)).json();
-    return data.replies?.some(message => message.user.agent && !message.pending) ? data.replies : null;
-  }, 'The worker did not finish the channel reply after the API replacement');
-  assert.ok(channelHistory.filter(message => message.user.agent).every(message => !Object.hasOwn(message, 'sourceDevice')));
   assert.equal(worker.child.exitCode, null);
 
   stateStore.mutate(state => { state.users.owner.role = 'member'; });

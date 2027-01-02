@@ -19,7 +19,7 @@ export function activeMention(text: string, selection: { start: number; end: num
 
 // The agent isn't a conversation member, but people call it with @agent, so it is offered first, as its own
 // special row, whenever the conversation can reach it and what's typed could still become that name.
-// @agent is the only name that reaches it. Keep AGENT_HANDLES in step with server/messaging.mjs.
+// @agent is the only name that reaches it.
 export const AGENT_HANDLES = ["agent"] as const;
 export const AGENT_HANDLE = "agent";                  // what picking the row inserts
 export const AGENT_MENTION: MentionPerson = { id: "agent", name: AGENT_HANDLE, agent: true };

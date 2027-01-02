@@ -1,6 +1,6 @@
 # Performance
 
-What was measured, how, and what it showed. The scripts are in [scripts/perf](../scripts/perf/README.md); the raw medians and ranges are in [captures/performance/measurements.json](captures/performance/measurements.json).
+What was measured, how, and what it showed. Everything below was measured on channels, which have since been removed; the scripts went with them and are in the history (`scripts/perf` at `fdaaa78`). The raw medians and ranges are in [captures/performance/measurements.json](captures/performance/measurements.json).
 
 ## 11/16: a channel opens in one step
 

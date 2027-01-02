@@ -11,15 +11,13 @@ async function fixture(t) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'sa-'));
   const data = path.join(directory, 'data');
   fs.mkdirSync(data);
-  const notes = path.join(directory, 'notes.md');
-  fs.writeFileSync(notes, 'Local CLI fixture only');
   const requests = [];
   const api = http.createServer(async (req, res) => {
     let body = '';
     for await (const chunk of req) body += chunk;
     requests.push({ url: req.url, headers: req.headers, body: JSON.parse(body) });
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ release: { updated: false, messageId: 'fixture' } }));
+    res.end(JSON.stringify({ chatId: 'cht_fixture' }));
   });
   await new Promise(resolve => api.listen(0, '127.0.0.1', resolve));
   const apiPort = api.address().port;
@@ -43,7 +41,7 @@ async function fixture(t) {
     delete env.SERVANT_ADMIN_KEY;
     delete env.SERVANT_RUNTIME_DIR;
     if (runtime !== undefined) env.SERVANT_RUNTIME_DIR = runtime;
-    const child = spawn(process.execPath, [new URL('./server.mjs', import.meta.url).pathname, 'release', 'fixture', notes], {
+    const child = spawn(process.execPath, [new URL('./server.mjs', import.meta.url).pathname, 'notify', '--to', 'usr_fixture', 'Local', 'fixture', 'only'], {
       env, stdio: ['ignore', 'pipe', 'pipe'],
     });
     let output = '';
@@ -62,7 +60,7 @@ async function fixture(t) {
   return { directory, apiPort, requests, config, control, run };
 }
 
-test('release CLI resolves the active API through configured and default private control sockets', async t => {
+test('notify CLI resolves the active API through configured and default private control sockets', async t => {
   const f = await fixture(t);
   f.config(1); // The public ingress port must never receive administrative calls.
   const configured = path.join(f.directory, 'runtime');
@@ -73,14 +71,14 @@ test('release CLI resolves the active API through configured and default private
   assert.equal((await f.run()).code, 0);
   assert.equal(f.requests.length, 2);
   for (const request of f.requests) {
-    assert.equal(request.url, '/admin/releases');
+    assert.equal(request.url, '/admin/notify');
     assert.equal(request.headers['x-servant-admin'], 'fixture-admin-key');
     assert.equal(request.headers['cf-connecting-ip'], undefined);
-    assert.deepEqual(request.body, { build: 'fixture', notes: 'Local CLI fixture only' });
+    assert.deepEqual(request.body, { userId: 'usr_fixture', text: 'Local fixture only', attachments: [] });
   }
 });
 
-test('release CLI refuses unavailable or unready configured supervisors without falling back', async t => {
+test('notify CLI refuses unavailable or unready configured supervisors without falling back', async t => {
   const f = await fixture(t);
   const missing = await f.run(path.join(f.directory, 'missing'));
   assert.equal(missing.code, 1);
@@ -93,7 +91,7 @@ test('release CLI refuses unavailable or unready configured supervisors without 
   assert.equal(f.requests.length, 0);
 });
 
-test('release CLI retains direct-port behavior when no supervisor is configured or present', async t => {
+test('notify CLI retains direct-port behavior when no supervisor is configured or present', async t => {
   const f = await fixture(t);
   const result = await f.run();
   assert.equal(result.code, 0, result.output);

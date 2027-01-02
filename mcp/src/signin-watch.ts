@@ -13,7 +13,7 @@
 //
 //   node mcp/src/signin-watch.ts            one check
 //   node mcp/src/signin-watch.ts status     the state and what a check sees now; posts nothing
-//   node mcp/src/signin-watch.ts test       post a sample to `testConversation`
+//   node mcp/src/signin-watch.ts test       post a sample to `testChat`
 //
 // Settings: ~/.config/servant-mcp/signin-watch.json (see docs/mcp.md).
 import fs from "node:fs";
@@ -23,11 +23,11 @@ import { fileURLToPath } from "node:url";
 import { accountFile, call, loadAccount } from "./client.ts";
 
 export type Settings = {
-  conversation: string;        // where the message goes
-  mention?: string;            // put first, e.g. "@channel", so everyone is alerted
+  chat: string;                // the shared chat the message goes to
+  alert?: string[];            // user ids of the people in it to alert; default: nobody, it is just there to read
   reason?: string;             // ends "because …"; default: the Google sign-in it runs on expired
   timeZone?: string;           // for the times in the message; default: this computer's
-  testConversation?: string;   // where `test` posts
+  testChat?: string;           // where `test` posts
 };
 export type State = { downSince?: number; upAt?: number; lastAway?: { from: number; to: number } };
 export type Seen = "ok" | "expired" | "unknown";
@@ -59,23 +59,23 @@ export function length(ms: number): string {
 }
 
 /** The message people read: that it is back, how long it was away, why, and what to do. */
-export function message(downSince: number, upAt: number, { mention, reason, timeZone }: Partial<Settings> = {}): string {
+export function message(downSince: number, upAt: number, { reason, timeZone }: Partial<Settings> = {}): string {
   const clock = (ms: number) => new Date(ms).toLocaleTimeString("en-US", { timeZone, hour: "numeric", minute: "2-digit" });
   const day = (ms: number) => new Date(ms).toLocaleDateString("en-US", { timeZone, weekday: "long" });
   const from = day(downSince) === day(upAt) ? clock(downSince) : `${day(downSince)} ${clock(downSince)}`;
-  return `${mention ? `${mention} ` : ""}The agent is back. It was away for about ${length(upAt - downSince)} (${from} to ${clock(upAt)}) `
+  return `The agent is back. It was away for about ${length(upAt - downSince)} (${from} to ${clock(upAt)}) `
     + `because ${reason || "the Google sign-in it runs on expired"}. If you asked it something in that time and got an error, ask again.`;
 }
 
 /** One run: what to keep, what to post, and what to write in the log. Posting is the caller's, through `post`. */
-export async function step(state: State, seen: Seen, why: string, settings: Settings, post: (conversation: string, text: string) => Promise<void>, now = Date.now()): Promise<{ state: State; note?: string }> {
+export async function step(state: State, seen: Seen, why: string, settings: Settings, post: (chat: string, text: string) => Promise<void>, now = Date.now()): Promise<{ state: State; note?: string }> {
   if (seen === "expired" && !state.downSince) return { state: { ...state, downSince: now }, note: `agent away: ${why}` };
   if (seen === "ok" && state.downSince) {
     const upAt = state.upAt || now;
-    try { await post(settings.conversation, message(state.downSince, upAt, settings)); } catch (e: any) {
+    try { await post(settings.chat, message(state.downSince, upAt, settings)); } catch (e: any) {
       return { state: { ...state, upAt }, note: `agent back, but the post failed and will be tried again: ${String(e?.message || e).slice(0, 200)}` };
     }
-    return { state: { lastAway: { from: state.downSince, to: upAt } }, note: `agent back after ${length(upAt - state.downSince)}: told ${settings.conversation}` };
+    return { state: { lastAway: { from: state.downSince, to: upAt } }, note: `agent back after ${length(upAt - state.downSince)}: told ${settings.chat}` };
   }
   return { state, ...(seen === "unknown" ? { note: `no change: ${why}` } : {}) };
 }
@@ -85,25 +85,25 @@ async function main() {
   const settingsFile = path.join(dir, "signin-watch.json"), stateFile = path.join(dir, "signin-watch-state.json");
   const credentials = process.env.GOOGLE_APPLICATION_CREDENTIALS || path.join(os.homedir(), ".config", "gcloud", "application_default_credentials.json");
   let settings: Settings;
-  try { settings = JSON.parse(fs.readFileSync(settingsFile, "utf8")); } catch { throw new Error(`no settings: write {"conversation": "<id>"} to ${settingsFile} (docs/mcp.md)`); }
-  if (!settings.conversation) throw new Error(`${settingsFile} needs "conversation"`);
+  try { settings = JSON.parse(fs.readFileSync(settingsFile, "utf8")); } catch { throw new Error(`no settings: write {"chat": "<id>"} to ${settingsFile} (docs/mcp.md)`); }
+  if (!settings.chat) throw new Error(`${settingsFile} needs "chat": the id of a shared chat${"conversation" in settings ? ", in place of \"conversation\": channels were removed" : ""} (docs/mcp.md)`);
   const log = (text: string) => console.log(`${new Date().toISOString()}  ${text}`);
-  const post = async (conversation: string, text: string) => {
+  const post = async (chat: string, text: string, alert = settings.alert) => {
     const account = loadAccount();
     if (!account) throw new Error("not signed in to Servant: run `node mcp/src/index.ts link` (docs/mcp.md)");
-    await call(account, "POST", `/v1/conversations/${encodeURIComponent(conversation)}/messages`, { text });
+    await call(account, "POST", `/v1/chats/${encodeURIComponent(chat)}/messages`, { text, agent: false, ...(alert?.length ? { mentions: alert } : {}) });
   };
   let state: State = {};
   try { state = JSON.parse(fs.readFileSync(stateFile, "utf8")); } catch { /* first run */ }
 
   const mode = process.argv[2] || "run";
   if (mode === "test") {
-    if (!settings.testConversation) throw new Error(`${settingsFile} needs "testConversation"`);
-    await post(settings.testConversation, message(Date.now() - 95 * 60000, Date.now(), { ...settings, mention: "" }));
-    return log(`sample posted to ${settings.testConversation}`);
+    if (!settings.testChat) throw new Error(`${settingsFile} needs "testChat"`);
+    await post(settings.testChat, message(Date.now() - 95 * 60000, Date.now(), settings), []);
+    return log(`sample posted to ${settings.testChat}`);
   }
   const [seen, why] = await check(credentials);
-  if (mode === "status") return console.log(JSON.stringify({ now: seen, why, state, postsTo: settings.conversation }, null, 2));
+  if (mode === "status") return console.log(JSON.stringify({ now: seen, why, state, postsTo: settings.chat }, null, 2));
   if (mode !== "run") throw new Error("commands: (none) | status | test");
   const next = await step(state, seen, why, settings, post);
   if (next.state !== state) {

@@ -55,3 +55,8 @@ test("the message box does this when it opens, and again when a saved draft arri
   assert.ok(effect, "a browser-only effect runs on opening and for each restored draft");
   assert.match(effect, /caretAfterDraft\(node, !!node && node\.ownerDocument\?\.activeElement === node\)/);
 });
+
+test("opening a chat on a computer puts the cursor in the message box; a phone or tablet keeps its keyboard down until asked", () => {
+  const chat = fs.readFileSync(path.join(import.meta.dirname, "..", "app/chat/[id].tsx"), "utf8");
+  assert.match(chat, /autoFocus=\{\(wide && Platform\.OS === "web"\) \|\| compose === "1"\}/);
+});

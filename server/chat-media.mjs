@@ -52,7 +52,7 @@ export function createChatMediaStore(file) {
   }
   const files = db.prepare("SELECT id,name,mime,size,width,height FROM chat_attachments WHERE message_id=? ORDER BY rowid");
   const reactionRows = db.prepare("SELECT emoji,user_id FROM chat_reactions WHERE message_id=? ORDER BY at,rowid");
-  // Grouped by emoji in the order each was first used, the same shape channel messages have.
+  // Grouped by emoji in the order each was first used.
   const reactionsOf = id => {
     const groups = new Map();
     for (const r of reactionRows.all(id)) groups.set(r.emoji, [...(groups.get(r.emoji) || []), r.user_id]);
@@ -94,24 +94,23 @@ export function createChatMediaStore(file) {
       return existing ? view(existing) : insert(chatId, role, text, attachments, Date.now(), null, sourceKey(text, attachments), stableId);
     });
   }
+  /** A line Servant writes in a chat itself: shown as the agent's, and marked as not said by it. */
+  const post = (chatId, text, attachments, key) => insert(chatId, "assistant", text, attachments, Date.now(), `servant:${key}`);
+  /** What Servant wrote there since the agent's own last answer, oldest first. */
+  const postedSinceAnswer = chatId => {
+    const rows = db.prepare("SELECT upstream_id,text FROM chat_messages WHERE chat_id=? AND role='assistant' ORDER BY at DESC,seq DESC").all(chatId);
+    const end = rows.findIndex(row => !row.upstream_id?.startsWith("servant:"));
+    return rows.slice(0, end < 0 ? undefined : end).map(row => row.text).filter(Boolean).reverse();
+  };
   function media(chatId, sender, agentName = "Agent") {
     return db.prepare(`SELECT a.id,a.name,a.mime,a.size,a.width,a.height,m.id AS messageId,m.role,m.at AS createdAt,m.text
       FROM chat_attachments a JOIN chat_messages m ON m.id=a.message_id
       WHERE m.chat_id=? ORDER BY m.at,m.seq,a.rowid`).all(chatId).map(({ role, ...item }) => ({ ...withPictureSize(item), sender: role === "assistant" ? { id: "agent", name: agentName, agent: true } : sender }));
   }
   return {
-    accept, media, react,
+    accept, post, postedSinceAnswer, media, react,
     history: chatId => db.prepare("SELECT * FROM chat_messages WHERE chat_id=? ORDER BY at,seq").all(chatId).map(view),
     last: chatId => { const row = db.prepare("SELECT * FROM chat_messages WHERE chat_id=? ORDER BY at DESC,seq DESC LIMIT 1").get(chatId); return row ? view(row) : null; },
-    // One message with its files, for forwarding into a channel or DM. Documents
-    // live on disk with the chat, so they come back without data and are named instead.
-    forwardable: (chatId, id) => {
-      const row = db.prepare("SELECT * FROM chat_messages WHERE chat_id=? AND id=?").get(chatId, String(id || ""));
-      if (!row) return null;
-      const files = db.prepare("SELECT name,mime,data,file FROM chat_attachments WHERE message_id=? ORDER BY rowid").all(row.id)
-        .map(f => f.file ? { name: f.name, mime: "application/octet-stream", data: Buffer.alloc(0) } : { name: f.name, mime: f.mime, data: Buffer.from(f.data) });
-      return { role: row.role, text: row.text, at: row.at, files };
-    },
     // A stored message's files as they were sent, to ask the agent about it again.
     resendable: id => db.prepare("SELECT name,mime,size,data,file,width,height FROM chat_attachments WHERE message_id=? ORDER BY rowid").all(String(id || ""))
       .map(({ data, file, ...a }) => withPictureSize({ ...a, data: Buffer.from(data), ...(file ? { file } : {}) })),

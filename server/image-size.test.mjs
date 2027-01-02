@@ -8,7 +8,6 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { claimedSize, imageSize, pictureSize, withPictureSize } from "./image-size.mjs";
-import { createMessaging } from "./messaging.mjs";
 import { createChatMediaStore } from "./chat-media.mjs";
 import { validateUploads } from "./media.mjs";
 
@@ -188,93 +187,7 @@ function directory(t) {
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
-function messaging(file = ":memory:") {
-  const m = createMessaging({ file, users: () => people, agentName: () => "Agent", askAgent: async () => "ok" });
-  const route = async (userId, method, url, body = {}) => {
-    let response;
-    await m.handle({ setHeader() {} }, { setHeader() {} }, { user: people[userId], method, parts: url.split("?")[0].split("/").filter(Boolean), url: new URL(url, "http://local"), cors: {}, readBody: async () => body,
-      isAuthorized: () => true, send: (_r, status, data) => { response = { status, data }; }, fail: (_r, status, code) => { response = { status, code }; } });
-    return response;
-  };
-  return { m, route };
-}
 const shape = file => ({ width: file.width, height: file.height });
-
-test("a message's files come with their width and height: when it is sent, when it is read, and in the gallery", async () => {
-  const { m, route } = messaging();
-  try {
-    const c = m.createChannel(people.pat, { name: "pictures", memberIds: ["jo"] });
-    const sent = await route("pat", "POST", `/v1/conversations/${c.id}/messages`, { text: "A banner, a clip and some notes", attachments: [
-      upload("banner.png", png(1600, 500)),
-      upload("portrait.jpg", jpeg({ width: 4032, height: 3024, orientation: 6 }), { width: 10, height: 10 }),
-      upload("clip.mp4", VIDEO, { width: 1920, height: 1080 }),
-      upload("notes.txt", ascii("hello"), { width: 800, height: 600 }),
-    ] });
-    assert.equal(sent.status, 201);
-    const check = (files, where) => {
-      assert.deepEqual(files.map(file => file.name), ["banner.png", "portrait.jpg", "clip.mp4", "notes.txt"], where);
-      assert.deepEqual(shape(files[0]), { width: 1600, height: 500 }, `${where}: read from the picture`);
-      assert.deepEqual(shape(files[1]), { width: 3024, height: 4032 }, `${where}: as it is shown, whatever the app said`);
-      assert.deepEqual(shape(files[2]), { width: 1920, height: 1080 }, `${where}: a video keeps the size its sender's app gave`);
-      assert.ok(!("width" in files[3]) && !("height" in files[3]), `${where}: a document has none`);
-      for (const file of files) assert.equal(file.data, undefined, `${where}: never the bytes`);
-    };
-    check(sent.data.message.attachments, "the answer to the sender");
-    assert.deepEqual(Object.keys(sent.data.message.attachments[3]).sort(), ["id", "mime", "name", "size"]);
-    const read = (await route("jo", "GET", `/v1/conversations/${c.id}/messages`)).data.messages.find(post => post.id === sent.data.message.id);
-    check(read.attachments, "the conversation");
-    const gallery = (await route("jo", "GET", `/v1/conversations/${c.id}/media`)).data.items;
-    check(gallery, "the gallery");
-    assert.equal(gallery[0].messageId, sent.data.message.id);
-    // The conversation's last message in the list carries them too.
-    const listed = (await route("jo", "GET", "/v1/conversations")).data.conversations.find(conversation => conversation.id === c.id);
-    check(listed.lastMessage.attachments, "the list");
-  } finally { m.close(); }
-});
-
-test("a picture the agent posts, or one posted for it, is measured the same way", async () => {
-  const { m, route } = messaging();
-  try {
-    const c = m.createChannel(people.pat, { name: "pictures" });
-    const picture = validateUploads([upload("chart.png", png(1200, 900))]);
-    m.post(c, "pat", "Posted in code", null, { attachments: picture });
-    m.notifyFromAgent("pat", "A chart for you", { attachments: picture });
-    const rows = m.db.prepare("SELECT width, height FROM attachments").all();
-    assert.equal(rows.length, 2);
-    for (const row of rows) assert.deepEqual({ ...row }, { width: 1200, height: 900 });
-    const shown = (await route("pat", "GET", `/v1/conversations/${c.id}/messages`)).data.messages.find(post => post.text === "Posted in code");
-    assert.deepEqual(shape(shown.attachments[0]), { width: 1200, height: 900 });
-  } finally { m.close(); }
-});
-
-test("a file stored before sizes were kept has none, still opens, and a database from then gains the columns", async t => {
-  const file = path.join(directory(t), "messages.db");
-  let { m, route } = messaging(file);
-  let channel, old;
-  try {
-    channel = m.createChannel(people.pat, { name: "pictures" });
-    old = m.post(channel, "pat", "An old picture", null, { attachments: validateUploads([upload("old.png", png(640, 480))]) });
-  } finally { m.close(); }
-  // The database as an earlier version left it: no width, no height.
-  const db = new DatabaseSync(file);
-  db.exec("ALTER TABLE attachments DROP COLUMN width; ALTER TABLE attachments DROP COLUMN height");
-  assert.deepEqual(db.prepare("PRAGMA table_info(attachments)").all().map(column => column.name), ["id", "message_seq", "name", "mime", "size", "data"]);
-  db.close();
-  ({ m, route } = messaging(file));
-  try {
-    const columns = m.db.prepare("PRAGMA table_info(attachments)").all().map(column => column.name);
-    assert.ok(columns.includes("width") && columns.includes("height"));
-    const shown = (await route("pat", "GET", `/v1/conversations/${channel.id}/messages`)).data.messages.find(post => post.id === String(old.seq));
-    assert.deepEqual(Object.keys(shown.attachments[0]).sort(), ["id", "mime", "name", "size"], "exactly what was sent before");
-    const bytes = await route("pat", "GET", `/v1/attachments/${shown.attachments[0].id}`);
-    assert.equal(bytes.status, 200);
-    assert.deepEqual(Buffer.from(bytes.data.data, "base64"), png(640, 480));
-    assert.deepEqual(Object.keys((await route("pat", "GET", `/v1/conversations/${channel.id}/media`)).data.items[0]).sort(), ["createdAt", "id", "messageId", "mime", "name", "sender", "size", "text"]);
-    // A picture sent now is measured.
-    const fresh = await route("pat", "POST", `/v1/conversations/${channel.id}/messages`, { attachments: [upload("new.png", png(640, 480))] });
-    assert.deepEqual(shape(fresh.data.message.attachments[0]), { width: 640, height: 480 });
-  } finally { m.close(); }
-});
 
 test("an agent chat's files come with their width and height, and an older chat database gains the columns", t => {
   const file = path.join(directory(t), "chat-media.db");

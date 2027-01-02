@@ -1,7 +1,7 @@
 import { Radio } from "../../components/Radio";
 import { FlashList } from "@shopify/flash-list";
 import { RECYCLING_CONVERSATION_LIST, listOrder } from "../../lib/conversation-list";
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, AppState, FlatList, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { randomUUID } from "expo-crypto";
@@ -19,7 +19,8 @@ import { uploadDocument, UploadError } from "../../lib/document-upload";
 import { MediaGalleryProvider } from "../../components/MediaGallery";
 import { mediaFromMessages } from "../../lib/media";
 import { Button, IconButton } from "../../components/Button";
-import { MessageText } from "../../components/MessageText";
+import { MessageLink, MessageText } from "../../components/MessageText";
+import { linkParts } from "../../lib/message-format";
 import { plainText } from "../../lib/plain-text";
 import { exportChat } from "../../lib/chat-export";
 import { withoutContextSummaries } from "../../lib/context-summary";
@@ -1052,7 +1053,7 @@ function ChatConversation({ account, theirs }: { account: Account; /** Someone e
           </View>
           {aboutError ? <Text accessibilityRole="alert" style={styles.aboutError}>{aboutError}</Text> : null}
         </View> : null}
-        {messages !== null && !loadError ? <>{canWrite ? <Composer key={boxes} draftKey={`chat:${id}`} autoFocus={compose === "1"} commands placeholder={!withOthers ? "Message the agent" : answers ? "Ask the agent, or @ someone" : "Message people here"} onSend={write}
+        {messages !== null && !loadError ? <>{canWrite ? <Composer key={boxes} draftKey={`chat:${id}`} autoFocus={(wide && Platform.OS === "web") || compose === "1"} commands placeholder={!withOthers ? "Message the agent" : answers ? "Ask the agent, or @ someone" : "Message people here"} onSend={write}
           members={here} me={me.id} mentionAgent={withOthers} onTyping={withOthers ? setTyped : undefined} chips={withOthers ? <AnswersChip on={answers} onPress={flipAnswers} /> : undefined}
           holdToQueue={answers && (busy || activeAgentTurn(turn))} onStop={stoppable ? () => { void stop(); } : undefined} />
           : info ? <Text testID="read-only" style={styles.readOnlyNote}>{whyReadOnly(info, me)}</Text> : null}</> : null}
@@ -1199,7 +1200,8 @@ function MessageActions({ item, author, label, style, children }: { item: Row; a
 // Your message. One that was forwarded to the agent from a conversation, before chats were all there is, shows it as a card.
 function ForwardedText({ item, names }: { item: Row; names: Set<string> }) {
   const styles = useStyles();
-  const words = (text: string) => names.size && text.includes("@") ? mentionParts(text, names).map((part, i) => part.mention ? <Text key={i} style={styles.mention}>{part.text}</Text> : part.text) : text;
+  const named = (text: string) => names.size && text.includes("@") ? mentionParts(text, names).map((part, i) => part.mention ? <Text key={i} style={styles.mention}>{part.text}</Text> : part.text) : text;
+  const words = (text: string) => linkParts(text).map((part, i) => part.link ? <MessageLink key={i} url={part.text} /> : <Fragment key={i}>{named(part.text)}</Fragment>);
   const parsed = parseForward(item.text);
   if (!parsed) return item.text ? <Text selectable={Platform.OS === "web"} style={[styles.text, item.failed && styles.failedText]}>{words(item.text)}</Text> : null;
   return <>

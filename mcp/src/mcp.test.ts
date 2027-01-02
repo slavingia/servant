@@ -12,7 +12,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "../..");
 
-test("link with phone approval, then list, read, post and ask the agent through MCP", { timeout: 120000 }, async () => {
+test("link with phone approval, then ask the agent, write to people and read through MCP", { timeout: 120000 }, async () => {
   const data = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "servant-mcp-"));
   const home = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "servant-mcp-home-"));
   // A stand-in agent: every reply is "Done: <message>", less what Servant told it first.
@@ -56,30 +56,29 @@ test("link with phone approval, then list, read, post and ask the agent through 
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(here, "index.ts")], env: env as Record<string, string> }));
   try {
     const tools = (await client.listTools()).tools.map(t => t.name);
-    for (const t of ["whoami", "list_conversations", "read_messages", "send_message", "ask_agent", "new_agent_chat"]) assert.ok(tools.includes(t), t);
+    for (const t of ["whoami", "list_people", "list_agent_chats", "new_agent_chat", "ask_agent", "send_message", "read_agent_chat"]) assert.ok(tools.includes(t), t);
     const text = async (name: string, args: Record<string, unknown> = {}) => {
       const r: any = await client.callTool({ name, arguments: args });
       assert.ok(!r.isError, `${name}: ${r.content?.[0]?.text}`);
       return JSON.parse(r.content[0].text);
     };
     assert.equal((await text("whoami")).user.name, "Ana Ruiz");
-    const general = (await text("list_conversations")).find((c: any) => c.name === "general");
-    assert.ok(general, "general is listed");
-    const sent = await text("send_message", { conversation_id: general.id, text: "Hello from an MCP client" });
-    assert.ok(sent.id);
-    const msgs = await text("read_messages", { conversation_id: general.id });
-    assert.equal(msgs.at(-1).text, "Hello from an MCP client");
-    assert.equal(msgs.at(-1).from, "Ana Ruiz");
     const chat = await text("new_agent_chat", { title: "From MCP", shared: true });
     const answer = await text("ask_agent", { chat_id: chat.id, text: "summarize the week" });
     assert.match(answer.text, /Done: summarize the week/);
+    // Written to the people there: kept, and the agent doesn't answer.
+    const sent = await text("send_message", { chat_id: chat.id, text: "Hello from an MCP client" });
+    const said = await text("read_agent_chat", { chat_id: chat.id });
+    assert.deepEqual(said.map((m: any) => [m.from, m.text]), [["Ana Ruiz", "summarize the week"], ["Agent", answer.text], ["Ana Ruiz", "Hello from an MCP client"]]);
+    assert.equal(said.at(-1).id, sent.id);
+    assert.deepEqual((await text("list_agent_chats")).map((c: any) => c.id), [chat.id]);
     // A revoked device stops working right away.
     const devs = (await phoneCall("GET", "/v1/devices")).devices || [];
     const laptop = devs.find((d: any) => d.label === "Test laptop" || d.name === "Test laptop");
     assert.ok(laptop, `the linked laptop shows in the owner's devices: ${JSON.stringify(devs.map((d: any) => d.label))}`);
     {
       await phoneCall("DELETE", `/v1/devices/${laptop.id}`);
-      const after: any = await client.callTool({ name: "list_conversations", arguments: {} });
+      const after: any = await client.callTool({ name: "list_agent_chats", arguments: {} });
       assert.ok(after.isError, "revoked device is refused");
     }
   } finally {

@@ -8,7 +8,6 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { DatabaseSync } from 'node:sqlite';
 import { stageRelease, controlRequest } from './deploy.mjs';
 import { startSupervisor } from './supervisor.mjs';
 import { createStateStore } from './state-store.mjs';
@@ -50,7 +49,7 @@ async function fixture(t) {
   fs.writeFileSync(pushConfig, '{}');
   // Each reply waits until the test finishes it, so both stay in flight across the deploy and the rollback.
   const agent = fakeMote(directory, { control: true });
-  const kind = turn => (turn.text.includes('direct request across deployment') ? 'direct' : 'channel');
+  const kind = turn => (turn.text.includes('direct request across deployment') ? 'direct' : 'second');
   const finish = () => { for (const turn of agent.turns()) if (!agent.ended(turn)) agent.finish(turn, `Finished ${kind(turn)} safely`); };
   let service, worker, workerDone;
   let workerOutput = '';
@@ -116,10 +115,9 @@ test('real encrypted APIs preserve reads, writes, direct streams and durable job
   const f = await fixture(t);
   const firstPid = f.service.status().active.pid;
   const workerPid = f.worker.pid;
-  const conversations = (await f.api('/v1/conversations')).conversations;
-  const general = conversations.find(conversation => conversation.name === 'general');
-  assert.ok(general);
-  const messagesRoute = `/v1/conversations/${general.id}/messages`;
+  const newChat = async () => (await f.api('/v1/chats', { method: 'POST', body: {} }, 201)).chat;
+  const talk = await newChat(), other = await newChat();
+  const messagesRoute = `/v1/chats/${talk.id}/messages`;
   const chat = (await f.api('/v1/chats', { method: 'POST', body: {} }, 201)).chat;
   const direct = await f.fetchApi(`/v1/chats/${chat.id}/messages`, {
     method: 'POST', body: { text: 'direct request across deployment' },
@@ -129,11 +127,11 @@ test('real encrypted APIs preserve reads, writes, direct streams and durable job
   const directBody = direct.text().then(body => { directFinished = true; return body; });
   // Register a rejection handler immediately while the controlled stream is held.
   directBody.catch(() => {});
-  const trigger = (await f.api(messagesRoute, {
-    method: 'POST', body: { text: '@agent isolated durable job across deployment' },
-  }, 201)).message;
+  // And one nobody is listening to: its phone went away as soon as it was sent.
+  const unheard = await f.fetchApi(`/v1/chats/${other.id}/messages`, { method: 'POST', body: { text: 'second request across deployment' } });
+  await unheard.body.cancel();
   await until(() => f.agent.turns().length === 2, 'both agent replies to start');
-  assert.deepEqual(f.agent.turns().map(f.kind).sort(), ['channel', 'direct']);
+  assert.deepEqual(f.agent.turns().map(f.kind).sort(), ['direct', 'second']);
 
   let running = true, phase = 'before';
   const reads = [], writes = [], failures = [];
@@ -155,7 +153,7 @@ test('real encrypted APIs preserve reads, writes, direct streams and durable job
         const started = phase;
         const text = `Deployment message ${sequence++}`;
         try {
-          const result = await f.api(messagesRoute, { method: 'POST', body: { text } }, 201);
+          const result = await f.api(messagesRoute, { method: 'POST', body: { text, agent: false } });
           writes.push({ phase: started, id: result.message.id, text });
         } catch (error) { failures.push(error); }
         await sleep(5);
@@ -202,34 +200,18 @@ test('real encrypted APIs preserve reads, writes, direct streams and durable job
   }, 'durable private completion after both handoffs');
   const replay = await f.fetchApi(`/v1/chats/${chat.id}/turns/${directTurn.id}/events?after=0`);
   assert.match(await replay.text(), /Finished direct safely/);
-  const thread = await until(async () => {
-    const result = await f.api(`/v1/conversations/${general.id}/threads/${trigger.id}`);
-    return result.replies.some(reply => reply.user.id === 'agent' && !reply.pending) && result;
-  }, 'durable channel completion after both handoffs');
-  assert.equal(thread.replies.length, 1);
-  assert.equal(thread.replies[0].text, 'Finished channel safely');
-  assert.equal(thread.root.replyCount, 1);
+  const answered = await until(async () => {
+    const messages = (await f.api(`/v1/chats/${other.id}/messages`)).messages;
+    return messages.some(message => message.role === 'assistant') && messages;
+  }, 'the reply nobody listened to, after both handoffs');
+  assert.deepEqual(answered.map(message => message.text), ['second request across deployment', 'Finished second safely']);
   assert.equal(f.agent.sent().length, 2, 'Neither deployment may send the agent a reply twice');
   assert.equal(new Set(f.agent.sent().map(sent => sent.session)).size, 2, 'Each conversation keeps its one agent session');
 
-  const retained = new Map();
-  let before;
-  while (true) {
-    const page = await f.api(messagesRoute + (before ? `?before=${before}` : ''));
-    for (const message of page.messages) retained.set(message.id, message);
-    if (!page.more) break;
-    before = page.messages[0].id;
-  }
+  const retained = new Map((await f.api(messagesRoute)).messages.map(message => [message.id, message]));
   for (const write of writes) assert.equal(retained.get(write.id)?.text, write.text);
   assert.equal(new Set(writes.map(write => write.id)).size, writes.length);
   assert.ok((await f.api('/v1/chats')).chats.some(value => value.id === chat.id));
-  const db = new DatabaseSync(path.join(f.dataDir, 'messages.db'), { readOnly: true });
-  try {
-    const jobs = db.prepare('SELECT status, reply_seq FROM agent_jobs').all();
-    assert.equal(jobs.length, 1);
-    assert.equal(jobs[0].status, 'done');
-    assert.equal(String(jobs[0].reply_seq), thread.replies[0].id);
-  } finally { db.close(); }
   await until(() => f.service.status().retiring.length === 0, 'accepted old-generation requests to drain');
   assert.deepEqual(f.diagnostics, []);
   t.diagnostic(`${reads.length} encrypted reads and ${writes.length} durable writes succeeded across deployment and rollback; both held agent turns finished once.`);

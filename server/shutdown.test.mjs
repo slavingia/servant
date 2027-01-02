@@ -8,8 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import http from 'node:http';
-import { DatabaseSync } from 'node:sqlite';
-import { createMessaging } from './messaging.mjs';
+import { createTeam } from './team.mjs';
 import { createStateStore } from './state-store.mjs';
 import { testFetch } from './encrypted-test-client.mjs';
 import { serverIdentity } from './secure-transport.mjs';
@@ -94,29 +93,13 @@ test('disconnected direct-agent requests still finish before shutdown', { timeou
   assert.deepEqual(await f.exited, [0, null], f.output());
 });
 
-test('shutdown finishes detached channel agent work and closes idle event streams', { timeout: 10000 }, async t => {
+test('shutdown closes idle event streams', { timeout: 10000 }, async t => {
   const f = await fixture(t);
   const events = await f.api('/v1/events', { method: 'POST' });
   const eventBody = events.text();
-  const list = await (await f.api('/v1/conversations')).json();
-  const channel = list.conversations.find(c => c.name === 'general');
-  const sent = await f.api(`/v1/conversations/${channel.id}/messages`, {
-    method: 'POST', body: JSON.stringify({ text: '@agent hello' }),
-  });
-  assert.equal(sent.status, 201);
-  await sent.json();
-  await until(() => f.turns.length);
   f.child.kill('SIGTERM');
   assert.match(await eventBody, /event: ready/);
-  assert.equal(f.child.exitCode, null, 'detached reply must outlive HTTP server closure');
-  f.turns[0]();
   assert.deepEqual(await f.exited, [0, null], f.output());
-  const db = new DatabaseSync(path.join(f.dir, 'messages.db'));
-  try {
-    const reply = db.prepare("SELECT m.text, m.pending FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.user_id = 'agent' AND c.kind = 'channel'").get();
-    assert.equal(reply.text, 'Finished safely');
-    assert.equal(reply.pending, 0);
-  } finally { db.close(); }
 });
 
 test('shutdown deadline exits unsuccessfully with an explicit interruption warning', { timeout: 10000 }, async t => {
@@ -179,7 +162,7 @@ test('an encrypted event request accepted before drain cannot open a late subscr
 
 test('draining rejects late event subscriptions and removes listeners before ending streams', async () => {
   const user = { id: 'u', name: 'Test' };
-  const messaging = createMessaging({ file: ':memory:', users: () => ({ u: user }), agentName: () => 'Agent' });
+  const team = createTeam({ file: ':memory:', users: () => ({ u: user }), agentName: () => 'Agent' });
   const response = new EventEmitter();
   let ended = false;
   response.writeHead = () => {};
@@ -189,12 +172,11 @@ test('draining rejects late event subscriptions and removes listeners before end
   const context = { user, method: 'POST', parts: ['v1', 'events'], url: new URL('http://local/v1/events'),
     cors: {}, fail: (_res, status) => { failure = status; } };
   try {
-    const channel = messaging.createChannel(user, { name: 'test' });
-    await messaging.handle({}, response, context);
-    messaging.closeEvents();
+    await team.handle({}, response, context);
+    team.closeEvents();
     assert.equal(ended, true);
-    messaging.post(channel, user.id, 'A reply finishing during drain');
-    await messaging.handle({}, response, context);
+    team.personChanged(user.id);
+    await team.handle({}, response, context);
     assert.equal(failure, 503);
-  } finally { messaging.close(); }
+  } finally { team.close(); }
 });

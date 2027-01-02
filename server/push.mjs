@@ -1,8 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { webSubscription } from './web-push.mjs';
 
-// Owner, 11/2: alerts show who sent the message and what they said, for
-// channels, DMs and agent chats. `contentPreviews` (default on) is the switch;
+// Owner, 11/2: alerts show who sent the message and what they said. `contentPreviews` (default on) is the switch;
 // the legacy `previews` flag was forced false for months, so it is ignored and
 // mirrored from contentPreviews for older app builds.
 export const defaults = { mode: 'mentions', previews: true, contentPreviews: true, pausedUntil: 0 };
@@ -26,13 +25,8 @@ export function previewText(text, max) {
     .replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim();
   return s.length > max ? s.slice(0, max - 1).trimEnd() + '…' : s;
 }
-export function isMention(text, user) {
-  const names = [user.id, user.name, user.name?.replace(/\s+/g, '-'), user.name?.split(/\s+/)[0], 'channel', 'here'].filter(Boolean);
-  return names.some(name => new RegExp(`(^|[^\\w@])@${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=$|[^\\w-])`, 'i').test(text));
-}
 export function wantsNotification(info, settings, now = Date.now()) {
-  if (!info || settings.mode === 'none' || settings.pausedUntil > now) return false;
-  return !!(settings.mode === 'all' || info.kind === 'dm' || info.kind === 'agent' || info.mentioned || info.participant);
+  return !!info && settings.mode !== 'none' && settings.pausedUntil <= now;
 }
 // `plain`: the device's session ended (session-expiry.mjs), so the alert carries no message text, whatever the person's preview setting.
 export function notificationPayload(info, user, deviceId, { plain = false } = {}) {
@@ -41,14 +35,13 @@ export function notificationPayload(info, user, deviceId, { plain = false } = {}
   return {
     title: title || 'Servant',
     body: body || (plain ? 'Confirm it\'s you in Servant to see new messages' : 'You have a new message'),
-    group: info.conversationId || info.chatId,
+    group: info.chatId,
     // The app icon shows the person's real unread total. When there is none to give (nothing unread, or a kind of
     // push that has no count), leave the icon alone: a made-up 1 put a cleared badge back.
     badge: Number.isSafeInteger(info.badge) && info.badge > 0 ? info.badge : null,
-    data: { userId: user.id, deviceId, ...(info.conversationId ? { conversationId: info.conversationId } : info.chatId ? { chatId: info.chatId } : {}),
-      // A page of the app to open rather than a conversation (an entitlement request or decision opens Entitlements).
-      ...(info.page ? { page: info.page } : {}),
-      ...(info.threadRoot ? { threadRoot: String(info.threadRoot) } : {}), ...(info.messageId ? { messageId: String(info.messageId) } : {}) },
+    data: { userId: user.id, deviceId, ...(info.chatId ? { chatId: info.chatId } : {}),
+      // A page of the app to open rather than a chat (an entitlement request or decision opens Entitlements).
+      ...(info.page ? { page: info.page } : {}) },
   };
 }
 
@@ -72,7 +65,7 @@ export function createPushService({ file, state, mutate, resolve, send, clock = 
   function enqueue(event) {
     if (stopped) throw new Error('Push service is closed');
     const s = state(); const now = clock();
-    const eventKey = `${event.kind}:${event.messageId || event.eventId}`;
+    const eventKey = `${event.kind}:${event.eventId}`;
     db.exec('BEGIN IMMEDIATE');
     try {
       // Keep a durable receipt after delivery. If the API/worker crashes between
@@ -109,7 +102,7 @@ export function createPushService({ file, state, mutate, resolve, send, clock = 
       }
       // A session that ended does not read along: messages arrive without their text.
       const expired = stale(device, user) === true;
-      if (device.pushPresence?.until > clock() && device.pushPresence.conversation === (info.conversationId || info.chatId)) {
+      if (device.pushPresence?.until > clock() && device.pushPresence.conversation === info.chatId) {
         // Give a background transition time to clear its presence lease.
         // Ordinary messages are rechecked against read state before delivery.
         if (event.kind === 'agent' && clock() - job.created_at >= 5000) remove.run(job.id);

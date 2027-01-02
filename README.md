@@ -51,13 +51,10 @@ git clone https://github.com/slavingia/servant.git && cd servant
 mkdir -p server/data && cat > server/data/config.json <<'JSON'
 {
   "name": "My team",
-  "agent": { "harness": "claude-code" },
-  "features": { "channels": false, "directMessages": false }
+  "agent": { "harness": "claude-code" }
 }
 JSON
 ```
-
-The `features` line turns off older parts of Servant that are being removed: channels and direct messages.
 
 **2. Start the server.** It has no packages to install.
 

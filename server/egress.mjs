@@ -87,7 +87,7 @@ export function createEgressStore(file, { clock = Date.now } = {}) {
       attempts INTEGER NOT NULL, first_at INTEGER NOT NULL, last_at INTEGER NOT NULL, told_at INTEGER NOT NULL, PRIMARY KEY(user_id, host));
     CREATE TABLE IF NOT EXISTS reached (user_id TEXT NOT NULL, host TEXT NOT NULL, day TEXT NOT NULL, connections INTEGER NOT NULL, first_at INTEGER NOT NULL, last_at INTEGER NOT NULL, PRIMARY KEY(user_id, host, day));
     CREATE TABLE IF NOT EXISTS secret (id INTEGER PRIMARY KEY CHECK (id = 1), value BLOB NOT NULL);
-    CREATE TABLE IF NOT EXISTS working (key TEXT PRIMARY KEY, user_id TEXT NOT NULL, started_at INTEGER NOT NULL);`);
+`);
   db.prepare("INSERT OR IGNORE INTO secret(id, value) VALUES (1, ?)").run(crypto.randomBytes(32));
   const secret = () => Buffer.from(db.prepare("SELECT value FROM secret WHERE id=1").get().value);
   const sign = body => crypto.createHmac("sha256", secret()).update(body).digest("base64url");
@@ -129,20 +129,6 @@ export function createEgressStore(file, { clock = Date.now } = {}) {
       if (expected.length !== given.length || !crypto.timingSafeEqual(expected, given)) return null;
       const chatId = Buffer.from(parts[1], "base64url").toString();
       return { userId: Buffer.from(parts[0], "base64url").toString(), ...(chatId ? { chatId } : {}) };
-    },
-    /**
-     * The agent starts working for someone outside an agent chat (a reply to @agent in a channel): returns the
-     * function that ends it. Kept in the file so the API process and a separate worker agree; a row nobody ended
-     * (a crash) stops counting after an hour.
-     */
-    working(userId) {
-      const key = crypto.randomBytes(9).toString("base64url");
-      db.prepare("INSERT INTO working(key,user_id,started_at) VALUES (?,?,?)").run(key, String(userId), clock());
-      return () => { try { db.prepare("DELETE FROM working WHERE key=?").run(key); } catch { /* closed at shutdown: the row ages out */ } };
-    },
-    workingFor() {
-      db.prepare("DELETE FROM working WHERE started_at < ?").run(clock() - 3600_000);
-      return db.prepare("SELECT DISTINCT user_id FROM working").all().map(r => r.user_id);
     },
     close: () => db.close(),
   };

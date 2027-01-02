@@ -57,7 +57,7 @@ runtime (Node 22.13+ with `node:sqlite` and built-in WebSocket support) for all 
 ## One-time bootstrap and migration
 
 The first conversion from the combined `server/run.sh` runner has a maintenance
-gap. The older API owns port 8787 and may write JSON state or own channel jobs;
+gap. The older API owns port 8787 and may write JSON state or own agent jobs;
 it cannot safely overlap the first new version. Prepare everything before stopping
 it, and perform the cutover after active agent work finishes.
 
@@ -111,8 +111,8 @@ continues to work when that environment variable is absent.
    agent after local readiness succeeds. Resume other services stopped for backup.
    Ensure only one tunnel publisher and one durable worker are running.
 5. Check private deployment status, local `/ready`, public `/health`, and an
-   authenticated app request. Verify a message, an attachment, a channel-agent
-   turn, and event reconnection. Confirm the worker logs `durable worker ready`.
+   authenticated app request. Verify a message, an attachment, an agent
+   reply, and event reconnection. Confirm the worker logs `durable worker ready`.
    Preserve the backup and record the release IDs and observed checks separately.
 
 Editing examples alone does not install services. Keep the old combined job
@@ -185,8 +185,8 @@ tunnel, Mac, or network is outside the planned API deployment guarantee.
 
 ## Worker ownership and upgrades
 
-Message commits persist channel-agent jobs and notification outbox entries in
-`messages.db`. The independent worker claims jobs and drains notification work;
+Asking the agent persists a job in `agent-turns.db`, and alerts wait in
+`push.db`. The independent worker claims jobs and drains notification work;
 APIs do not execute those background side effects. A dedicated SQLite transaction
 lock in `worker-lock.db` is held for the worker's lifetime, preventing concurrent
 workers for the same shared data directory. The OS releases ownership on death.
@@ -229,7 +229,7 @@ installation before relying on it; unconditional `KeepAlive=true` restarts the o
 worker immediately. Once the worker has exited, use `launchctl bootout` to remove
 its loaded definition, update `SERVANT_WORKER_RELEASE` in its installed plist,
 validate it, and `launchctl bootstrap` the new definition. APIs and the tunnel stay
-running; channel jobs queue during the worker gap. Do not use `kickstart -k`,
+running; agent replies queue during the worker gap. Do not use `kickstart -k`,
 SIGKILL, or start a replacement before the old worker has exited. The runner
 verifies the pinned release manifest before executing `worker.mjs`.
 
@@ -320,7 +320,7 @@ even with a legacy device grant. Update older app builds and issue trusted
 encrypted invites before removing the temporary grant. See [encryption.md](encryption.md)
 for the protocol and its limits.
 
-Conversation changes and their event records commit together in `messages.db`.
+Live events are kept in `messages.db`.
 Each API polls the log every 250 ms, so subscribers can observe writes from other
 API releases and the independent worker. Schema setup and additive messaging
 migrations serialize under a write transaction.
@@ -425,16 +425,6 @@ The same page is checked in at `app/public/join/index.html` for the web deployme
 
 To host the browser app yourself, [deploy/cloudflare](../deploy/cloudflare/README.md) puts it on Cloudflare from GitHub Actions on every push to `main`.
 
-An instance that should orient around the agent turns the rest off in `config.json`
-(docs/features.md "Features an instance doesn't use"); every flag is on unless it is exactly `false`:
-
-```json
-"features": { "channels": false, "directMessages": false }
-```
-
-The server reads it per request and reports it to signed-in apps in `GET /v1/me`, so
-roll out the server first; apps built before the flag existed keep their tabs but get
-`404 feature_off` from the gated routes.
 After changing `server/join-page.mjs`, regenerate it with
 `node scripts/build-join-page.mjs`. Deploy the server release to update an
 instance's join page, and publish the web build to update `servant.com/join`.

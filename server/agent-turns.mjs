@@ -1,4 +1,4 @@
-// Private conversations use the same independent worker as channels. The API
+// Replies are made by an independent worker. The API
 // only commits requests and reads this journal; losing a phone/API connection
 // never cancels the reply the worker is running.
 import { DatabaseSync } from 'node:sqlite';
