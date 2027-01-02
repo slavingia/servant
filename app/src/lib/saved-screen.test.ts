@@ -18,8 +18,7 @@ test("the screen has one title, the one the sidebar opens it with, and no slogan
   assert.doesNotMatch(saved, /A place for your next steps/);
 });
 
-test("its sections are the section tabs of Project and Files, with counts after a dot", () => {
-  const project = read("app/project.tsx");
+test("its sections are the section tabs of Files, with counts after a dot", () => {
   for (const style of [
     'tabs: { flexDirection: "row", backgroundColor: colors.surface, borderRadius: radius.pill, padding: 3,',
     'tab: { flex: 1, minHeight: 44, alignItems: "center", justifyContent: "center", borderRadius: radius.pill, paddingHorizontal: space.xs },',
@@ -27,11 +26,10 @@ test("its sections are the section tabs of Project and Files, with counts after 
     "tabText: { ...typography.captionStrong, color: colors.muted },",
     "tabTextOn: { color: colors.ink },",
   ]) {
-    assert.ok(project.includes(style), `Project has: ${style}`);
     assert.ok(saved.includes(style), `Saved has: ${style}`);
   }
   assert.match(saved, /accessibilityRole="tablist"/, "the tabs are in a tab list");
-  assert.match(saved, /\{label\}\{data \? ` · \$\{count\}` : ""\}/, '"In progress · 3", as "Chats · 1" on a project');
+  assert.match(saved, /\{label\}\{data \? ` · \$\{count\}` : ""\}/, '"In progress · 3"');
   assert.doesNotMatch(saved, /` \(\$\{count\}\)`/, 'not "In progress (3)"');
 });
 

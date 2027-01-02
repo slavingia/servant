@@ -76,7 +76,7 @@ test('a message the server holds as up next frees the composer, so the next one 
 // server has an estimate (docs/agent-turns.md, "How long is left"). The rules for the numbers are tested in
 // agent-turns.test.ts; these are the rules for how they are drawn.
 test("how long is left is words and a bar with no number on it: a slow tick, still for Reduce Motion, silent as a percentage", () => {
-  const bar = read("components/ReplyBar.tsx"), tab = read("app/(tabs)/agent.tsx"), clock = read("lib/use-now.ts");
+  const bar = read("components/ReplyBar.tsx"), tab = read("components/ChatList.tsx"), clock = read("lib/use-now.ts");
   // The chat and the Agent tab ask the same function, so the two can't say different things.
   assert.match(steps, /const time = replyTime\(turn, now\);/);
   assert.match(tab, /return children\(estimated \? replyTime\(turn, now\) : null\);/);

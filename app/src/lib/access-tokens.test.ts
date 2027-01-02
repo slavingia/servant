@@ -36,6 +36,6 @@ test("the setup by email names the address it goes to, and says plainly whether 
 
 test("Access tokens is a place on You, found by what people would type", () => {
   const place = DESTINATIONS.find(item => item.id === "tokens")!;
-  assert.deepEqual([place.label, place.path, place.you, place.sidebar], ["Access tokens", "/access-tokens", true, false]);
+  assert.deepEqual([place.label, place.path, place.you], ["Access tokens", "/access-tokens", true]);
   assert.match(place.keywords, /powershell/);
 });

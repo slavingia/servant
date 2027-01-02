@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Linking, Platform, StyleSheet, Text, TextInput, View } from "react-native";
 import { api, ServerError } from "../lib/server";
 import { useSession } from "../lib/session";
-import { cardLine, cardState, fieldProblem, formValid, formValues, KEPT_OUT_LINE, NO_AGENT_LINE, openLabel, RESTRICTED_LINE, type CardState, type ConnectionAgent, type ConnectionStanding, type ConnectPart, type ConnectTool } from "../lib/connections";
+import { cardLine, cardState, fieldProblem, formValid, formValues, KEPT_OUT_LINE, openLabel, unusableLine, type CardState, type ConnectionAgent, type ConnectionStanding, type ConnectPart, type ConnectTool } from "../lib/connections";
 import { createThemedStyles, radius, space, typography, useTheme } from "../lib/theme";
 import { AppIcon } from "./AppIcon";
 import { Button } from "./Button";
@@ -66,7 +66,7 @@ export function ConnectionCard({ tool, state, last4, asked, agent, onSaved, dism
     {tool.help ? <Text style={styles.help}>{tool.help}</Text> : null}
     {state === "restricted"
       // Only the full agent runs commands, and commands are the only place a connection is used.
-      ? <Text testID={`connect-${tool.id}-restricted`} style={styles.notice}>{agent === "none" ? NO_AGENT_LINE : RESTRICTED_LINE}</Text>
+      ? <Text testID={`connect-${tool.id}-restricted`} style={styles.notice}>{unusableLine(agent)}</Text>
       : <>
         {tool.createUrl ? <View style={styles.open}>
           <Button testID={`connect-${tool.id}-open`} label={openLabel(tool)} accessibilityLabel={`${openLabel(tool)} in your browser to create a token`} kind="secondary" compact icon="external"

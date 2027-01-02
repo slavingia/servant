@@ -32,14 +32,13 @@ export type TabName = "channels" | "messages" | "agent" | "members" | "you";
 export type TabHref = "/channels" | "/messages" | "/agent" | "/members" | "/you";
 export const TAB_HREF: Record<TabName, TabHref> = { channels: "/channels", messages: "/messages", agent: "/agent", members: "/members", you: "/you" };
 
-/** The tabs this server shows, in order. Without Home the agent comes first. */
+/** The tabs this server shows, in order. The agent comes first: it is where the app opens. */
 export function tabsFor(features: Features): TabName[] {
-  const talk: TabName[] = features.home ? ["channels", "messages", "agent"] : ["agent", "messages"];
-  return [...talk.filter(tab => tab !== "messages" || features.directMessages), ...(features.people ? ["members" as const] : []), "you"];
+  return ["agent", ...(features.home ? ["channels" as const] : []), ...(features.directMessages ? ["messages" as const] : []), ...(features.people ? ["members" as const] : []), "you"];
 }
 
 /** Where the app lands after sign-in, on a notification with nowhere to go, and when Back has no history. */
-export const landingHref = (features: Features): "/channels" | "/agent" => features.home ? "/channels" : "/agent";
+export const landingHref = (_features?: Features): "/agent" => "/agent";
 
 /** Channels or direct messages: anything that needs a place to talk to people (archive, forwarding, "new message"). */
 export const anyTalk = (features: Features) => features.channels || features.directMessages;

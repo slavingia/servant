@@ -39,9 +39,8 @@ const heights = (declaration: string) => [...declaration.matchAll(/\b(?:minHeigh
 // (32-point rows, 26-point section headers): it is a dense list for a mouse or trackpad, and taller rows there were
 // tried and turned down.
 const COMPACT: Record<string, string[]> = {
-  "components/Sidebar.tsx": ["iconButton", "item", "sectionToggle", "sectionAdd"],
+  "components/Sidebar.tsx": ["item", "you", "sectionToggle", "sectionAdd"],
   "components/Omnibar.tsx": ["sidebarTrigger"],
-  "components/DeepWorkSwitch.tsx": ["navyRow"],
 };
 function undersized(source: string, compact: string[] = []): string[] {
   const found: string[] = [];

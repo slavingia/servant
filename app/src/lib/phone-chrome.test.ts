@@ -22,5 +22,5 @@ test("phones have no search bar or navy band; search lives in the wide sidebar",
 });
 
 test("the phone status bar is dark on the white top", () => {
-  assert.match(read("app/_layout.tsx"), /\(paired && wide\) \|\| pathname === "\/welcome"/);
+  assert.match(read("app/_layout.tsx"), /\? "dark" : pathname === "\/welcome" \|\| scheme === "dark" \? "light" : "dark"/);
 });

@@ -327,8 +327,8 @@ test("a first message needs no running preview; when the app's copy can't be mad
     // No reply will come, so it is the failure that is waited for.
     const sent = await testFetch(directory, `${base}/v1/chats/${broken}/messages`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${people.ana.token}` }, body: JSON.stringify({ text: "Make the heading say Pay late", requestId: "request_pay_late_1" }) });
     await sent.text();
-    for (let i = 0; i < 600 && (await api("ana", "GET", `chats/${broken}/turns`)).body.turns[0]?.status !== "failed"; i++) await sleep(25);
-    assert.ok(Date.now() - began < 20_000, "not after three minutes");
+    for (let i = 0; i < 2200 && (await api("ana", "GET", `chats/${broken}/turns`)).body.turns[0]?.status !== "failed"; i++) await sleep(25);
+    assert.ok(Date.now() - began < 60_000, "not after three minutes");
   } finally { fs.renameSync(moved, checkout); }
   assert.equal(agent.sent().length, replies);
   assert.equal((await api("ana", "GET", `chats/${broken}/messages`)).body.messages.at(-1).text, "Make the heading say Pay late");

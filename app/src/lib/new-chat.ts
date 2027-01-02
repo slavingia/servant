@@ -3,7 +3,7 @@
 // Anything the screen asks of the server (messages, turns, sending, files) waits for that first.
 import { randomUUID } from "expo-crypto";
 import { router } from "expo-router";
-import { accountId, api, sendMessage, ServerError, type Account, type Chat } from "./server";
+import { accountId, api, sendMessage, ServerError, type Account, type Chat, type Upload } from "./server";
 import type { WaitingMessage } from "./offline-sends";
 import { keepChat } from "./chat-cache";
 import { setDraft } from "./drafts";
@@ -56,9 +56,21 @@ export async function sendWaitingToAgent(account: Account, message: WaitingMessa
   return null;
 }
 
-/** Starts a new chat and opens it straight away. */
-export function openNewChat(account: Account, options: { projectId?: string | null; mode?: "vibe" | "live" } = {}, extra: Record<string, string> = {}, draft = ""): string {
+// What someone wrote on the New chat page, with its files, until the chat it starts takes it. Kept here and not in the
+// address: an address can't hold a file, and words in one would stay in the browser's history.
+export type FirstMessage = { text: string; files: Upload[] };
+const first = new Map<string, FirstMessage>();
+/** The message this chat was started with, once: the chat sends it as it opens. */
+export function takeFirstMessage(id: string): FirstMessage | undefined {
+  const message = first.get(id);
+  first.delete(id);
+  return message;
+}
+
+/** Starts a new chat and opens it straight away. `message` is sent as soon as it is open; a `draft` waits in its box. */
+export function openNewChat(account: Account, options: { projectId?: string | null; mode?: "vibe" | "live" } = {}, extra: Record<string, string> = {}, draft = "", message?: FirstMessage): string {
   const id = newChatId();
+  if (message) first.set(id, message);
   // A message written for them (App preview's asks) waits in the box, ready to read, change and send.
   // Same key the chat's message box reads (components/Messaging.tsx Composer).
   if (draft) setDraft(`account:${accountId(account)}:${account.user.id}:chat:${id}`, draft);

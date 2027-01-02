@@ -9,9 +9,10 @@ const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf
 test("nothing says Reconnecting while the app is still opening", () => {
   const sidebar = read("../components/Sidebar.tsx");
   assert.match(sidebar, /const here = connected \|\| \(conversations === null && !error && !sessionExpired\);/);
-  assert.match(sidebar, /\{here \? deepWork \? "Deep work" : account\.user\.role === "owner" \? "Owner" : "Member" : sessionExpired \? "Session ended" : "Reconnecting…"\}/);
-  assert.match(sidebar, /<PresenceDot status=\{!here \? "off" : deepWork \? "deepWork" : "online"\}/);
-  assert.doesNotMatch(sidebar, /\{connected \? deepWork \?/);
+  // A drop that is over within five seconds is not named at all.
+  assert.match(sidebar, /const RECONNECTING_AFTER_MS = 5000;/);
+  assert.match(sidebar, /if \(here\) return;\n\s+const timer = setTimeout\(\(\) => setAway\(true\), RECONNECTING_AFTER_MS\);/);
+  assert.match(sidebar, /\{sessionExpired \|\| away \? <Text [^>]*>\{sessionExpired \? "Session ended" : "Reconnecting…"\}/);
   for (const file of ["../components/ChannelList.tsx", "../app/(tabs)/messages.tsx", "../app/(tabs)/members.tsx"]) {
     const source = read(file);
     assert.match(source, /const reconnecting = !connected && \w+ !== null/, file);

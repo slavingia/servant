@@ -62,7 +62,7 @@ What it costs to know:
 
 ## Preview of local main
 
-A project's **Preview** tab is the same panel without a chat: the app's development server running in the project's own checkout on the server (`project.path`), whatever is there now, usually main. Nothing is copied: no worktree, no branch, and dependencies are installed only when the checkout has no `node_modules`. When a commit lands on main there (or anyone edits a file in it), the preview reloads by itself. There is no Merge or Discard. A comment or edits on it open a new agent chat in the project with the message written out, ready to send.
+**See the app** on a project's page opens the same panel without a chat: the app's development server running in the project's own checkout on the server (`project.path`), whatever is there now, usually main. Nothing is copied: no worktree, no branch, and dependencies are installed only when the checkout has no `node_modules`. When a commit lands on main there (or anyone edits a file in it), the preview reloads by itself. There is no Merge or Discard. A comment or edits on it open a new agent chat in the project with the message written out, ready to send.
 
 - `GET /v1/projects/<id>/live` says where it is at; `POST /v1/projects/<id>/live/open` starts it and gives a token, the same `/l/<token>/` kind as a chat's. Anyone who can see the project may open it, and a token stops working within half a minute of them losing the project.
 - It is keyed `main:<project id>` among the live previews, so it counts toward `livePrototypes.max` and stops after `idleMinutes` like the others.
@@ -152,7 +152,7 @@ The reply's commands start in the worktree (the app's folder in it), not in the 
 
 ## In the app
 
-**Prototype a change** is on the project's Preview tab, and **Prototype the app** in the list a new chat's **About** opens, for a project with a `live` block, for someone who can write in it. It opens a chat with a panel beside the conversation (`components/LivePreview.tsx`):
+**Prototype the app** is in the message box that starts a chat, on a new chat's page and on a project's, for a project with a `live` block, for someone who can write in it. It opens a chat with a panel beside the conversation (`components/LivePreview.tsx`):
 
 - While the app starts the panel says so, and that you can keep writing. When no more can run at once it says so and keeps trying. An app that would not start shows what it printed, with **Start again** and **Ask the agent to fix it**, which sends that as a message in this chat.
 - Then it shows the app as a true phone, 390 by 844. It is drawn smaller to fit, never under 80%, and made shorter only after that. What a comment points at is always in the app's own window, whatever size it is drawn.
@@ -183,7 +183,7 @@ Anyone who can read the chat and has that access can press it, so someone who ca
 - When it does not finish, nothing is pushed, the app is still running, and the chat says why with the end of what the check printed. The agent is told the same at its next turn, so "fix what the check found" is enough. Then press Merge again.
 - When the default branch has changed in the same places, Merge says so and leaves the work as it was. Ask the agent to bring the default branch in and settle the differences; the next Merge lands one commit on top of it.
 - After a merge the development server is stopped, the worktree removed and the local branch deleted. The chat stays, as an ordinary project chat.
-- Where each person's agent is a user of its own ([aws.md](aws.md#how-people-are-kept-apart)), the clone, the install, the development server and the merge run as the person whose chat it is, in their folder. `livePrototypes.marks` is where Servant keeps its own notes of what is ready.
+- Where the agent is a user of its own ([aws.md](aws.md#one-agent-for-the-team)), the clone, the install, the development server and the merge run as that user, in its folder. `livePrototypes.marks` is where Servant keeps its own notes of what is ready.
 - `gh` is the server's own (`livePrototypes.gh` names another), signed in as whoever the server is signed in as: pull requests are opened by that account.
 
 **Discard** throws the chat's changes away: the development server stops, and the worktree and the branch are removed. It is for the person whose chat it is, and the project's owners. On a server that keeps records (`recordsPreservation`), Discard does not destroy the work: it is committed to the chat's branch, which stays, and the chat says so.

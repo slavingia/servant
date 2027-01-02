@@ -13,6 +13,8 @@ Environment=SERVANT_SHUTDOWN_TIMEOUT_MS=20000
 Environment=NODE_ENV=production HOME=/srv/servant/server-home SERVANT_DATA_DIR=/srv/servant/data SERVANT_PORT=8787 SERVANT_HOST=127.0.0.1
 Environment=PATH=/usr/local/bin:/usr/bin:/bin AGENT_BROKER=http://127.0.0.1:7001
 Environment="SERVANT_RUN_AS=/usr/bin/sudo -n /usr/local/libexec/servant/as-person" SERVANT_RUN_AS_DIR=/run/servant/env SERVANT_PEOPLE=/srv/servant/people
+# The team has one agent: one user, one memory and one set of files, whoever is writing (server/run-as.mjs).
+Environment=SERVANT_AGENT_USER=team
 ExecStart=/usr/local/bin/node --disable-warning=ExperimentalWarning server.mjs
 Restart=always
 RestartSec=2
@@ -23,7 +25,7 @@ RuntimeDirectoryMode=0700
 UMask=0077
 # The one thing beyond an ordinary user: ending what it started as a person. Starting it goes through sudo, for one command.
 AmbientCapabilities=CAP_KILL
-# A person's agent does not see other people's processes, or their temporary files.
+# The server does not see other users' processes, or share their temporary files.
 ProtectProc=invisible
 PrivateTmp=yes
 ProtectHome=yes

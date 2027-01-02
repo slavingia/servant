@@ -100,7 +100,7 @@ import { cleanGuessRequest, guessAbbreviations, learnAbbreviations, LEARN_SOURCE
 import { composeForward } from "./forward.mjs";
 import { stepDetail, THINKING_LINE, toolStatusLine, WRITING_LINE } from "./agent-status.mjs";
 import { agentDocuments } from "./agent-files.mjs";
-import { separate } from "./run-as.mjs";
+import { separate, sharedAgent } from "./run-as.mjs";
 import { validateUploads, normalizeMediaContent, agentInput, mediaPage, MAX_UPLOAD_BODY } from "./media.mjs";
 import { createDocumentStore, DOCUMENT_CHUNK, DOCUMENT_CHUNK_BODY } from "./documents.mjs";
 
@@ -709,6 +709,8 @@ function chatView(chat, viewer, users = {}) {
     const author = users[chat.userId];
     view.author = { id: chat.userId, name: author?.name || "Former member" };
     view.readOnly = true;
+    // Someone added this person by name: the chat is listed with their own, not with everyone's.
+    if (chatMember(chat, viewer)) view.invited = true;
   }
   return view;
 }
@@ -1581,6 +1583,7 @@ function turnEnv(cfg, userId, scope) {
   }
   try {
     const person = readState().users[userId];
+    // Not with one agent for the team: its other replies run as the same user, and could read these.
     if (person && connectionStore().has(userId) && connectionAgent(person, cfg) === "full") {
       // Each is sent twice: the home's own secrets go over the plain name, and the guard puts the person's back.
       for (const [name, value] of Object.entries(connectionStore().envFor(userId, { chatId: scope }).env)) { env[name] = value; env[`SERVANT_OWN_${name}`] = value; }
@@ -1792,13 +1795,14 @@ const replyCleaner = userIds => { const store = connectionStore(); return redact
 // A person's message with a token in it is not stored: what to tell them, or null.
 const tokenRefusal = text => { const tool = tokenInText(text, connectionTools()); return tool ? tokenInChatMessage(tool) : null; };
 // Which agent a person has, for connections: only the full agent runs commands, so only it can use one.
-const connectionAgent = (user, cfg) => noAgent(user) ? "none" : agentLane(user, cfg) === "owner" ? "full" : "restricted";
+const connectionAgent = (user, cfg) => noAgent(user) ? "none" : agentLane(user, cfg) !== "owner" ? "restricted" : sharedAgent() ? "shared" : "full";
 const listed = words => words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1)}` : words[0] || "";
 /**
  * What the agent is told, each turn, about this person's connections: which ones its commands have, and how to ask
  * for one that is missing (only where Servant can show the form: an agent chat). Never a value.
  */
 function connectionNotes(userId, chatId, { ask = true } = {}) {
+  if (sharedAgent()) return "";
   // An owner's agent is not held back (docs/entitlements.md) and already works with the server's own logins, so it is
   // told what is connected but never prompted to ask for a token.
   if (readState().users[userId]?.role === "owner") ask = false;
@@ -2994,7 +2998,7 @@ async function handle(req, res, cfg) {
     if (method === "PUT") {
       const body = await readAuthorizedBody(req);
       // Only the full agent runs commands, and commands are the only place a connection is used.
-      if (agent !== "full") return fail(res, 403, "agent_restricted", agent === "none" ? "You don't have an agent yet, so nothing could use this. Ask an owner to give you the full agent first" : "Your agent can't run commands, so it can't use this yet. Ask an owner to give you the full agent first");
+      if (agent !== "full") return fail(res, 403, "agent_restricted", agent === "none" ? "You don't have an agent yet, so nothing could use this. Ask an owner to give you the full agent first" : agent === "shared" ? "Your team shares one agent here, so it doesn't use anyone's own logins. Your teammates' replies could read them" : "Your agent can't run commands, so it can't use this yet. Ask an owner to give you the full agent first");
       const values = cleanValues(tool, body.values);
       let account = "", checked = false;
       if (tool.check === "github" && cfg.connections?.verify !== false) {
@@ -3780,7 +3784,7 @@ async function executePrivateTurn(turn, hooks, cfg) {
   const full = lane === "owner";
   if (!turn.run_id && usageStore().overLimit(user)) throw requestError(429, "usage_limit", limitText(user));
   // Only the full agent is handed a path to a long message or a file. Restricted agents never are.
-  const handover = createHandover({ person: turn.user_id, chatId: turn.chat_id });
+  const handover = createHandover({ person: turn.user_id, chatId: turn.chat_id, workdir: full && liveOpen(chat) ? chat.live.worktree : undefined });
   const text = agentText(turn, full, undefined, handover.at);
   const files = agentFiles(turn, full, handover.at);
   const input = agentInput(files ? (text ? `${text}\n\n${files}` : files) : text, turn.attachments, { full, at: handover.at });

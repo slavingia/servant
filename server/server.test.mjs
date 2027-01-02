@@ -577,7 +577,9 @@ test("agent chats: invite people at the start or later, choosing how much histor
   await api("GET", `/v1/chats/${chat.id}/messages`, { token });
   assert.match(await texts(jo), /early question/);
   assert.ok((await api("GET", "/v1/chats?scope=org", { token: jo })).json.orgChats.some(c => c.id === chat.id), "listed for the person invited");
-  assert.equal((await api("GET", "/v1/chats?scope=org", { token: stranger })).json.orgChats.some(c => c.id === chat.id), false, "not for anyone else");
+  const listed = async who => (await api("GET", "/v1/chats?scope=org", { token: who })).json.orgChats.find(c => c.id === chat.id);
+  assert.equal((await listed(jo)).invited, true, "and marked as one they were added to, which the sidebar lists with their own");
+  assert.equal(await listed(stranger), undefined, "not for anyone else");
   assert.equal((await api("GET", `/v1/chats/${chat.id}/messages`, { token: stranger })).status, 404);
   assert.equal((await api("POST", `/v1/chats/${chat.id}/messages`, { token: jo, body: { text: "hi" } })).status, 403, "invited people read; only the author writes");
   assert.equal((await api("POST", `/v1/chats/${chat.id}/members`, { token: jo, body: { userIds: [anaId] } })).status, 403, "only the author invites");

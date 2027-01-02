@@ -49,12 +49,14 @@ export function problems(team) {
 const read = file => { try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch (error) { if (error.code === "ENOENT") return null; throw new Error(`${file} could not be read: ${error.message}`); } };
 const write = (file, value, mode = 0o600) => { fs.writeFileSync(`${file}.new`, `${JSON.stringify(value, null, 2)}\n`, { mode }); fs.renameSync(`${file}.new`, file); };
 
-/** The settings of a person's agent: the same for everyone, copied into their folder at each start (bin/as-person). */
+/** The settings of the team's agent, copied into its folder at each start (bin/as-person). */
 export function agentHome(team) {
   return {
     config: { owner: team.name, learn_after: 0, provider: "anthropic", model: team.model },
-    soul: `You help ${team.name} try out changes to ${projectsOf(team).map(p => p.name || p.id).join(" and ") || "their work"}.
+    soul: `You are the one agent everyone at ${team.name} shares. You help them try out changes to ${projectsOf(team).map(p => p.name || p.id).join(" and ") || "their work"}.
 
+- Your memory is the team's. Keep there what the next person would need: decisions, how the projects work, what was tried. What is true of one person, such as how they like answers, goes in their own file in users/.
+- A chat can be private. Don't repeat what someone said in one to anyone else, don't put it in the team's memory unless they ask, and don't read other chats' sessions.
 - Use plain words. Say what changed and which screen to look at.
 - Sample data only. If someone pastes what looks like real personal information, don't use it, and tell them to delete the message.
 - Follow the project's AGENTS.md.
@@ -69,7 +71,8 @@ export function agentHome(team) {
 export function configure({ team, publicUrl, data, memoryGb }) {
   const configFile = path.join(data, "config.json"), config = read(configFile) || {}, projects = projectsOf(team);
   write(configFile, {
-    agentName: "Agent", ...config, name: team.name, publicUrl, webUrl: publicUrl, joinUrl: publicUrl, discovery: "off", discoveryUrl: "",
+    // Projects and agent chats, and nothing beside them, until an owner turns something on.
+    agentName: "Agent", ...config, features: { channels: false, directMessages: false, secureInbox: false, ...config.features }, name: team.name, publicUrl, webUrl: publicUrl, joinUrl: publicUrl, discovery: "off", discoveryUrl: "",
     // 3, software engineer: may prototype the app. Nobody merges from here; a pull request is opened and reviewed as usual.
     defaultAgentTier: team.defaultAgentTier ?? config.defaultAgentTier ?? 3, agentAccess: "full", feedbackRepo: "",
     // A development server for a large app needs up to 3 GB. 4 GB is left for the system, the server and the agents.

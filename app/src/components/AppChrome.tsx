@@ -76,9 +76,7 @@ export function AppChrome({ enabled, children }: { enabled: boolean; children: R
 
 const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.background },
-  wideRoot: { flex: 1, flexDirection: "row", backgroundColor: colors.navy },
-  // The white main pane meets the sidebar in a straight edge. It had rounded corners there, which drew the eye
-  // to the join and showed nothing.
+  wideRoot: { flex: 1, flexDirection: "row", backgroundColor: colors.background },
   widePane: { backgroundColor: colors.background },
   signedInRoot: { backgroundColor: colors.background },
   header: { flexShrink: 0 },

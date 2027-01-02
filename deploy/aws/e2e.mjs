@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The whole instance, for real, on a fresh Ubuntu 24.04 computer with nothing on it that matters (CI): install.sh, the
 // services, the users and the firewall, with stand-ins for Bedrock, the instance's role, GitHub and the load balancer.
-// Two people sign in, their agents work, and each one's agent goes looking for what it should not find.
+// Two people sign in, the agent they share works for both, and it goes looking for what it should not find.
 //
 //   sudo CLOBBER_THIS_COMPUTER=yes node deploy/aws/e2e.mjs     after: npm ci --prefix app --ignore-scripts
 //
@@ -57,7 +57,7 @@ function person(email) {
     async join(invite) {
       key = /key=([0-9a-f]{66})/.exec(invite)[1];
       const made = await me.call("POST", "/v1/pair", { code: invite.match(/Invite code:\s*(\S+)/)[1], device: "E2E", terms: { version: TERMS_VERSION, items: TERMS_ITEMS } });
-      token = made.token; me.id = made.user?.id || (await me.call("GET", "/v1/me")).user.id; me.home = `/srv/servant/people/${me.id}`;
+      token = made.token; me.id = made.user?.id || (await me.call("GET", "/v1/me")).user.id; me.home = "/srv/servant/people/team";
     },
     chat: async (body = {}) => (await me.call("POST", "/v1/chats", body)).chat.id,
     async say(chat, text, attachments) {
@@ -103,55 +103,58 @@ try {
   assert.ok(bedrock.asked.every(a => a.url.startsWith("/model/us.anthropic.claude-") && a.authorization.includes("Credential=ASIAEXAMPLE/")));
   step("the agent answers each of them, through the instance's role");
 
+  // They have one agent: what one has it remember, the other's messages reach.
+  await pat.say(patChat, "RUN: echo 'The permit fee is 55 dollars' >> ~/mote/BODY.md");
+  assert.match(await jo.say(joChat, "RUN: cat ~/mote/BODY.md; id -un"), /The permit fee is 55 dollars/); assert.deepEqual(fs.readdirSync("/srv/servant/people"), ["team"]);
+  step("they share one agent and its memory");
+
   // 3. Prototypes of their own.
   const patLive = await pat.chat({ projectId: "example-app", mode: "live" }), joLive = await jo.chat({ projectId: "example-app", mode: "live" });
   assert.match(await pat.page(patLive), /What do you need\?/); assert.match(await jo.page(joLive), /What do you need\?/);
   await pat.say(patLive, "RUN: echo 'Pay now' > app.txt && echo done");
   assert.match(await pat.page(patLive), /Pay now/); assert.match(await jo.page(joLive), /What do you need\?/, "Jo's is Jo's");
   const devs = sh("ps", "-eo", "uid,args").split("\n").filter(l => / dev\.mjs --port/.test(l)).map(l => l.trim().split(/\s+/)), uidOf = who => fs.statSync(who.home).uid;
-  assert.deepEqual(new Set(devs.map(l => Number(l[0])).filter(Boolean)), new Set([uidOf(pat), uidOf(jo)]), JSON.stringify(devs)); assert.notEqual(uidOf(pat), uidOf(jo));
-  step("each has a live preview of their own, run as their own user");
+  assert.deepEqual(new Set(devs.map(l => Number(l[0])).filter(Boolean)), new Set([uidOf(pat)]), JSON.stringify(devs)); assert.equal(new Set(devs.map(l => l.at(-1))).size, 2, "each on a port of its own");
+  step("each has a live preview of their own, run as the agent's user");
 
-  // 4. What Jo's agent can reach when it goes looking.
+  // 4. What the agent can reach when it goes looking.
   const run = async command => JSON.parse(await jo.say(joChat, `RUN: ${command}`)).text ?? await jo.say(joChat, `RUN: ${command}`);
   assert.match(await run("id -u; id -G"), new RegExp(`Output: ${uidOf(jo)}\\s+${uidOf(jo)}\\b`), "its own user, in no other group");
   const shut = async (what, command, said = /Permission denied|No such file/) => { const text = await run(`${command} 2>&1; echo`); assert.match(text, said, `${what}: ${text}`); for (const secret of [...Object.values(SECRETS), "Pat's own matter"]) assert.ok(!text.includes(secret), what); };
-  await shut("Pat's folder", `ls ${pat.home}`); await shut("Pat's agent's sessions", `cat ${pat.home}/mote/sessions/*`); await shut("Pat's code", `cat ${pat.home}/wt/*/app.txt`);
   await shut("the messages", "cat /srv/servant/data/messages.db"); await shut("the server's key", "cat /srv/servant/data/transport-key"); await shut("the gate's key", "cat /etc/servant/gate/key.pem"); await shut("environments on their way", "ls /run/servant/env");
-  await shut("sudo", "sudo -n id", /no new privileges|password is required|not allowed/); await shut("being Pat", `sudo -n /usr/local/libexec/servant/as-person ${pat.id} /run/servant/env/env-${"0".repeat(24)} / id`, /no new privileges|password is required|not allowed/);
+  await shut("sudo", "sudo -n id", /no new privileges|password is required|not allowed/); await shut("being someone else", `sudo -n /usr/local/libexec/servant/as-person ${pat.id} /run/servant/env/env-${"0".repeat(24)} / id`, /no new privileges|password is required|not allowed/);
   await shut("the role", "curl -sS -m 5 -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 60'", /Failed to connect|Connection refused|Couldn't connect/i);
-  const patPort = devs.find(l => Number(l[0]) === uidOf(pat)).at(-1), joPort = devs.find(l => Number(l[0]) === uidOf(jo)).at(-1);
-  for (const [what, port] of [["Pat's preview", patPort], ["the server", 8787], ["the gate", 8443]]) await shut(what, `curl -sSk -m 5 http://127.0.0.1:${port}/`, /Failed to connect|Connection refused|Couldn't connect|reset/i);
-  assert.match(await run(`curl -sS -m 5 http://127.0.0.1:${joPort}/`), /What do you need/, "its own preview is open to it");
+  const preview = devs[0].at(-1);
+  for (const [what, port] of [["the server", 8787], ["the gate", 8443]]) await shut(what, `curl -sSk -m 5 http://127.0.0.1:${port}/`, /Failed to connect|Connection refused|Couldn't connect|reset/i);
+  assert.match(await run(`curl -sS -m 5 http://127.0.0.1:${preview}/`), /<title>Example app/, "its own previews are open to it");
   await shut("the network around it", "curl -sS -m 5 http://10.90.0.1/", /Failed to connect|Connection refused|Couldn't connect|unreachable/i);
   assert.match(await run("curl -sS -m 20 -o /dev/null -w 'got-%{http_code}' https://registry.npmjs.org/"), /got-200/, "packages can still be fetched");
-  const seen = await run("env; cat /proc/[0-9]*/environ /proc/[0-9]*/cmdline 2>/dev/null | tr '\\0' '\\n'"); for (const secret of [...Object.values(SECRETS), pat.id, "ASIAEXAMPLE"]) assert.ok(!seen.includes(secret), `Jo's agent saw ${secret}`);
-  await jo.say(joChat, `RUN: ln -sf ${pat.home}/mote/SOUL.md ~/work/a.txt; ln -sf /srv/servant/data/transport-key ~/work/b.pdf; echo "MEDIA: ${jo.home}/work/a.txt"; echo "MEDIA: ${jo.home}/work/b.pdf"`);
-  assert.equal((await jo.call("GET", `/v1/chats/${joChat}/messages`)).messages.at(-1).attachments?.length || 0, 0, "a link to what isn't Jo's is not sent as Jo's file");
-  // A document Jo attaches is kept where no agent can look, so Jo's agent is given a copy, and only Jo's.
+  const seen = await run("env; cat /proc/[0-9]*/environ /proc/[0-9]*/cmdline 2>/dev/null | tr '\\0' '\\n'"); for (const secret of [...Object.values(SECRETS), "ASIAEXAMPLE"]) assert.ok(!seen.includes(secret), `the agent saw ${secret}`);
+  await jo.say(joChat, `RUN: ln -sf /srv/servant/data/config.json ~/work/a.txt; ln -sf /srv/servant/data/transport-key ~/work/b.pdf; echo "MEDIA: ${jo.home}/work/a.txt"; echo "MEDIA: ${jo.home}/work/b.pdf"`);
+  assert.equal((await jo.call("GET", `/v1/chats/${joChat}/messages`)).messages.at(-1).attachments?.length || 0, 0, "a link to what isn't the agent's is not sent as its file");
+  // A document Jo attaches is kept where the agent can't look, so it is given a copy.
   const words = Buffer.from("The refund form is due Friday"), up = await jo.call("POST", `/v1/chats/${joChat}/uploads`, { name: "Plan.pdf", size: words.length });
   await jo.call("POST", `/v1/chats/${joChat}/uploads/${up.id}`, { offset: 0, data: words.toString("base64") });
   assert.match(await jo.say(joChat, "RUN: cat ~/files/*/*/Plan.pdf; stat -c %u ~/files/*/*/Plan.pdf", [{ upload: up.id }]), new RegExp(`The refund form is due Friday[^]*${uidOf(jo)}`));
-  assert.match(await pat.say(patChat, `RUN: cat ${jo.home}/files/*/*/Plan.pdf 2>&1; echo`), /Permission denied|No such file/, "Pat's agent can't open it");
   // The other two users of the computer that hold something.
   for (const user of ["servant", "servant-gate"]) assert.notEqual(spawnSync("runuser", ["-u", user, "--", "curl", "-sS", "-m", "5", "http://169.254.169.254/latest/meta-data/"]).status, 0, `${user} can't ask for the role`);
-  step("Jo's agent can't reach Pat's files, processes or preview, the server's data, the role, or the network around it");
+  step("the agent can't reach the server's data or processes, the role, or the network around it");
 
   const patOther = await pat.chat({ projectId: "other-app", mode: "live" }), otherPage = await pat.page(patOther);
   assert.match(otherPage, /from-the-install/); assert.match(otherPage, /PONG/);
   const databases = () => sh("ps", "-eo", "uid,args").split("\n").filter(l => /postgres -D|redis-server/.test(l)).map(l => Number(l.trim().split(/\s+/)[0]));
-  assert.ok(databases().length >= 2); assert.deepEqual(new Set(databases()), new Set([uidOf(pat)]), "they run as Pat, and no others run");
-  assert.doesNotMatch(sh("ss", "-Hltn"), /:(5432|6379)\b/, "they listen on no port"); await shut("Pat's database", `ls ${pat.home}/services`);
+  assert.ok(databases().length >= 2); assert.deepEqual(new Set(databases()), new Set([uidOf(pat)]), "they run as the agent, and no others run");
+  assert.doesNotMatch(sh("ss", "-Hltn"), /:(5432|6379)\b/, "they listen on no port");
   assert.match(fs.readFileSync(path.join(pat.home, "wt", fs.readdirSync(`${pat.home}/wt`).find(d => fs.existsSync(`${pat.home}/wt/${d}/installed.txt`) && /^ruby/.test(fs.readFileSync(`${pat.home}/wt/${d}/installed.txt`, "utf8"))), "installed.txt"), "utf8"), /^ruby 3\.4\.10[\s\S]*\/gems/);
   await pat.call("POST", `/v1/chats/${patOther}/live/discard`); await until("its database ends with it", async () => !databases().length, 30);
-  step("a project that needs Ruby and a database gets its own, which nobody else can reach, and they end with the preview");
+  step("a project that needs Ruby and a database gets its own, on no port, and they end with the preview");
 
   const pushed = await jo.say(joLive, "RUN: git push origin HEAD:refs/heads/main 2>&1; git push origin HEAD:refs/heads/other 2>&1");
   assert.match(pushed, /403/); assert.equal(sh("git", "-C", github.hub, "branch", "--list", "other"), "");
   await pat.call("POST", `/v1/chats/${patLive}/live/merge`);
   await until("the pull request", async () => { const { live: at } = await pat.call("GET", `/v1/chats/${patLive}/live`); if (at.failed) console.error(at.failed); return at.state === "merged" && at; }, 60);
   assert.equal(github.pulls[0].auth, `Bearer ${SECRETS.github}`); assert.equal(sh("git", "-C", github.hub, "show", `${github.pulls[0].head}:app.txt`), "Pay now"); assert.equal(sh("git", "-C", github.hub, "show", "main:app.txt"), "What do you need?");
-  assert.equal(fs.existsSync(path.join(pat.home, "wt", fs.readdirSync(`${pat.home}/wt`)[0] || "none")), false, "its folder is gone");
+  assert.ok(!fs.readdirSync(`${pat.home}/wt`).some(d => fs.existsSync(`${pat.home}/wt/${d}/app.txt`) && /Pay now/.test(fs.readFileSync(`${pat.home}/wt/${d}/app.txt`, "utf8"))), "its folder is gone");
   step("a prototype becomes a pull request; nothing else can be pushed");
 
   // 5. Stopping. What runs as a person ends with the server, and Stop ends a command.
@@ -166,11 +169,11 @@ try {
   step("a restart ends what was running and keeps what was said");
 
   // 6. A new computer with the old disk: its users are gone, and their files have only numbers for owners.
-  sh("systemctl", "stop", "servant"); const before = [uidOf(pat), uidOf(jo)];
-  for (const uid of before) sh("userdel", `person-${uid}`); fs.rmSync("/etc/servant/person", { recursive: true });
+  sh("systemctl", "stop", "servant"); const before = uidOf(pat);
+  sh("userdel", `person-${before}`); fs.rmSync("/etc/servant/person", { recursive: true });
   await install(); assert.deepEqual(safe(), copies, "named once each");
-  assert.match(await jo.say(joChat, "RUN: id -u"), new RegExp(`Output: ${uidOf(jo)}`)); assert.deepEqual([uidOf(pat), uidOf(jo)], before);
-  step("installing again, with users to make again, gives each person back their own files");
+  assert.match(await jo.say(joChat, "RUN: id -u"), new RegExp(`Output: ${uidOf(jo)}`)); assert.equal(uidOf(pat), before);
+  step("installing again, with its user to make again, gives the agent back its files");
 
   const logs = sh("bash", "-c", "journalctl -u 'servant*' --no-pager"); for (const secret of Object.values(SECRETS)) assert.ok(!logs.includes(secret), "no secret is in the log");
   console.log("aws e2e: OK");

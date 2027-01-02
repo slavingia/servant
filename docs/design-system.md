@@ -1,10 +1,10 @@
 # Servant design system
 
-Servant uses Slack-like workspace navigation and message density with brand blue
-and the Allo typeface. Home acts as a workspace sidebar:
-compact channels and direct messages lead into a shared message stream. Navigation,
-status, and management actions help people reach conversations without competing
-with their content.
+Servant is projects and agent chats, shared by a team, in brand blue and the
+system's own typeface. The wide layout is one sidebar (a new chat, search, your
+projects, your chats, people and you) beside one page. A page has one thing to
+do and says it first. Everything else a server has is on the **You** page and in
+search, not in the sidebar.
 
 The source of truth is `app/src/lib/theme.tsx`, with palettes in
 `app/src/lib/theme-colors.ts`. Shared interaction components live
@@ -14,19 +14,10 @@ in `app/src/components/`. Use those tokens and components for new screens.
 
 ### Type
 
-The typeface is [Allo](https://allo.joshpuckett.me), a free, open source family
-under the SIL Open Font License (`app/assets/fonts/OFL.txt`). The app bundles its
-static Regular, Medium, SemiBold and Bold faces with their obliques; every role
-names the family through `APP_FONT` in `app/src/lib/fonts.ts`, and `fontWeight`
-and `fontStyle` pick the face. Phone builds embed the faces with the `expo-font`
-plugin in `app/app.json`, so changing them needs a new native build; a browser
-and the Mac app load them at start. Text drawn before a face has arrived uses
-"Allo fallback", which `app/public/index.html` declares: Arial fitted, weight by
-weight, to the room Allo takes (`size-adjust` and the ascent and descent
-overrides, worked out from the font files and checked by `fonts.test.ts`), so a
-line breaks where it will and nothing moves when Allo takes over. Where there is
-no Arial, the system's sans is next. Named alone, the family left a browser to
-its default serif and every line moved when the real face arrived.
+The typeface is the system's own: San Francisco on Apple devices, Segoe UI on
+Windows and Roboto on Android. Every role names it through `APP_FONT` in
+`app/src/lib/fonts.ts`, and `fontWeight` and `fontStyle` pick the face. No font
+file is bundled, so text is never drawn in one typeface and then another.
 Code blocks keep the platform's monospace font and emoji keep the system's.
 
 Keep the platform's text scaling. Do not disable font scaling or
@@ -144,17 +135,12 @@ foreground colors that turn pale in dark mode, so they are never a fill behind
 white (`fills.test.ts`). A done or live mark is `greenSoft` with a `greenDark`
 check or icon.
 
-White on the brand color (the sidebar and the phone's header bar) comes from
-one scale, `onBrandTint`: `muted` for supporting labels and icons, `border`,
-`hover` for a row under the pointer, `field` for the search field and the
-workspace mark, `selected` for the open page, `pressed`, and `track` for a
-switch that is off. Do not write out a white of your own there. In a browser the
-sidebar's list draws its scrollbar from the same scale (`onBrandScrollbar`: a
-`muted` thumb and no track, at the width the system gives it), so the system's
-light gray bar does not show on the navy. When the list has rows past an end
-(scrolled under the search field, or more than fits above the Deep work switch),
-it draws a hairline in `border` at that end, so rows go under an edge
-(`list-edges.ts`). `APP_ICON_COLOR`
+The sidebar is a page like any other: a `surface` fill with a `line` border, so
+it follows light and dark. In a browser its list draws its scrollbar in
+`borderStrong` with no track, at the width the system gives it, so the system's
+light gray bar does not show in the dark. When the list has rows past an end, it
+draws a hairline in `line` there, so rows go under an edge (`list-edges.ts`).
+`APP_ICON_COLOR`
 is the app icon's navy from `app.json`; it does not follow a workspace color.
 Welcome and sign-in have no logo or band: they open on the page title. A
 chart's legend shows each color beside what
@@ -380,13 +366,17 @@ open Home; **Add channels** opens discovery.
 
 Every other place a person can go is listed once, in
 `app/src/lib/destinations.ts`, with its one name, icon, address and group. The
-sidebar of a wide window, the **You** tab (a phone has no sidebar) and search
-all draw from that list, so a place is called the same thing everywhere and a
-new one is added in one line. There are three groups, in the order a day uses
-them: **Conversations** (Home, Agent, Direct messages, Cases), **Your work** (Log,
-Saved, Notetaker, and Archived on You) and **Team** (People, Documents, and Invite people and Agent usage on You). The sidebar
-draws them as one list in that order, with no gap between groups (the groups
-are named for a screen reader); You gives each a heading.
+**You** page and search draw from that list, so a place is called the same thing
+everywhere and a new one is added in one line. You gives each of its three
+groups a heading: **Conversations**, **Your work** and **Team**. The sidebar does
+not draw the list: it has what every day needs and nothing more
+(`destinations.test.ts`).
+
+The app opens on the agent: in the wide layout a question and a message box
+(`NewChat.tsx`), and nothing is made until the first message is sent. A chat's
+row in the sidebar says one thing beside its name: that the agent is working,
+that it didn't finish, or that there is something new (`sidebar-chats.ts`).
+"Reconnecting…" shows only for a connection that has been down for five seconds.
 
 Creation and detail flows use stack navigation. Contextual controls sit with the
 content they affect. Destructive actions are separated from everyday actions
@@ -476,7 +466,8 @@ daily limit in cards, and the row keeps a one-tap Message button.
 ## Screen states
 
 - Opening the app shows the signed-in app's shape, never a logo: Home's title,
-  filters and rows on a phone, the sidebar beside Home in the wide layout. Four
+  filters and rows on a phone, the sidebar beside the message box in the wide
+  layout. Four
   places draw it, each handing over to the next without anything moving: the
   iOS launch screen (`plugins/with-launch-skeleton.js`), the web page before
   its script loads (`public/index.html`, which the Mac app shows too), the
@@ -490,9 +481,9 @@ daily limit in cards, and the row keeps a one-tap Message button.
   separately is in place from the list's first frame: Home waits for the first
   word on its projects (`first-answers.ts`; three seconds at most) before it
   draws the channels under them, and the sidebar holds one row for them.
-  Nothing is drawn below a list whose length is not known yet: while the
-  conversations are on their way the sidebar ends at the rows that hold the
-  channels' place, and "Browse channels" and Chats come with the channels. A clock
+  Nothing is drawn below a list whose length is not known yet: on a server with
+  channels the sidebar ends at the rows that hold their place until they arrive,
+  and "Browse channels" and the messages come with them. A clock
   that ticks each second is drawn in digits of one width (`tabular-nums`). The
   page gives `body` no margin of its own, so it is the size it will be before
   the script runs.

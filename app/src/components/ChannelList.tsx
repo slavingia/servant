@@ -191,7 +191,7 @@ const ChannelRows = memo(function ChannelRows({ archived, conversations, error, 
           <View style={styles.empty}>
             <AppIcon name="archive" size={28} color={colors.muted} />
             <Text accessibilityRole="header" style={styles.emptyTitle}>No archived conversations</Text>
-            <Button label={features.home ? "Back to Home" : "Back to the agent"} kind="secondary" onPress={() => router.dismissTo(landingHref(features))} />
+            <Button label={features.home ? "Back to Home" : "Back to the agent"} kind="secondary" onPress={() => router.dismissTo(features.home ? "/channels" : landingHref(features))} />
           </View>}
         renderItem={({ item }) => {
           if (item.kind === "channels") return <ReorderableList items={item.channels}

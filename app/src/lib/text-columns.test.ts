@@ -36,11 +36,11 @@ test("the rows that broke with a word that cannot wrap", () => {
   for (const [file, name] of [
     ["components/Messaging.tsx", "rowTitle"],      // a conversation's name beside its time and unread count
     ["components/Messaging.tsx", "author"],        // a message's author beside its menu
-    ["app/(tabs)/agent.tsx", "rowTitle"],          // an agent chat's title beside its time and menu
+    ["components/ChatList.tsx", "rowTitle"],          // an agent chat's title beside its time and menu
     ["app/new-message.tsx", "name"],               // a person beside their checkbox
     ["app/channel-info.tsx", "title"],             // the channel's name in the Details panel
   ] as const) assert.match(style(file, name), /\bminWidth: 0\b/, `${file} ${name}`);
   // What sits beside the name keeps its width, so the name is what wraps.
-  assert.match(style("app/(tabs)/agent.tsx", "rowWhen"), /\bflexShrink: 0\b/);
+  assert.match(style("components/ChatList.tsx", "rowWhen"), /\bflexShrink: 0\b/);
   assert.match(style("components/Messaging.tsx", "time"), /\bflexShrink: 0\b/);
 });
