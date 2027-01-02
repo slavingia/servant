@@ -18,7 +18,7 @@ const PREVIEWS: Record<string, [number, string]> = {
   "app/inbox.tsx": [2, "a case row's last message and next action; each opens its full conversation or task"],
   "app/inbox/[id].tsx": [1, "the next follow-up preview; View follow-ups opens the full task"],
   "components/Sidebar.tsx": [1, "a chat's name in the sidebar; its page shows all of it"],
-  "app/project.tsx": [1, "the last message under a chat's name; the chat shows all of it"],
+  "components/ChatRow.tsx": [1, "the last message under a chat's name; the chat shows all of it"],
   "components/Omnibar.tsx": [1, "a search result's snippet; the result opens in full"],
   "app/saved.tsx": [2, "the source message and recording summary under a work log entry; Open message and Open note show them in full"],
   "components/SavedTaskRow.tsx": [1, "a saved message, with a control to show all of it"],
@@ -30,7 +30,6 @@ const PREVIEWS: Record<string, [number, string]> = {
   "components/VideoMedia.tsx": [1, "a file name on a video tile"],
   "app/share.tsx": [2, "a shared link and file names on tiles"],
   "components/MediaGallery.tsx": [4, "the media viewer's dark canvas"],
-  "components/WebTabBar.tsx": [1, "tab labels are one short word"],
   "lib/typing.tsx": [1, "the line that says who is typing"],
 };
 

@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppIcon, type AppIconName } from "./AppIcon";
+import { ConversationKeyboardView } from "./ConversationKeyboardView";
 import { Composer } from "./Messaging";
 import { ProjectSheet } from "./ProjectSheet";
 import { choiceKey, choiceName, liveChoice, liveProjects, newChatOptions, pickable, remembered, resolveChoice, VIBE_CHOICE } from "../lib/new-chat-choice";
@@ -11,7 +13,7 @@ import { useSession } from "../lib/session";
 import { getItem, setItem } from "../lib/storage";
 import { createThemedStyles, pressedDim, radius, space, typography, useTheme } from "../lib/theme";
 
-// Where a wide window opens: one question and a box to answer it in. Nothing is made until it is sent, so looking and
+// Where a wide window opens, and a phone's New chat: one question and a box to answer it in. Nothing is made until it is sent, so looking and
 // leaving leaves nothing behind.
 export function NewChat() {
   const styles = useStyles();
@@ -23,7 +25,16 @@ export function NewChat() {
     setChoice(next);
     if (userId) void setItem(choiceKey(userId), remembered(next)).catch(() => {});
   };
+  const wide = useWideLayout(), insets = useSafeAreaInsets();
   if (!account) return null;
+  // On a phone the box is at the bottom, where the chat it opens has it. The chat takes this page's place, so Back
+  // from it is the list.
+  if (!wide) return <ConversationKeyboardView>
+    <View style={[styles.phone, { paddingBottom: insets.bottom }]}>
+      <View style={styles.phoneQuestion}><Text accessibilityRole="header" style={[styles.title, styles.phoneTitle]}>What do you want to work on?</Text></View>
+      <StartChat placeholder="Ask anything" draftKey="new-chat" choice={choice} onPick={pick} autoFocus replace />
+    </View>
+  </ConversationKeyboardView>;
   return <View style={styles.root}>
     <View style={styles.column}>
       <Text accessibilityRole="header" style={styles.title}>What do you want to work on?</Text>
@@ -36,7 +47,7 @@ export function NewChat() {
  * The box that starts a chat. With `onPick` the person says which project it is about; without it, it is about
  * `choice` (a project's own page).
  */
-export function StartChat({ placeholder, draftKey, choice, onPick }: { placeholder: string; draftKey: string; choice: string | null; onPick?: (choice: string | null) => void }) {
+export function StartChat({ placeholder, draftKey, choice, onPick, autoFocus = false, replace = false }: { placeholder: string; draftKey: string; choice: string | null; onPick?: (choice: string | null) => void; autoFocus?: boolean; replace?: boolean }) {
   const { account } = useSession();
   const projects = useProjects();
   const wide = useWideLayout();
@@ -47,9 +58,9 @@ export function StartChat({ placeholder, draftKey, choice, onPick }: { placehold
   const about = projects?.vibeCoder ? VIBE_CHOICE : resolveChoice(projects, choice);
   const canPrototype = !!about && liveProjects(projects).some(p => p.id === about);
   return <>
-    <Composer placeholder={placeholder} draftKey={draftKey} projectId={about === VIBE_CHOICE ? null : about} autoFocus={wide} allowFileAttachments={false} allowDocuments
+    <Composer placeholder={placeholder} draftKey={draftKey} projectId={about === VIBE_CHOICE ? null : about} autoFocus={wide || autoFocus} allowFileAttachments={false} allowDocuments
       onSend={async (text, files = []) => {
-        openNewChat(account, projects?.vibeCoder ? {} : newChatOptions(prototype && canPrototype ? liveChoice(about) : about), {}, "", { text, files });
+        openNewChat(account, projects?.vibeCoder ? {} : newChatOptions(prototype && canPrototype ? liveChoice(about) : about), {}, "", { text, files }, replace);
         return true;
       }}
       chips={<>
@@ -75,6 +86,9 @@ function Chip({ icon, label, spoken, on, onPress }: { icon: AppIconName; label: 
 
 const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   root: { flex: 1, justifyContent: "center", alignItems: "center", paddingBottom: space.xxl * 2, backgroundColor: colors.background },
+  phone: { flex: 1, backgroundColor: colors.background },
+  phoneTitle: { ...typography.title },
+  phoneQuestion: { flex: 1, justifyContent: "center" },
   column: { width: "100%", maxWidth: 768 },
   title: { ...typography.display, color: colors.ink, textAlign: "center", marginBottom: space.lg, paddingHorizontal: space.side },
   chipTarget: { minHeight: 44, justifyContent: "center" },

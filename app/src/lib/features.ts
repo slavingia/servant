@@ -28,15 +28,6 @@ export const sameFeatures = (a: ServerFeatures, b: ServerFeatures) => SERVER_FEA
 /** Deep work (deep-work.ts) hides channels, direct messages, the secure inbox, social media and People on top of the server's flags, and keeps Home for projects. It only hides: a flag the server has off stays off. */
 export const withDeepWork = (features: Features, on: boolean): Features => on ? { channels: false, directMessages: false, secureInbox: false, people: false, home: features.home } : features;
 
-export type TabName = "channels" | "messages" | "agent" | "members" | "you";
-export type TabHref = "/channels" | "/messages" | "/agent" | "/members" | "/you";
-export const TAB_HREF: Record<TabName, TabHref> = { channels: "/channels", messages: "/messages", agent: "/agent", members: "/members", you: "/you" };
-
-/** The tabs this server shows, in order. The agent comes first: it is where the app opens. */
-export function tabsFor(features: Features): TabName[] {
-  return ["agent", ...(features.home ? ["channels" as const] : []), ...(features.directMessages ? ["messages" as const] : []), ...(features.people ? ["members" as const] : []), "you"];
-}
-
 /** Where the app lands after sign-in, on a notification with nowhere to go, and when Back has no history. */
 export const landingHref = (_features?: Features): "/agent" => "/agent";
 

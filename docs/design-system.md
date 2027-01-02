@@ -230,7 +230,8 @@ apart.
   **Search**. Consume the top safe inset once; conversation keyboard offsets
   include the measured chrome height. The search panel supports Cmd/Ctrl+K,
   arrow keys, Enter, Escape, touch, and labelled controls. Creation actions stay
-  on their existing screens, and the **You** tab provides profile access.
+  on their existing screens, and your picture at the top of a phone, or your name at
+  the foot of the sidebar, opens your profile.
   `AppChrome` gives the themed signed-in content area its rounded top corners.
 - `PageTitle`: title, optional description, and an optional page action. Actions
   stay next to their page context; they can wrap on narrow screens.
@@ -319,21 +320,18 @@ sheet is the one thing that does not answer: it closes the sheet.
 
 ## Information architecture
 
-Primary tabs, in order:
+A phone has no tab bar. Its first screen (`PhoneHome.tsx`) is the sidebar's list:
+the team's name with Search, People and your picture beside it, then your
+projects, then your chats, with **New chat** over the bottom corner. On a server
+that still has channels or direct messages, a row for each sits between projects
+and chats. **All chats** opens the whole list, with other people's chats and the
+archived ones.
 
-1. **Home** — compact Channels and Direct messages sections.
-2. **DMs** — direct and small-group conversations with message previews.
-3. **Agent** — private agent chats.
-4. **People** — find people and invite teammates.
-5. **You** — profile, Preferences, Workspace, and Help & updates.
-
-The tab bar uses `NativeTabs`, preserving native platform appearance and iOS
-Liquid Glass where supported. All tab icons use filled symbols in both selected
-and unselected states; the Agent sparkle is solid in both. Labels, selection treatment,
-touch targets, and safe-area behavior remain system-managed. Home and DMs badges
-show channel and direct-message unread counts respectively. Existing route names
-remain `channels`, `messages`, `agent`, `members`, and `you`. The fixed Search
-strip and rounded content shell remain above the native tab navigation.
+Every other page on a phone has Back at the top left. Opened from a link, with
+nothing before it, a page goes back to the one it belongs under (`WideBack.tsx`).
+**New chat** opens a page with one question and the message box at the bottom;
+the chat it starts takes that page's place, so Back from it is the list. Route
+names remain `channels`, `messages`, `agent`, `members` and `you`.
 
 Home begins with **All** and **Unread** beneath the fixed search strip. These
 filter active channels and direct messages; the Unread filter count

@@ -27,7 +27,6 @@
     "components/Presence.tsx": 1,
     "components/Sidebar.tsx": 2,
     "components/VideoMedia.tsx": 1,
-    "components/WebTabBar.tsx": 1,
     "app/recordings/[id].tsx": 1
   },
   "radius": {
@@ -59,7 +58,6 @@
     "components/Toggle.tsx": 1,
     "components/TweetEmbed.tsx": 1,
     "components/VideoMedia.tsx": 4,
-    "components/WebTabBar.tsx": 2,
     "lib/typing.tsx": 1,
     "app/recordings/[id].tsx": 1,
     "app/recordings/index.tsx": 2

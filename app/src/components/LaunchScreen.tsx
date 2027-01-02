@@ -1,4 +1,4 @@
-import { Platform, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import shape from "../../launch-skeleton.json";
@@ -23,10 +23,7 @@ export function LaunchScreen() {
   );
 }
 
-const TABS = 5;
-
-// The phone's Home: its title, the All and Unread filters, the rule under them, then sections of rows. A
-// browser also gets the tab bar, which is the app's own there (WebTabBar.tsx); a phone's is the system's.
+// The phone's first screen: the team's name, the rule under it, then a project and chats (PhoneHome.tsx).
 function PhoneLaunch() {
   const styles = useStyles();
   const insets = useSafeAreaInsets();
@@ -37,9 +34,6 @@ function PhoneLaunch() {
         <View style={styles.rule} />
         <Pulse><HomeListBars /></Pulse>
       </View>
-      {Platform.OS === "web" ? <View style={[styles.tabs, { height: 54 + Math.max(insets.bottom, space.xs) }]}>
-        {Array.from({ length: TABS }, (_, i) => <Pulse key={i} style={styles.tab}><View style={styles.tabIcon} /><View style={styles.tabLabel} /></Pulse>)}
-      </View> : null}
     </View>
   );
 }
@@ -77,12 +71,6 @@ const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   phoneBody: { flex: 1, overflow: "hidden" },
   phoneHeader: { height: shape.dividerY },
   rule: { height: StyleSheet.hairlineWidth, backgroundColor: colors.line },
-  // WebTabBar.tsx: 6 points above 48-point tabs, an icon over a label.
-  tabs: { flexDirection: "row", borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line, backgroundColor: colors.background },
-  tab: { flex: 1, alignItems: "center" },
-  tabIcon: { position: "absolute", top: 9, width: 24, height: 24, borderRadius: radius.sm, backgroundColor: colors.line },
-  tabLabel: { position: "absolute", top: 38, width: 32, height: 10, borderRadius: radius.sm, backgroundColor: colors.line },
-
   wide: { flex: 1, flexDirection: "row", backgroundColor: colors.background },
   sidebar: { width: SIDEBAR_WIDTH, flexShrink: 0, backgroundColor: colors.surface, borderRightWidth: StyleSheet.hairlineWidth, borderRightColor: colors.line },
   titlebar: { height: 38 },

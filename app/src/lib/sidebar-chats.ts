@@ -1,4 +1,5 @@
 import type { Chat } from "./server";
+import type { WaitingMessage } from "./offline-sends";
 import { activeAgentTurn } from "./agent-turns.ts";
 
 // The chats the wide layout's sidebar lists: your own and the ones you were added to, newest first. Chats shared with
@@ -40,3 +41,11 @@ export function chatLine(chat: Chat): string {
   const said = last.text || (last.attachments ? `${last.attachments} attachment${last.attachments === 1 ? "" : "s"}` : "");
   return said && `${last.role === "user" ? last.by?.name ?? (chat.readOnly && !last.mine ? chat.author?.name ?? "Someone" : "You") : "Agent"}: ${said}`;
 }
+
+/** Chats started while the server couldn't be reached, newest first: listed until they're made and the list has them. */
+export const waitingChats = (waiting: readonly WaitingMessage[], chats: readonly Chat[], projects: readonly { id: string; name: string }[]): Chat[] =>
+  waiting.filter(m => !chats.some(chat => chat.id === m.conversationId)).reverse().map(m => {
+    const projectId = m.agent?.newChat?.projectId ?? undefined, name = projects.find(p => p.id === projectId)?.name ?? m.agent?.projectName;
+    return { id: m.conversationId, title: m.text.split("\n")[0].slice(0, 60) || "New chat", createdAt: m.createdAt, updatedAt: m.createdAt,
+      ...(projectId ? { projectId, ...(name ? { project: { id: projectId, name } } : {}) } : {}), ...(m.agent?.newChat?.mode ? { mode: m.agent.newChat.mode } : {}) };
+  });

@@ -8,7 +8,7 @@ import { useSession } from "../lib/session";
 import { useFeatures } from "../lib/features";
 import { matchesQuery, omnibarShortcuts, searchExcerpt, SEARCH_FILTERS_HINT, splitSearch } from "../lib/omnibar";
 import { radius, space, typography, useTheme, createThemedStyles, linkUnderline, nameDirection, pressedDim } from "../lib/theme";
-import { Button } from "./Button";
+import { Button, IconButton } from "./Button";
 import { AppIcon, type AppIconName } from "./AppIcon";
 
 type Result = { id: string; title: string; detail: string; glyph: string; href?: Href; person?: Person; archived?: boolean };
@@ -20,13 +20,13 @@ function resultIcon(glyph: string): AppIconName {
   return glyph === "#" ? "hash" : glyph === "@" ? "user" : glyph === "✦" ? "sparkles" : glyph === "↳" ? "chat" : "compose";
 }
 
-// Search lives in the wide layout's sidebar; phones have no search bar.
-export function Omnibar({ variant = "bar" }: { variant?: "bar" | "sidebar" }) {
+// Search: a row in the wide layout's sidebar, and an icon at the top of the phone's first screen.
+export function Omnibar({ variant = "bar" }: { variant?: "bar" | "sidebar" | "icon" }) {
   const { account } = useSession();
   return account ? <SearchBar account={account} variant={variant} /> : null;
 }
 
-function SearchBar({ account, variant }: { account: Account; variant: "bar" | "sidebar" }) {
+function SearchBar({ account, variant }: { account: Account; variant: "bar" | "sidebar" | "icon" }) {
   const features = useFeatures();
   const styles = useStyles();
   const { colors, scheme } = useTheme();
@@ -204,7 +204,7 @@ function SearchBar({ account, variant }: { account: Account; variant: "bar" | "s
       <View style={styles.sidebarIcon}><AppIcon name="search" color={colors.ink} size={18} /></View>
       <Text style={styles.sidebarPlaceholder}>Search</Text>
       <Text style={styles.sidebarShortcut}>⌘K</Text>
-    </Pressable> : null}
+    </Pressable> : variant === "icon" ? <IconButton testID="open-search" icon="search" label="Search" size={22} onPress={open} /> : null}
     {/* No fade: search is opened from the keyboard (Cmd K) many times a day, and anything that plays each time makes
         it feel slow. It is there the moment it is asked for. */}
     <Modal transparent visible={visible} animationType="none" onRequestClose={close} onShow={() => input.current?.focus()}>

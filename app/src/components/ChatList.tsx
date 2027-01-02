@@ -10,8 +10,8 @@ import { deleteDescription } from "../lib/records-notice";
 import { SwipeRow } from "./SwipeChannelRow";
 import { isUnreachable } from "../lib/unreachable";
 import { allFailed, forEachRow, rowsToMove } from "../lib/archive-all";
-import { choiceKey, newChatOptions, resolveChoice } from "../lib/new-chat-choice";
-import { getItem } from "../lib/storage";
+import { waitingChats } from "../lib/sidebar-chats";
+import { useWideLayout } from "../lib/layout";
 import { refreshProjects, useProjects } from "../lib/projects-store";
 import { isSessionExpired, isSignedOut } from "../lib/session-expiry-rules";
 import { api, ServerError, type Chat } from "../lib/server";
@@ -28,7 +28,6 @@ import { useNow } from "../lib/use-now";
 import { LiveStatus } from "./LiveStatus";
 import { ReplyBar } from "./ReplyBar";
 import { ServeLoader } from "./ServeLoader";
-import { openNewChat } from "../lib/new-chat";
 import { useWaitingNewChats } from "../lib/use-offline-sends";
 
 // The line under the title, like the last message in a DM list.
@@ -50,7 +49,7 @@ function ReplyClock({ turn, children }: { turn: AgentTurn | null | undefined; ch
   return children(estimated ? replyTime(turn, now) : null);
 }
 
-// Every chat: yours, other people's that you can read, and the archived ones. The phone's Agent tab, and the page behind
+// Every chat: yours, other people's that you can read, and the archived ones. The page behind "All chats" on a phone and
 // "Show more" in a wide window's sidebar.
 export function ChatList({ title: heading }: { title: string }) {
   const styles = useStyles();
@@ -65,9 +64,7 @@ export function ChatList({ title: heading }: { title: string }) {
   const [refreshing, setRefreshing] = useState(false);
   // The projects you're in (docs/projects.md); vibeCoder means every chat builds a prototype.
   const projects = useProjects();
-  // A new chat starts about the last choice; the chat offers the change right above its message box.
-  const [choice, setChoice] = useState<string | null>(null);
-  const userId = account?.user.id;
+  const wide = useWideLayout();
   // Like the DM tab: Active and Archived. Only you archive a conversation.
   const [view, setView] = useState<"active" | "everyone" | "archived">("active");
   const [openId, setOpenId] = useState<string | null>(null);
@@ -132,11 +129,10 @@ export function ChatList({ title: heading }: { title: string }) {
   useFocusEffect(
     useCallback(() => {
       void load();
-      if (userId) void getItem(choiceKey(userId)).then(value => setChoice(value || null)).catch(() => {});
       const timer = setInterval(() => { if (AppState.currentState === 'active') void load(); }, 5000);
       const subscription = AppState.addEventListener('change', state => { if (state === 'active') void load(); });
       return () => { clearInterval(timer); subscription.remove(); };
-    }, [load, userId]),
+    }, [load]),
   );
 
   if (!account) return null;
@@ -193,12 +189,7 @@ export function ChatList({ title: heading }: { title: string }) {
     }
   };
   // Chats started while the server couldn't be reached: listed at the top until they're made and the list has them.
-  const waitingRows: Chat[] = waitingNew.filter(m => !(chats ?? []).some(chat => chat.id === m.conversationId)).reverse().map(m => {
-    const projectId = m.agent?.newChat?.projectId ?? undefined;
-    const project = projectId ? projects?.list.find(p => p.id === projectId) : undefined;
-    return { id: m.conversationId, title: m.text.split("\n")[0].slice(0, 60) || "New chat", createdAt: m.createdAt, updatedAt: m.createdAt,
-      ...(projectId ? { projectId } : {}), ...(projectId && (project || m.agent?.projectName) ? { project: { id: projectId, name: project?.name ?? m.agent?.projectName ?? "" } } : {}), ...(m.agent?.newChat?.mode ? { mode: m.agent.newChat.mode } : {}) };
-  });
+  const waitingRows = waitingChats(waitingNew, chats ?? [], projects?.list ?? []);
   const waitingIds = new Set(waitingRows.map(chat => chat.id));
   const active = [...waitingRows, ...(chats ?? []).filter(chat => !chat.archived)];
   const archived = (chats ?? []).filter(chat => chat.archived);
@@ -222,13 +213,7 @@ export function ChatList({ title: heading }: { title: string }) {
     finally { busy.current = false; }
   };
 
-  // One tap: a chat about the remembered choice (business owners always build prototypes).
-  const start = () => {
-    const project = projects && !projects.vibeCoder ? resolveChoice(projects, choice) : null;
-    setError(null);
-    // Opens at once; the server makes the chat behind it (lib/new-chat.ts).
-    openNewChat(account, newChatOptions(project));
-  };
+  const start = () => router.push(wide ? "/agent" : "/new");
 
   return (
     <View style={styles.root}>
@@ -250,7 +235,7 @@ export function ChatList({ title: heading }: { title: string }) {
           <View>
             <View style={styles.header}>
               <Text accessibilityRole="header" style={styles.title}>{heading}</Text>
-              <Pressable accessibilityRole="button" accessibilityLabel="New chat" onPress={() => void start()} style={({ pressed }) => [styles.compose, pressed && pressedDim]}>
+              <Pressable accessibilityRole="button" accessibilityLabel="New chat" onPress={() => start()} style={({ pressed }) => [styles.compose, pressed && pressedDim]}>
                 <AppIcon name="compose" size={22} color={colors.ink} />
               </Pressable>
             </View>
@@ -280,7 +265,7 @@ export function ChatList({ title: heading }: { title: string }) {
           ) : (
             <View style={styles.empty}>
               <Text accessibilityRole="header" style={styles.emptyTitle}>No conversations yet</Text>
-              <Button label={projects?.vibeCoder ? "Start prototyping" : "New chat"} onPress={() => void start()} style={styles.emptyAction} />
+              <Button label={projects?.vibeCoder ? "Start prototyping" : "New chat"} onPress={() => start()} style={styles.emptyAction} />
             </View>
           )
         }
