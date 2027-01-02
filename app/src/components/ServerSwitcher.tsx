@@ -8,7 +8,7 @@ import { radius, space, typography, createThemedStyles, useTheme } from "../lib/
 import { AppIcon } from "./AppIcon";
 import { Button } from "./Button";
 
-/** The same server menu in the desktop sidebar and the phone's You tab. */
+/** The same server menu in the desktop sidebar and Settings on a phone. */
 export function ServerSwitcher({ sidebar = false }: { sidebar?: boolean }) {
   const { account, accounts, switchAccount, supportsMultipleServers } = useSession();
   const { colors } = useTheme();

@@ -7,7 +7,7 @@ import Constants from "expo-constants";
 import { nativeBuildVersion } from "expo-application";
 import { api, type Account } from "./server";
 
-export const FEEDBACK_SENT = "Feedback sent. Thank you. Find it under You, then Feedback.";
+export const FEEDBACK_SENT = "Feedback sent. Thank you. Type /feedback on its own to see it.";
 
 /** What goes with the words: where it was typed (a kind of screen, never a conversation's id), and the app. */
 export function feedbackContext(screen: "channel" | "direct message" | "agent chat", app = { platform: Platform.OS, version: Constants.expoConfig?.version || "", build: nativeBuildVersion || "development" }) {

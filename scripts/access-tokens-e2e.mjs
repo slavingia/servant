@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Access tokens in the real Expo web UI against a temporary server: a person makes a token on You → Access tokens,
+// Access tokens in the real Expo web UI against a temporary server: a person makes a token on Settings → Access tokens,
 // the token is shown once, and it works from a shell: curl asks who it is, lists prototypes and sends one for
 // review, all over plain HTTP with nothing but the token. Revoking it in the app stops it. Saves captures to
 // docs/shots/access-tokens with the token itself masked.

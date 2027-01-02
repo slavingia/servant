@@ -21,7 +21,7 @@ Not built: the mailer itself (needs an approved sending path, which is an owner 
 
 Signing in on another device when you already have an account:
 
-- A sign-in link (You, then Link a computer, then Make a link; `POST /v1/sign-in-links`) is an invite for the existing person. It needs no email code, because it was made on a device that is already signed in. If an older app sends a code anyway it is checked and the address kept. `GET /v1/sign-in-links` tells the phone whether its newest link is `live`, `used` (with the `device` that used it) or `expired`.
+- A sign-in link (Settings, then Link a computer, then Make a link; `POST /v1/sign-in-links`) is an invite for the existing person. It needs no email code, because it was made on a device that is already signed in. If an older app sends a code anyway it is checked and the address kept. `GET /v1/sign-in-links` tells the phone whether its newest link is `live`, `used` (with the `device` that used it) or `expired`.
 - A dead link says why: `invite_used` (each link works once), `invite_replaced` (a new link cancels the old one), `invite_expired` (ten minutes), or `invalid_invite` (unknown). All are 403, as before, so older apps still show the message.
 - Joining with the team link and a confirmed email, with a name that is already here, answers 409 `name_taken` plus `existing: { hasEmail }`. The name never hands the account over. If the account has no email, the app offers the two paths that prove control of it: approve the sign-in from a device that is already signed in (`/v1/device-links`, the same flow the Mac app uses), or paste a sign-in link made there. Once signed in, the app asks for the work email so the code alone signs in next time.
 

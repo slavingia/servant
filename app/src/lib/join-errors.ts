@@ -4,7 +4,7 @@
 export type JoinAction = "retry" | "new-link" | "new-invite" | "back";
 export type JoinProblem = { title: string; message: string; action: JoinAction; actionLabel: string };
 
-const NEW_LINK = "Make a new link on the device you already use: You, then Link a computer, then Make a link.";
+const NEW_LINK = "Make a new link on the device you already use: Settings, then Link a computer, then Make a link.";
 
 export function describeJoinError(code: string, message: string, { existing = false }: { existing?: boolean } = {}): JoinProblem {
   const fromOtherDevice = existing ? { action: "new-link" as const, actionLabel: "Paste a new link" } : { action: "new-invite" as const, actionLabel: "Paste a different link" };
@@ -37,12 +37,12 @@ export function describeJoinError(code: string, message: string, { existing = fa
 // Shown on the sign-in screen, in the claim flow, and copied as a ready-to-send note.
 export const SIGN_IN_LINK_STEPS: readonly string[] = [
   "Open Servant on a device you already use.",
-  "Tap You, then Link a computer, then Make a link.",
+  "Tap your picture to open Settings, then Link a computer, then Make a link.",
   "Send the link here and paste it below.",
 ];
 
 export function signInInstructions(): string {
-  return "To sign in to Servant on another device: open Servant on a device you already use, tap You, then Link a computer, then Make a link, and send the link to the new device. It works once, for ten minutes.";
+  return "To sign in to Servant on another device: open Servant on a device you already use, tap your picture to open Settings, then Link a computer, then Make a link, and send the link to the new device. It works once, for ten minutes.";
 }
 
 // Left of the countdown on Link a computer: "Works once, for 8:32 more".

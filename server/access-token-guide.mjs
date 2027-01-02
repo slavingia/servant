@@ -7,7 +7,7 @@ export function apiGuide({ origin, name = "Servant" }) {
 
 Plain HTTPS with a personal access token. Nothing to install.
 
-Make a token in the Servant app: **You**, then **Access tokens**. It is shown once. Keep it like a password: it
+Make a token in the Servant app: **Settings**, then **Access tokens**. It is shown once. Keep it like a password: it
 acts as you. Do not paste it into chats, files that are shared, or code.
 
 ## Set up (PowerShell)
@@ -130,8 +130,8 @@ export function setupEmail({ origin, name = "Servant", person = "", tokenName = 
     ...lines,
     "",
     token
-      ? "Your token is in the first line because you asked for it to be. It acts as you: delete this email once you have pasted it, and revoke the token in the app (You, then Access tokens) if this email could have been read by anyone else."
-      : "Your token is not in this email. Copy it from the Servant app, where it was shown when you made it, into the first line. If you no longer have it, make a new one: You, then Access tokens.",
+      ? "Your token is in the first line because you asked for it to be. It acts as you: delete this email once you have pasted it, and revoke the token in the app (Settings, then Access tokens) if this email could have been read by anyone else."
+      : "Your token is not in this email. Copy it from the Servant app, where it was shown when you made it, into the first line. If you no longer have it, make a new one: Settings, then Access tokens.",
     "",
     `The last line answers with your name when it works. To see everything a token can do, open ${base} in a browser, or give that address to the coding agent in your shell: it is a short guide written for it.`,
     "",

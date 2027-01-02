@@ -42,7 +42,7 @@ export function ApproveFromPhone({ workspace, device, onSignedIn, children, side
       </View>
       <View style={[styles.steps, wide && styles.stepsSide]}>
         <Step n={1}>Open Servant on your signed-in device.</Step>
-        <Step n={2}>You → Link a computer → scan or paste link</Step>
+        <Step n={2}>Settings → Link a computer → scan or paste link</Step>
         <Step n={3}>Match the number, then Sign in.</Step>
       </View>
       </View>
