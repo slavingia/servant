@@ -102,49 +102,6 @@ CREATE TABLE IF NOT EXISTS messages (
   pending INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS messages_conv ON messages(conversation_id, thread_root, seq);
--- Private references, not copies of message content. Keep the reference when its
--- source is deleted so the person can still remove or finish their checklist item.
-CREATE TABLE IF NOT EXISTS saved_messages (
-  user_id TEXT NOT NULL,
-  message_seq INTEGER NOT NULL,
-  saved_at INTEGER NOT NULL,
-  completed_at INTEGER,
-  completion_id TEXT,
-  PRIMARY KEY (user_id, message_seq)
-);
--- Work notes are authored content. The history never follows bookmark or source
--- deletion, and its original note and timestamps cannot be rewritten or removed.
-CREATE TABLE IF NOT EXISTS saved_message_completions (
-  id TEXT PRIMARY KEY,
-  user_id TEXT NOT NULL,
-  message_seq INTEGER NOT NULL,
-  saved_at INTEGER NOT NULL,
-  completed_at INTEGER NOT NULL,
-  note TEXT NOT NULL DEFAULT '',
-  reopened_at INTEGER
-);
-CREATE INDEX IF NOT EXISTS saved_completions_user ON saved_message_completions(user_id, completed_at DESC);
-CREATE TRIGGER IF NOT EXISTS saved_completions_no_delete BEFORE DELETE ON saved_message_completions
-BEGIN SELECT RAISE(ABORT, 'Saved task history cannot be deleted'); END;
-CREATE TRIGGER IF NOT EXISTS saved_completions_no_rewrite
-BEFORE UPDATE OF id, user_id, message_seq, saved_at, completed_at, note ON saved_message_completions
-BEGIN SELECT RAISE(ABORT, 'Saved task history cannot be rewritten'); END;
-CREATE TRIGGER IF NOT EXISTS saved_completions_reopen_once BEFORE UPDATE OF reopened_at ON saved_message_completions
-WHEN OLD.reopened_at IS NOT NULL OR NEW.reopened_at IS NULL
-BEGIN SELECT RAISE(ABORT, 'A recorded reopening cannot be rewritten'); END;
--- Every completion request has a permanent receipt, including another device's
--- attempt to complete an already completed task. Old retries cannot complete it again.
-CREATE TABLE IF NOT EXISTS saved_completion_requests (
-  user_id TEXT NOT NULL,
-  request_id TEXT NOT NULL,
-  message_seq INTEGER NOT NULL,
-  completion_id TEXT NOT NULL REFERENCES saved_message_completions(id),
-  PRIMARY KEY (user_id, request_id)
-);
-CREATE TRIGGER IF NOT EXISTS saved_completion_requests_no_delete BEFORE DELETE ON saved_completion_requests
-BEGIN SELECT RAISE(ABORT, 'Saved completion receipts cannot be deleted'); END;
-CREATE TRIGGER IF NOT EXISTS saved_completion_requests_no_rewrite BEFORE UPDATE ON saved_completion_requests
-BEGIN SELECT RAISE(ABORT, 'Saved completion receipts cannot be rewritten'); END;
 -- A message sent again after its answer was lost (the app retries what it wrote offline) is the same message:
 -- the sender's own request id points at the one it made, for a week.
 CREATE TABLE IF NOT EXISTS message_requests (
@@ -315,19 +272,6 @@ export function createMessaging({ file, users, agentName, managerOf = () => null
   db.exec('BEGIN IMMEDIATE');
   try {
     db.exec(SCHEMA);
-    if (!db.prepare("PRAGMA table_info(saved_messages)").all().some(column => column.name === "completion_id")) {
-      db.exec("ALTER TABLE saved_messages ADD COLUMN completion_id TEXT");
-    }
-    // Existing completed bookmarks become one history event with their original
-    // exact timestamp. Setting the link in this schema transaction makes restarts safe.
-    const legacyCompletions = db.prepare("SELECT * FROM saved_messages WHERE completed_at IS NOT NULL AND completion_id IS NULL").all();
-    const migrateCompletion = db.prepare("INSERT INTO saved_message_completions (id, user_id, message_seq, saved_at, completed_at, note) VALUES (?, ?, ?, ?, ?, '')");
-    const linkCompletion = db.prepare("UPDATE saved_messages SET completion_id = ? WHERE user_id = ? AND message_seq = ?");
-    for (const saved of legacyCompletions) {
-      const id = newId("done");
-      migrateCompletion.run(id, saved.user_id, saved.message_seq, saved.saved_at, saved.completed_at);
-      linkCompletion.run(id, saved.user_id, saved.message_seq);
-    }
     // The full-text index for search (search.mjs). Made once and filled from the messages already here;
     // from then on the database keeps it in step with every post, edit and delete.
     // What a linked page says about itself (link-preview.mjs), kept with the message it was posted in.
@@ -512,18 +456,6 @@ export function createMessaging({ file, users, agentName, managerOf = () => null
   }
   const q = (sql) => db.prepare(sql);
   const st = {
-    savedMessages: q("SELECT * FROM saved_messages WHERE user_id = ? ORDER BY saved_at DESC, message_seq DESC"),
-    savedMessage: q("SELECT * FROM saved_messages WHERE user_id = ? AND message_seq = ?"),
-    saveMessage: q("INSERT OR IGNORE INTO saved_messages (user_id, message_seq, saved_at) VALUES (?, ?, ?)"),
-    completeSavedMessage: q("UPDATE saved_messages SET completed_at = ?, completion_id = ? WHERE user_id = ? AND message_seq = ?"),
-    reopenSavedMessage: q("UPDATE saved_messages SET completed_at = NULL, completion_id = NULL WHERE user_id = ? AND message_seq = ?"),
-    removeSavedMessage: q("DELETE FROM saved_messages WHERE user_id = ? AND message_seq = ?"),
-    savedCompletions: q("SELECT * FROM saved_message_completions WHERE user_id = ? ORDER BY completed_at DESC, rowid DESC"),
-    savedCompletion: q("SELECT * FROM saved_message_completions WHERE id = ? AND user_id = ?"),
-    addSavedCompletion: q("INSERT INTO saved_message_completions (id, user_id, message_seq, saved_at, completed_at, note) VALUES (?, ?, ?, ?, ?, ?)"),
-    reopenSavedCompletion: q("UPDATE saved_message_completions SET reopened_at = ? WHERE id = ? AND reopened_at IS NULL"),
-    savedCompletionRequest: q("SELECT * FROM saved_completion_requests WHERE user_id = ? AND request_id = ?"),
-    addSavedCompletionRequest: q("INSERT INTO saved_completion_requests (user_id, request_id, message_seq, completion_id) VALUES (?, ?, ?, ?)"),
     reads: q("SELECT user_id AS userId, read_at AS readAt FROM message_reads WHERE message_seq = ? ORDER BY read_at, user_id"),
     addRead: q("INSERT OR IGNORE INTO message_reads (message_seq, conversation_id, user_id, read_at) VALUES (?, ?, ?, ?)"),
     read: q("SELECT read_at FROM message_reads WHERE message_seq = ? AND user_id = ?"),
@@ -1252,92 +1184,6 @@ export function createMessaging({ file, users, agentName, managerOf = () => null
     return !!st.member.get(conv.id, userId);
   }
 
-  function savedMessageView(saved, userId) {
-    const m = st.msg.get(saved.message_seq);
-    const conv = m && st.conv.get(m.conversation_id);
-    // Recheck access on every read; saving never grants lasting access to a DM,
-    // private channel, removed message, or a conversation hidden by a feature flag.
-    const available = !!m && !m.deleted_at && !m.pending && !m.activity && canSee(conv, userId) && !hidden(conv);
-    return {
-      messageId: String(saved.message_seq), savedAt: saved.saved_at, completedAt: saved.completed_at,
-      message: available ? msgView(m, !!st.member.get(conv.id, userId), userId) : null,
-      conversation: available ? { id: conv.id, kind: conv.kind, name: convView(conv, userId).title } : null,
-    };
-  }
-
-  function savedCompletionView(completed, userId) {
-    return { ...savedMessageView(completed, userId), id: completed.id, note: completed.note, reopenedAt: completed.reopened_at };
-  }
-
-  function workLog(user) {
-    return st.savedCompletions.all(user.id).map(row => {
-      const completion = savedCompletionView(row, user.id);
-      return { kind: "saved", id: `saved:${completion.id}`, at: completion.completedAt, completion };
-    });
-  }
-
-  function channelFor(userId, channelId) {
-    const conv = st.conv.get(String(channelId));
-    if (!conv || conv.kind !== "channel" || conv.archived_at || hidden(conv) || !st.member.get(conv.id, userId)) return null;
-    return { name: conv.name };
-  }
-
-  /**
-   * The latest messages of a channel this person is in, oldest first, as "Name: words" lines: what their agent reads
-   * to plan work from the channel's chatter. Null for a channel they are not in. Deleted messages, ones still being
-   * sent and activity lines are left out.
-   */
-  function channelTranscript(userId, channelId, limit = 80) {
-    const found = channelFor(userId, channelId);
-    if (!found) return null;
-    const rows = db.prepare(`SELECT user_id, text FROM messages WHERE conversation_id = ? AND deleted_at IS NULL AND pending = 0 AND activity IS NULL AND text != ''
-      ORDER BY seq DESC LIMIT ?`).all(String(channelId), Math.max(1, Math.min(200, limit))).reverse();
-    return { name: found.name, lines: rows.map(m => `${m.user_id === AGENT_ID ? "Agent" : person(m.user_id).name}: ${String(m.text).replace(/\s+/g, " ").slice(0, 600)}`) };
-  }
-
-  // A quiet activity line: no push or unread count. The todo transaction commits first.
-  function postActivity(channelId, userId, text) {
-    if (!channelFor(userId, channelId)) return;
-    transaction(() => {
-      const result = st.insertActivity.run(channelId, userId, String(text).slice(0, 500), now(), "todo");
-      publish(channelId, "message.created", msgView(st.msg.get(Number(result.lastInsertRowid))));
-      publish(channelId, "conversation.updated", { id: channelId });
-    });
-  }
-
-  function changeSavedMessage(userId, messageId, body) {
-    const requestId = body.requestId?.toLowerCase();
-    const saved = st.savedMessage.get(userId, messageId);
-    if (requestId) {
-      const receipt = st.savedCompletionRequest.get(userId, requestId);
-      if (receipt) {
-        if (receipt.message_seq !== messageId) throw httpError(409, "completion_request_conflict", "This completion request belongs to a different message. Try again with a new request");
-        // A retry returns current bookmark state, even after reopening, removal,
-        // or re-saving. Its original note is never overwritten by a changed payload.
-        return saved ? savedMessageView(saved, userId) : null;
-      }
-    }
-    if (!saved) throw httpError(404, "not_found", "Save this message before marking it done");
-    const at = now();
-    let completionId = saved.completion_id;
-    if (body.completed) {
-      if (saved.completed_at === null) {
-        completionId = newId("done");
-        st.addSavedCompletion.run(completionId, userId, messageId, saved.saved_at, at, body.note ?? "");
-        st.completeSavedMessage.run(at, completionId, userId, messageId);
-      } else if (body.note?.trim() && body.note !== st.savedCompletion.get(completionId, userId)?.note) {
-        // Another device may have completed this task since the list was loaded.
-        // Never report success for new authored words that were not recorded.
-        throw httpError(409, "already_completed", "This task was already completed on another device. Your new note was not saved. Reopen it to record more work.");
-      }
-      if (requestId) st.addSavedCompletionRequest.run(userId, requestId, messageId, completionId);
-    } else if (saved.completed_at !== null) {
-      st.reopenSavedCompletion.run(at, completionId);
-      st.reopenSavedMessage.run(userId, messageId);
-    }
-    return savedMessageView(st.savedMessage.get(userId, messageId), userId);
-  }
-
   // A message someone may forward to their agent chat: only one they can see.
   function forwardSource(messageId, userId) {
     const m = /^\d+$/.test(String(messageId)) ? st.msg.get(Number(messageId)) : null;
@@ -1449,72 +1295,7 @@ export function createMessaging({ file, users, agentName, managerOf = () => null
   // ----- HTTP -----
   async function handle(req, res, { user, device, method, parts, url, send, fail, readBody, cors, isAuthorized = () => true }) {
     const r = parts[1];
-    if (!["people", "conversations", "channels", "messages", "events", "releases", "attachments", "presence", "search", "saved-messages"].includes(r)) return false;
-
-    if (r === "saved-messages") {
-      const requireSavedUser = () => {
-        if (!isAuthorized() || !users()[user.id]) throw httpError(401, "unauthorized", "This device is no longer paired");
-      };
-      requireSavedUser();
-      res.setHeader("Cache-Control", "no-store");
-      if (parts.length === 2 && method === "GET") {
-        send(res, 200, {
-          items: st.savedMessages.all(user.id).map(saved => savedMessageView(saved, user.id)),
-          history: st.savedCompletions.all(user.id).map(completed => savedCompletionView(completed, user.id)),
-        });
-        return true;
-      }
-      if (parts.length !== 3 || !["GET", "POST", "PATCH", "DELETE"].includes(method)) {
-        return fail(res, 404, "not_found", "Not found"), true;
-      }
-      const id = Number(parts[2]);
-      if (!/^[1-9]\d*$/.test(parts[2]) || !Number.isSafeInteger(id)) {
-        return fail(res, 400, "invalid_message", "Choose a message to save"), true;
-      }
-      if (method === "GET") {
-        const saved = st.savedMessage.get(user.id, id);
-        send(res, 200, { item: saved ? savedMessageView(saved, user.id) : null });
-        return true;
-      }
-      if (method === "DELETE") {
-        // Removing a reference never changes the source or destroys authored content.
-        transaction(() => { requireSavedUser(); st.removeSavedMessage.run(user.id, id); });
-        send(res, 200, { ok: true });
-        return true;
-      }
-      const body = await readBody(req);
-      requireSavedUser();
-      if (!body || typeof body !== "object" || Array.isArray(body) || (method === "PATCH" && typeof body.completed !== "boolean")) {
-        return fail(res, 400, "invalid_saved_message", "Choose whether this saved message is done"), true;
-      }
-      if (method === "PATCH") {
-        if ("note" in body && (typeof body.note !== "string" || body.note.length > 4000)) {
-          return fail(res, 400, "invalid_completion_note", "Write a completion note of up to 4,000 characters"), true;
-        }
-        if ("requestId" in body && (typeof body.requestId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.requestId))) {
-          return fail(res, 400, "invalid_completion_request", "Use a new completion request ID and try again"), true;
-        }
-        if (!body.completed && ("note" in body || "requestId" in body)) {
-          return fail(res, 400, "invalid_saved_message", "Notes and completion request IDs can only be added when marking a task done"), true;
-        }
-      }
-      let item;
-      try {
-        item = transaction(() => {
-          requireSavedUser();
-          if (method === "PATCH") return changeSavedMessage(user.id, id, body);
-          const m = requireMessage(id, user.id);
-          if (m.pending) throw httpError(409, "pending", "Wait for the message to finish before saving it");
-          st.saveMessage.run(user.id, id, now());
-          return savedMessageView(st.savedMessage.get(user.id, id), user.id);
-        });
-      } catch (e) {
-        if (e?.status || method !== "PATCH") throw e;
-        throw httpError(503, "saved_history_failed", "Couldn't update this saved task because its work history could not be saved. Try again");
-      }
-      send(res, 200, { item });
-      return true;
-    }
+    if (!["people", "conversations", "channels", "messages", "events", "releases", "attachments", "presence", "search"].includes(r)) return false;
 
     if (r === "search" && method === "GET" && parts.length === 2) {
       if (!isAuthorized() || !users()[user.id]) return fail(res, 401, "unauthorized", "This device is no longer paired"), true;
@@ -2098,7 +1879,7 @@ export function createMessaging({ file, users, agentName, managerOf = () => null
   function personChanged(userId) { publish('', 'person.updated', { userId }, Object.keys(users())); }
   // Their deep work switch moved: everyone's "Deep work" label and the person's other devices update at once.
   const presenceChanged = userId => publishPresence(userId);
-  return { workLog, channelFor, channelTranscript, postActivity, personChanged, presenceChanged, handle, forwardSource, forwardInto, notificationFor, joinDefaults, joinEveryone, welcomeFromAgent, notifyFromAgent, ensureAgentDms, congratulateLimit, noteMemberLeft, ensureGeneral, postRelease, latestRelease, createChannel, openDm, post, agentReply, processAgentJob, recoverInterruptedJobs, drainOutbox, subscribe, whenIdle, closeEvents, keep, keepAll, close: () => { closeEvents(); db.close(); }, db };
+  return { personChanged, presenceChanged, handle, forwardSource, forwardInto, notificationFor, joinDefaults, joinEveryone, welcomeFromAgent, notifyFromAgent, ensureAgentDms, congratulateLimit, noteMemberLeft, ensureGeneral, postRelease, latestRelease, createChannel, openDm, post, agentReply, processAgentJob, recoverInterruptedJobs, drainOutbox, subscribe, whenIdle, closeEvents, keep, keepAll, close: () => { closeEvents(); db.close(); }, db };
 }
 
 function httpError(status, code, message) {

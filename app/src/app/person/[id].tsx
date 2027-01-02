@@ -7,22 +7,19 @@ import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { AppIcon } from "../../components/AppIcon";
 import { PresenceDot, useStatusNow } from "../../components/Presence";
 import { ServeLoader } from "../../components/ServeLoader";
-import { api, ServerError, type Conversation, type Person, type TodoItem } from "../../lib/server";
+import { api, ServerError, type Conversation, type Person } from "../../lib/server";
 import { useLivePresence } from "../../lib/live";
 import { canChangeManager, managerChoices } from "../../lib/org-chart";
-import { orgAround, personLog, sharedChats } from "../../lib/person-page";
+import { orgAround, sharedChats } from "../../lib/person-page";
 import { presenceDot, presenceLabel } from "../../lib/message-status";
 import { useSession } from "../../lib/session";
 import { landingHref, useFeature, useFeatures } from "../../lib/features";
 import { emailLine } from "../../lib/person-email";
 import { EmailNote } from "../../components/EmailNote";
 import { AGENT_ROLES, roleLabel } from "../../lib/agent-roles";
-import { STAGE_LABEL } from "../../lib/todo-list";
 import { chosenLimit, costNote, limitApplies, limitChange, limitRows, limitSummary, roleCostLine, unbroken, type LimitChoice, type RoleCosts, type RoleLimits } from "../../lib/token-limit";
 import { radius, space, typography, useTheme, createThemedStyles } from "../../lib/theme";
 
-// How many of their open log entries the page lists before "See all in the Log".
-const LOG_SHOWN = 8;
 
 // One titled block of the page. On a wide window the blocks sit in two columns.
 function Card({ title, note, action, children, testID }: { title: string; note?: string; action?: React.ReactNode; children: React.ReactNode; testID?: string }) {
@@ -37,7 +34,7 @@ function Card({ title, note, action, children, testID }: { title: string; note?:
   </View>;
 }
 
-// A row that goes somewhere: a person in the chart, a log entry, a chat.
+// A row that goes somewhere: a person in the chart, a chat.
 function LinkRow({ label, detail, onPress, leading, current, testID }: { label: string; detail?: string; onPress?: () => void; leading?: React.ReactNode; current?: boolean; testID?: string }) {
   const styles = useStyles();
   const { colors } = useTheme();
@@ -54,7 +51,7 @@ function LinkRow({ label, detail, onPress, leading, current, testID }: { label: 
 
 /**
  * A person's page: what tapping someone on People opens. Who they are and how to reach them, where they sit in the
- * org chart, their open log entries and the chats you share, and for an owner what their agent may do, their daily
+ * org chart, the chats you share, and for an owner what their agent may do, their daily
  * token limit and Remove. Their manager can hand them on from here too. The chat is one tap away (Message).
  */
 export default function PersonPage() {
@@ -68,7 +65,6 @@ export default function PersonPage() {
   const now = useStatusNow();
   const [directory, setDirectory] = useState<{ token: string; people: Person[]; emailChecks?: boolean; roleLimits?: RoleLimits; roleCosts?: RoleCosts } | null>(null);
   const [chats, setChats] = useState<Conversation[] | null>(null);
-  const [entries, setEntries] = useState<TodoItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [opening, setOpening] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -79,14 +75,13 @@ export default function PersonPage() {
   const [width, setWidth] = useState(0);
   const load = useCallback(async () => {
     if (!account) return;
-    // The directory decides the page; the chats and the log fill in their blocks when they come, and one failing leaves the rest.
+    // The directory decides the page; the chats fill in their block when they come, and failing leaves the rest.
     const people = api.people(account).then(result => {
       setDirectory({ token: account.token, people: result.people, emailChecks: result.emailChecks === true, roleLimits: result.tierTokenLimits, roleCosts: result.tierCosts });
       setError(null);
     }).catch(e => setError(e instanceof ServerError ? e.message : "Couldn't load this person. Go back and try again"));
     const conversations = api.conversations(account).then(setChats).catch(() => setChats([]));
-    const log = api.todos(account, { status: "all" }).then(r => setEntries(r.todos)).catch(() => setEntries([]));
-    await Promise.all([people, conversations, log]);
+    await Promise.all([people, conversations]);
   }, [account]);
   useFocusEffect(useCallback(() => { void load(); }, [load]));
   if (!account) return null;
@@ -110,7 +105,6 @@ export default function PersonPage() {
   const email = owner && !person.owner ? emailLine(person, directory?.emailChecks === true) : null;
   const org = orgAround(people, person.id);
   const manager = org.above[org.above.length - 1] ?? null;
-  const log = entries ? personLog(entries, person.id) : null;
   const shared = chats ? sharedChats(chats, person.id, account.user.id) : null;
   const roleCost = directory?.roleCosts?.[String(person.agentTier ?? 0)];
   const twoColumns = width >= 880;
@@ -207,15 +201,6 @@ export default function PersonPage() {
     </View>}
   </Card>;
 
-  const logCard = <Card key="log" testID="person-log" title="Log" note={log ? [`${log.open.length} open`, log.doneLately ? `${log.doneLately} done in the last 30 days` : null].filter(Boolean).join(" · ") : undefined}
-    action={log && log.open.length > LOG_SHOWN ? <Button label="See all" kind="link" compact onPress={() => router.push("/todos")} /> : undefined}>
-    {!log ? <ActivityIndicator color={colors.blue} style={styles.loading} />
-      : !log.open.length ? <Text style={styles.cardNote}>{self ? "Nothing open is assigned to you" : "Nothing open is assigned to them that you can see"}</Text>
-      : log.open.slice(0, LOG_SHOWN).map(entry => <LinkRow key={entry.id} testID={`person-log-${entry.id}`} label={entry.key ? `${entry.key}  ${entry.text}` : entry.text}
-        detail={[entry.blocked ? "Blocked" : STAGE_LABEL[entry.stage ?? "todo"], entry.projectName, entry.due ? `Due ${entry.due}` : null].filter(Boolean).join(" · ")}
-        onPress={() => router.push({ pathname: "/todos", params: { id: entry.id } })} />)}
-  </Card>;
-
   const chatsCard = self ? null : <Card key="chats" testID="person-chats" title="Chats">
     {!shared ? <ActivityIndicator color={colors.blue} style={styles.loading} />
       : !shared.length ? <Text style={styles.cardNote}>You don't share a channel with them yet</Text>
@@ -270,7 +255,7 @@ export default function PersonPage() {
   </Card> : null;
 
   // Two columns on a wide window: the person's work on the left, what an owner sets on the right.
-  const left = [orgCard, logCard, chatsCard].filter(Boolean);
+  const left = [orgCard, chatsCard].filter(Boolean);
   const right = [roleCard, limitCard, removeCard].filter(Boolean);
   return <View style={styles.root}>
     <Stack.Screen options={{ title: self ? "You" : person.name }} />

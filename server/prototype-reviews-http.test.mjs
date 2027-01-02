@@ -117,7 +117,6 @@ test("share by work email, confirm a code, see the prototype, comment; the comme
   assert.deepEqual((await visit(`${link}/comments`, { session })).json.comments.map(c => c.text), ["This should say Pay in full"]);
   assert.deepEqual(await waitFor(pushes, 1), [{ to: "push-pat", title: "Comment on Refund tracker", body: "jo.park@example.gov: This should say Pay in full", page: undefined, chatId: "cht_proto" }], "the alert opens the prototype's chat");
   // The chat is where a prototype's comments live: nothing is filed in To-dos, for the sharer or anyone else.
-  for (const who of ["pat", "sam", "ana"]) assert.equal((await api(who, "GET", "todos")).body.todos.some(t => /Refund tracker/.test(t.text)), false);
   const listed = (await api("pat", "GET", "chats/cht_proto/prototype/shares")).body.shares[0];
   assert.ok(listed.verifiedAt && listed.lastSeenAt);
   assert.deepEqual(listed.comments.map(c => [c.text, c.anchor, "todoId" in c]), [["This should say Pay in full", "Pay now", false]]);
@@ -227,7 +226,6 @@ test("a comment can be handed to the agent in the prototype's chat: by the share
   assert.deepEqual([second.status, second.json.comment.asked], [201, true]);
   assert.deepEqual((await waitFor(pushes, 1)).map(p => p.title), ["Agent is working on a comment on Permit finder"]);
   assert.deepEqual([(await turns()).length, (await comments()).map(c => c.askedBy ?? null)], [2, ["you", null, "auto"]]);
-  assert.equal((await api("pat", "GET", "todos")).body.todos.some(t => /Permit finder/.test(t.text)), false, "handed to the agent or not, a comment is never a to-do");
 
   // The switch is one reviewer's: another person's comments on the same prototype wait.
   const sam = await enter("sam.lee@example.gov");
@@ -340,7 +338,6 @@ test("a project's app preview is shared the same way; comments come back to the 
   assert.equal(home.json.comment.page, "/");
   // The sharer is told, with nothing to route by (the alert opens the app). Nothing is filed in To-dos.
   assert.deepEqual((await waitFor(pushes, 2)).map(p => [p.to, p.title, p.body, p.page, p.chatId]), [["push-pat", "Comment on Example app preview", "jo.park@example.gov: Call this Pay my balance", undefined, undefined], ["push-pat", "Comment on Example app preview", "jo.park@example.gov: Where is the sign-in?", undefined, undefined]]);
-  assert.equal((await api("pat", "GET", "todos")).body.todos.some(t => /Example app/.test(t.text)), false);
   // The comments come back to the sharer's own list, where one they have dealt with is set aside.
   assert.equal((await api("ana", "POST", `projects/example-app/app-preview/comments/${made.json.comment.id}/set-aside`, {})).status, 404, "not someone else's to set aside");
   assert.equal((await api("pat", "POST", `projects/example-app/app-preview/comments/${made.json.comment.id}/set-aside`, {})).status, 200);

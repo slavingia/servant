@@ -68,15 +68,12 @@ export function updateMode(team) {
   return team ? 'install' : 'notify';
 }
 
-// The app window may write copied text and, for voice memos, use the microphone and
-// share computer audio the person picks. Display video is stopped immediately; clipboard reads and everything else stay off.
+// The app window may write copied text and, for dictation, use the microphone. Clipboard reads and everything else stay off.
 export function allowedPermission(permission, details = {}) {
   if (permission === 'clipboard-sanitized-write') return true;
-  // Only reached when the person chooses to include computer audio; they then pick what to share.
-  if (permission === 'display-capture') return true;
   if (permission !== 'media') return false;
   const types = details.mediaTypes || (details.mediaType ? [details.mediaType] : []);
-  return types.length > 0 && types.every(type => type === 'audio' || type === 'video');
+  return types.length > 0 && types.every(type => type === 'audio');
 }
 
 // Credential keys are an allowlist, never filesystem paths. Hashed filenames

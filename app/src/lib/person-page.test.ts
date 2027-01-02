@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { managerChain, orgAround, personLog, sharedChats } from "./person-page.ts";
+import { managerChain, orgAround, sharedChats } from "./person-page.ts";
 
 const people = [
   { id: "own", name: "Ana Ruiz", owner: true },
@@ -32,21 +32,6 @@ test("shared chats: the direct message first, then the rest newest first; not yo
   ];
   assert.deepEqual(sharedChats(chats, "pat", "me").map(c => c.id), ["dm", "c2", "c1"]);
   assert.deepEqual(sharedChats(chats, "me", "me"), [], "your own page lists no chats with yourself");
-});
-
-test("their log: open entries assigned to them, newest change first, and what they finished lately", () => {
-  const day = 24 * 60 * 60 * 1000, now = 100 * day;
-  const entry = (id: string, more: object) => ({ id, status: "open" as "open" | "done", assignee: { id: "pat", name: "Pat Tester" }, createdBy: "me", updatedAt: 0, doneAt: null as number | null, ...more });
-  const log = personLog([
-    entry("a", { updatedAt: 1 }),
-    entry("b", { updatedAt: 3 }),
-    entry("p", { proposed: true }),
-    entry("x", { assignee: { id: "jo", name: "Jo Park" } }),
-    entry("d1", { status: "done", doneAt: now - day }),
-    entry("d2", { status: "done", doneAt: now - 40 * day }),
-  ], "pat", now);
-  assert.deepEqual(log.open.map(e => e.id), ["b", "a"]);
-  assert.equal(log.doneLately, 1);
 });
 
 // People opens this page; the chat is one tap further, on the page or on the row's own chat button.

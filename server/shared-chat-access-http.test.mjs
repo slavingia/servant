@@ -71,17 +71,14 @@ test("a reply in someone else's chat is built from the access of the person it a
   assert.match(instructions(), /Team plan says so/); assert.doesNotMatch(instructions(), /Jo's own plan/, "nor the starter's private documents");
 });
 
-test("once others can open a chat, private documents and the log stay out of it, for its starter too", async () => {
+test("once others can open a chat, private documents stay out of it, for its starter too", async () => {
   for (const open of [{ shared: true }, { projectShared: true }, { members: ["usr_pat"] }]) {
     const chat = (await api("jo", "POST", "chats", { projectId: "example-app" })).body.chat;
     const { members, ...sharing } = open;
     const opened = members ? await api("jo", "POST", `chats/${chat.id}/members`, { userIds: members }) : await api("jo", "PATCH", `chats/${chat.id}`, sharing);
     assert.ok(opened.status < 300, JSON.stringify([open, opened]));
-    reply = 'Noted.\n\n<servant-log>\n{"op":"add","text":"A private errand"}\n</servant-log>';
-    await say("jo", chat.id, "Log this: a private errand");
+    await say("jo", chat.id, "A private errand");
     assert.match(instructions(), /Team plan says so/, JSON.stringify(open));
-    assert.doesNotMatch(instructions(), /Jo's own plan/, JSON.stringify(open)); assert.doesNotMatch(instructions(), /People do not edit the log by hand/, JSON.stringify(open));
-    assert.equal((await api("jo", "GET", "log?status=all")).body.todos.length, 0, `nothing was logged: ${JSON.stringify(open)}`);
-    reply = "Done";
+    assert.doesNotMatch(instructions(), /Jo's own plan/, JSON.stringify(open));
   }
 });

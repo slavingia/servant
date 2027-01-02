@@ -25,13 +25,6 @@ test("message excerpts include matches deep in long text and collapse whitespace
   assert.equal(searchExcerpt("Hello\n\nworld", "hello"), "Hello world");
 });
 
-test("saved messages are discoverable as a personal checklist even when conversation features are hidden", () => {
-  const off = { channels: false, directMessages: false };
-  for (const query of ["saved", "later", "bookmark", "todo", "checklist"]) {
-    assert.equal(omnibarShortcuts(query, false, off).find(item => item.id === "saved")?.path, "/saved");
-  }
-});
-
 test("quick actions that lead to a feature the server turned off are not offered", () => {
   const ids = (features: Features) => omnibarShortcuts("", true, features).map(item => item.id);
   const off = { channels: false, directMessages: false, people: true, home: false };
@@ -49,7 +42,7 @@ test("quick actions that lead to a feature the server turned off are not offered
 // of the list and pushed Ask the agent and People out of those four.
 test("the quick actions offered before typing are the everyday ones; newer destinations are still found by name", () => {
   assert.deepEqual(omnibarShortcuts("", false).slice(0, 4).map(item => item.id), ["new-message", "new-channel", "agent", "members"]);
-  assert.equal(omnibarShortcuts("saved", false)[0]?.id, "saved");
+  assert.equal(omnibarShortcuts("connections", false)[0]?.id, "connections");
 });
 
 test("removed team destinations are not offered", () => {

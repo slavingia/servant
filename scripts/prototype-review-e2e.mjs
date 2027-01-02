@@ -242,7 +242,6 @@ try {
   await shot(small, 'review-confirm-phone.png');
 
   // 4. The comments are with the share, for the prototype's chat. Nothing is filed in To-dos.
-  assert.deepEqual((await api('GET', '/v1/todos')).todos.filter(t => /Refund tracker/.test(t.text)), []);
   const shares = (await api('GET', '/v1/chats/cht_proto/prototype/shares')).shares;
   assert.deepEqual(shares.map(s => [s.email, s.comments.length, !!s.verifiedAt]), [['jo.park@example.gov', 2, true]]);
   assert.deepEqual(shares.map(s => [s.autoWork, s.comments.map(c => c.askedAt ?? null)]), [[false, [null, null]]], 'nothing goes to the agent unless the sharer says so');
@@ -363,7 +362,6 @@ try {
     await shot(visitor, 'app-review-desktop.png');
     await appContext.close();
     // The comment comes back to the preview screen of the person who shared it. Nothing is filed in To-dos.
-    assert.deepEqual((await api('GET', '/v1/todos')).todos.filter(t => /Example app/.test(t.text)), []);
     const { page: back, context: backContext } = await openApp(desktop, '/app-preview?id=example-app');
     await back.getByTestId('preview-reviewer-comments').waitFor();
     const waiting = (await api('GET', '/v1/projects/example-app/app-preview/shares')).shares[0].comments[0];
@@ -385,7 +383,6 @@ try {
   const after = (await api('GET', '/v1/chats/cht_proto/prototype/shares')).shares.find(share => share.email === 'jo.park@example.gov');
   assert.deepEqual(after.comments.map(c => c.askedBy ?? null), ['you', null, 'auto'], 'the one handed over, the one still waiting, and the one that started by itself');
   assert.equal((await turns()).length, 2);
-  assert.deepEqual((await api('GET', '/v1/todos')).todos.filter(t => /Refund tracker/.test(t.text)), [], 'handed to the agent or not, a comment is never a to-do');
   // Ending the share closes the page for them.
   await api('DELETE', `/v1/chats/cht_proto/prototype/shares/${shares[0].id}`);
   await reviewer.reload();

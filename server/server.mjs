@@ -41,10 +41,6 @@ import { screenMessage } from "./business-gate.mjs";
 import { recordsPreservationEnabled, listPreserved, preservedFile, verifyChain } from "./records-preserve.mjs";
 import { inDeepWork, setDeepWork } from "./deep-work.mjs";
 import { createOta } from "./ota.mjs";
-import { createRecordings } from "./recordings.mjs";
-import { createTodos, readDoneTag } from "./todos.mjs";
-import { createLogAgent, createLogStream, mentionsLog, readLogBlock } from "./log-agent.mjs";
-import { NOTES_PROMPT as RECORDING_NOTES_PROMPT } from "./transcription.mjs";
 import os from "node:os";
 import { createBusinessReports, reportFalseAlarm, reportingEnabled } from "./business-reports.mjs";
 import { businessVerdict } from "./business-gate.mjs";
@@ -85,7 +81,7 @@ import { draftWikiPage } from "./wiki-draft.mjs";
 import { cleanOutsideReviewers, outsideReviewers, MAX_ITEMS, MAX_PARTS, MAX_PEOPLE, MAX_PROJECTS, MAX_RELEASES, VIBE_PROJECT, accessOf, rank, configureProjects, accessibleProjects, cleanDate, cleanDescription, cleanLevel, cleanLogin, cleanName, cleanNotes, cleanPath, cleanReleaseName, cleanRepo, cleanRules, cleanReviewers, cleanStage, cleanStages, cleanTitle, ownsCell, cleanUrl, cleanWorkflow, createProjectFiles, createProjectStore, expandPath, migrateFolders, needsMigration, newItem, newPart, newProject, newRelease, patchCell, cleanPartTitle, releaseReady, setItemDone, projectInstructions, projectPeople, projectSharedWith, projectView, removeAccess, setAccess, validProjectId, vibeFolder, vibePreview } from "./projects.mjs";
 import { validTermsAcceptance } from "./terms.mjs";
 import { autoTitle, cleanChatTitle } from "./chat-title.mjs";
-import { cleanGuessRequest, guessAbbreviations, learnAbbreviations, LEARN_SOURCE } from "./lexicon-guess.mjs";
+import { cleanGuessRequest, guessAbbreviations, learnAbbreviations } from "./lexicon-guess.mjs";
 import { composeForward } from "./forward.mjs";
 import { stepDetail, THINKING_LINE, toolStatusLine, WRITING_LINE } from "./agent-status.mjs";
 import { agentDocuments } from "./agent-files.mjs";
@@ -744,16 +740,6 @@ const projectFiles = () => projectFileStore ??= createProjectFiles(path.join(DAT
 let projectStore;
 let glossaryStore;
 let lexiconStore;
-// Someone kept, fixed, added or deleted an abbreviation: their own to-do to check it is done. Ticking a box for
-// work already finished is not worth anyone's time, and a to-do that cannot be ticked must never fail the save.
-function checkedAbbreviation(user, entryId, abbreviation) {
-  if (!todosStore) return;
-  try {
-    for (const source of [entryId, ...(abbreviation ? [`term:${abbreviation.toUpperCase()}`] : [])]) {
-      for (const todo of todosStore.forSource(user, LEARN_SOURCE, source)) if (todo.status === "open") todosStore.update(user, todo.id, { status: "done" });
-    }
-  } catch (error) { console.warn("[lexicon] could not finish the to-do:", error?.code || error?.name || "error"); }
-}
 let glossaryConfig;
 const glossary = () => glossaryStore ??= createGlossaryStore({ file: path.join(DATA_DIR, "messages.db"), keepRecords: () => recordsPreservationEnabled((glossaryConfig || loadConfig()).recordsPreservation) });
 const lexicon = () => lexiconStore ??= createLexiconStore({ file: path.join(DATA_DIR, "messages.db"), keepRecords: () => recordsPreservationEnabled((glossaryConfig || loadConfig()).recordsPreservation) });
@@ -907,26 +893,6 @@ function chatContextBase(chat, asker, at = file => file) {
 }
 const documents = () => documentStore ??= createDocumentStore(path.join(DATA_DIR, "chat-files"), { keep: () => recordsPreservationEnabled(loadConfig().recordsPreservation) });
 let usageDb;
-let recordings = null;
-let todosStore = null;
-let messagingForLog = null;
-// The log is changed by chatting with the agent (log-agent.mjs): the agent's reply carries the changes, and they are
-// applied as the person whose chat it is, with that person's own access to projects, channels and recordings.
-const logAgent = createLogAgent({
-  todos: () => todosStore,
-  projectsFor: user => logProjects(user),
-  channel: (userId, channelId) => normalizeFeatures(loadConfig().features).channels === false ? null : messagingForLog?.channelFor(userId, channelId) ?? null,
-  recording: (user, recordingId) => { try { return recordings?.detail(recordingId, user) ?? null; } catch { return null; } },
-});
-/** The projects this person can see, with their releases: what the log names an entry's project and release from. */
-function logProjects(user) {
-  const data = projects().read(), users = activeUsers(readState());
-  return data.projects.filter(project => accessOf(project, user, users, data.people).visible)
-    .map(project => ({ id: project.id, name: project.name, releases: project.releases.map(r => ({ id: r.id, name: r.name, date: r.date || "" })) }));
-}
-/** A person's own agent chat, with nobody else writing in it: the only place the agent changes the log for them. */
-const logChat = (chat, userId) => !!chat && !chat.deletedAt && chat.userId === userId && !openToOthers(chat) && chat.role !== "researcher";
-export const logAgentForTest = () => logAgent;
 let workChatStarter = null;
 let otaServer;
 const ota = () => otaServer ??= createOta({ dir: path.join(DATA_DIR, "ota") });
@@ -2260,28 +2226,22 @@ async function handle(req, res, cfg) {
       requireAuth(req);
       return send(res, 200, { guesses: await guessAbbreviations(request, askMemberAgent()) });
     }
-    // Undefined abbreviations in a message someone just sent: add Agent's guesses and a to-do for the sender.
+    // Undefined abbreviations in a message someone just sent: add Agent's guesses.
     if (method === "POST" && parts.length === 3 && parts[2] === "learn") {
       const request = cleanGuessRequest(await readAuthorizedBody(req));
       const current = requireAuth(req).user;
-      const todos = todosStore ? {
-        has: source => todosStore.forSource(current, LEARN_SOURCE, source).length > 0,
-        add: (text, source) => todosStore.create(current, { text }, { source: { kind: LEARN_SOURCE, id: source, title: "Abbreviations" } }),
-      } : null;
-      return send(res, 200, await learnAbbreviations({ request, user: current, lexicon: { ...lexicon(), list: person => withColloquialisms(lexicon().list(person), cfg.expandColloquialisms), guess: (...args) => lexicon().guess(...args) }, todos, ask: globalThis.__servantLexiconAsk || askMemberAgent() }));
+      return send(res, 200, await learnAbbreviations({ request, user: current, lexicon: { ...lexicon(), list: person => withColloquialisms(lexicon().list(person), cfg.expandColloquialisms), guess: (...args) => lexicon().guess(...args) }, ask: globalThis.__servantLexiconAsk || askMemberAgent() }));
     }
     if (method === "GET" && parts.length === 2) return send(res, 200, { entries: withColloquialisms(lexicon().list(user), cfg.expandColloquialisms), canWrite: true });
     if ((method === "POST" && parts.length === 2) || (method === "PATCH" && parts.length === 3)) {
       const body = await readAuthorizedBody(req);
       const current = requireAuth(req).user;
       const entry = method === "POST" ? lexicon().create(body, current) : lexicon().update(parts[2], body, current);
-      checkedAbbreviation(current, entry.id, entry.abbreviation);
       return send(res, method === "POST" ? 201 : 200, { entry });
     }
     if (method === "DELETE" && parts.length === 3) {
       const current = requireAuth(req).user;
       lexicon().remove(parts[2], current);
-      checkedAbbreviation(current, parts[2], "");
       return send(res, 200, { ok: true });
     }
     return fail(res, 404, "not_found", "Not found");
@@ -2901,17 +2861,6 @@ async function handle(req, res, cfg) {
     if (raised) try { messaging?.congratulateLimit(parts[2], raised); } catch (e) { console.error("[servant] limit note", e); }
     return send(res, 200, { person });
   }
-  if (method === "GET" && parts[1] === "work-log" && parts.length === 2) {
-    res.setHeader("Cache-Control", "no-store");
-    const items = [
-      ...(messaging?.workLog(user) ?? []),
-      ...(todosStore?.workLog(user) ?? []),
-      ...(recordings?.workLog(user) ?? []),
-    ].sort((a, b) => b.at - a.at || a.id.localeCompare(b.id));
-    return send(res, 200, { items });
-  }
-  if (todosStore && ["todos", "log"].includes(parts[1]) && (await todosStore.handle(req, res, { user, device, method, parts, url, send, fail, readBody: readAuthorizedBody }))) return undefined;
-  if (recordings && parts[1] === "recordings" && (await recordings.handle(req, res, { user, device, method, parts, send, fail, readBody: readAuthorizedBody }))) return undefined;
   if (messaging && (await messaging.handle(req, res, { user, device, method, parts, url, send, fail, readBody: readAuthorizedBody, cors: CORS,
     isAuthorized: () => authenticate(req, readState())?.user.id === user.id,
   }))) return undefined;
@@ -3584,20 +3533,11 @@ async function executePrivateTurn(turn, hooks, cfg) {
   // Everything the agent writes back is cleaned before it is saved or shown: this person's saved values and anything
   // shaped like a known token become "[hidden]", and a request for a connection becomes the form, not text.
   const hide = replyCleaner([turn.user_id]);
-  // The block of log changes at the end of a reply is taken out before the words are shown.
-  const logStream = createLogStream();
-  const cleaned = createTextStream(piece => stripConnectMarkers(hide(piece)), hide);
-  const deltas = { push: piece => cleaned.push(logStream.push(piece)), flush: () => cleaned.push(logStream.flush()) + cleaned.flush() };
-  // In their own chat a person changes the log by telling the agent. The entries themselves are listed once the
-  // chat is about the log, and from then on.
+  const deltas = createTextStream(piece => stripConnectMarkers(hide(piece)), hide);
   // A live prototype's agent works in the chat's own worktree, never in the project's checkout or the agent's own folder.
   const workdir = full && liveOpen(chat) ? await liveWorkdir(chat, cfg) : undefined;
-  const logs = logChat(chat, turn.user_id);
-  if (logs && !chat.logTalk && mentionsLog(turn.text)) mutateState(state => { if (state.chats[turn.chat_id]) state.chats[turn.chat_id].logTalk = true; });
-  const logNotes = logs ? logAgent.notes({ id: turn.user_id, ...user }, { chatId: turn.chat_id, entries: !!chat.logTalk || mentionsLog(turn.text) }) : "";
-  const instructions = [chatContext(chat, turn.user_id, handover.at), viaNote(turn), personal ? connectionNotes(turn.user_id, turn.chat_id) : "", openToOthers(chat) ? SHARED_CHAT_NOTE : "", logNotes].filter(Boolean).join("\n\n");
+  const instructions = [chatContext(chat, turn.user_id, handover.at), viaNote(turn), personal ? connectionNotes(turn.user_id, turn.chat_id) : "", openToOthers(chat) ? SHARED_CHAT_NOTE : ""].filter(Boolean).join("\n\n");
   let assistantMessage;
-  let todoFinished = false;
   const saveAssistant = content => {
     if (assistantMessage) return;
     const latest = readState();
@@ -3608,16 +3548,8 @@ async function executePrivateTurn(turn, hooks, cfg) {
     const sent = full && !active.deletedAt ? agentDocuments(content, { person: user.id, adopt: source => documents().adopt({ chatId: turn.chat_id, source }) }) : { text: content, attachments: [] };
     const normalized = normalizeMediaContent(sent.text);
     normalized.attachments = [...normalized.attachments, ...sent.attachments];
-    const marked = readDoneTag(normalized.text);
-    todoFinished = marked.done;
-    const logged = readLogBlock(marked.text);
-    const asked = readConnectMarkers(hide(logged.text), connectionTools());
+    const asked = readConnectMarkers(hide(normalized.text), connectionTools());
     normalized.text = asked.text;
-    // The changes are this person's, made through the agent: applied once per turn, with what happened said under the reply.
-    if ((logged.ops.length || logged.errors.length) && logChat(active, turn.user_id) && todosStore?.once(turn.chat_id, `log:${turn.id}`)) {
-      const changes = logAgent.summary(logAgent.apply({ id: turn.user_id, ...latest.users[turn.user_id] }, logged.ops, { chatId: turn.chat_id, errors: logged.errors }));
-      if (changes) normalized.text = [normalized.text, hide(changes)].filter(Boolean).join("\n\n");
-    }
     assistantMessage = active.deletedAt
       ? { id: id("msg"), role: "assistant", text: normalized.text, at: now(), attachments: [] }
       : chatMediaStore().accept(turn.chat_id, "assistant", normalized.text, normalized.attachments, turn.id);
@@ -3684,7 +3616,6 @@ async function executePrivateTurn(turn, hooks, cfg) {
   }
   mutateState(state => { const current = state.chats[turn.chat_id]; if (current && !current.deletedAt) current.updatedAt = now(); });
   const completedChat = readState().chats[turn.chat_id];
-  if (result.status === "completed" && todoFinished && completedChat?.userId === turn.user_id && !completedChat.deletedAt) todosStore?.agentDone(turn.chat_id, turn.id);
   // After a while the agent names the chat in a few words (chat-title.mjs). It runs on its own; the reply never waits for it.
   if (result.status === "completed" && completedChat && !completedChat.deletedAt) void nameChat(turn.chat_id);
   return { status: result.status, unreadSteers: result.unreadSteers, notification: assistantMessage && (assistantMessage.text || assistantMessage.attachments.length) ? {
@@ -3782,30 +3713,6 @@ function createServices(fixedCfg, { externalWorker = false, autoDrain = true } =
       return { ...reply, text: readConnectMarkers(hide(reply.text), connectionTools()).text };
     },
   });
-  messagingForLog = serviceMessaging;
-  todosStore = createTodos({
-    db: serviceMessaging.db,
-    legacyFile: path.join(DATA_DIR, "todos", "todos.db"),
-    recordsPreservation: () => recordsPreservationEnabled((fixedCfg || loadConfig()).recordsPreservation),
-    features: () => normalizeFeatures((fixedCfg || loadConfig()).features),
-    users: () => activeUsers(readState()),
-    project: (user, pid, rid) => {
-      const data = projects().read();
-      const project = validProjectId(pid) ? data.projects.find(p => p.id === pid) : null;
-      if (!project) return null;
-      const access = accessOf(project, user, activeUsers(readState()), data.people);
-      if (!access.visible) return null;
-      const release = rid ? project.releases.find(r => r.id === rid) : null;
-      if (rid && !release) return null;
-      return { projectName: project.name, releaseName: release?.name || "", releaseDate: release?.date || "", canWrite: access.canWrite };
-    },
-    channel: (userId, channelId) => serviceMessaging.channelFor(userId, channelId),
-    transcript: (userId, channelId) => serviceMessaging.channelTranscript(userId, channelId),
-    projectsFor: logProjects,
-    canReadChat: (user, chatId) => canReadChat(readState().chats[chatId], user),
-    announce: (channelId, userId, text) => serviceMessaging.postActivity(channelId, userId, text),
-    startWork: options => workChatStarter({ ...options, shared: false }),
-  });
   const serviceTurns = createAgentTurns({ file: path.join(DATA_DIR, "agent-turns.db"), keepRecords: recordsPreservationEnabled((fixedCfg || loadConfig()).recordsPreservation),
     execute: (turn, hooks) => executePrivateTurn(turn, hooks, fixedCfg || loadConfig()) });
   const pushTransport = createPushTransport(() => loadJson(process.env.SERVANT_PUSH_CONFIG || path.join(os.homedir(), ".config/servant/push.json"), {}), fetch,
@@ -3823,7 +3730,7 @@ function createServices(fixedCfg, { externalWorker = false, autoDrain = true } =
       // prototype they shared opens that prototype's chat).
       if (event.kind === "note") {
         if (!Array.isArray(event.to) || !event.to.includes(user.id)) return null;
-        if (["todos", "entitlements"].includes(event.page)) return { kind: "agent", title: event.title, body: event.body, page: event.page };
+        if (event.page === "entitlements") return { kind: "agent", title: event.title, body: event.body, page: event.page };
         // A comment on an app preview they shared: it opens the app, with nowhere more exact to send them.
         if (typeof event.projectId === "string") return projectFor(user, event.projectId) ? { kind: "agent", title: event.title, body: event.body } : null;
         const chat = typeof event.chatId === "string" ? readState().chats[event.chatId] : null;
@@ -3840,17 +3747,7 @@ function createServices(fixedCfg, { externalWorker = false, autoDrain = true } =
   const serviceLiveActivities = createLiveActivities({ file: path.join(DATA_DIR, "live-activities.db"),
     latest: chatId => serviceTurns.latest(chatId)[0] || null, send: pushTransport.liveActivity });
   return { messaging: serviceMessaging, push: servicePush, agentTurns: serviceTurns, liveActivities: serviceLiveActivities,
-    closeState: () => { todosStore?.close(); todosStore = null; chatMedia?.close(); chatMedia = null; usageDb?.close(); usageDb = null; stateStore?.close(); stateStore = null; } };
-}
-
-// Voice memo notes: the agent with no tools turns the transcript into a summary
-// and next steps. A transcript is other people's words, so it never reaches a shell.
-async function recordingNotes({ transcript, person }) {
-  const cfg = loadConfig();
-  const up = agentFor({ role: "member" }, cfg);
-  if (!up) throw new Error("The agent isn't set up on this server yet");
-  const context = [`Person: ${person || "unknown"}`, "", "Transcript:", transcript.slice(-120000)].join("\n");
-  return (await mote(cfg).ask({ system: RECORDING_NOTES_PROMPT, user: context, timeoutMs: 300_000 })).content;
+    closeState: () => { chatMedia?.close(); chatMedia = null; usageDb?.close(); usageDb = null; stateStore?.close(); stateStore = null; } };
 }
 
 // A wiki page is rewritten by the asker's own Agent: the same agent, on the same server, that answers their agent
@@ -3935,17 +3832,6 @@ export function startServer(fixedCfg) {
   messaging.ensureGeneral();
   messaging.joinEveryone(Object.keys(activeUsers(readState())));
   try { messaging.ensureAgentDms(Object.keys(activeUsers(readState()))); } catch (error) { console.error("[servant] agent conversations", error); }
-  if (!recordings) {
-    recordings = createRecordings({
-      dir: path.join(DATA_DIR, "recordings"),
-      users: () => activeUsers(readState()),
-      config: () => { const c = fixedCfg || loadConfig(); return { ...(c.recordings || {}), recordsPreservation: recordsPreservationEnabled(c.recordsPreservation) }; },
-      summarize: recordingNotes,
-      startWork: o => workChatStarter(o),
-      todos: () => todosStore,
-    });
-    recordings.recover();
-  }
   let draining = false;
   const requests = new Set();
   const server = http.createServer((req, res) => {
@@ -3989,8 +3875,6 @@ export function startServer(fixedCfg) {
     clearInterval(privateTimer); privateTimer = null;
     await agentTurns?.whenIdle();
     agentTurns?.drainOutbox(event => push.enqueue(event));
-    await recordings?.close().catch(err => console.error("[servant] recordings shutdown", err)); recordings = null;
-    todosStore?.close(); todosStore = null;
     await messaging?.whenIdle();
     await push?.shutdown();
     push = null;
