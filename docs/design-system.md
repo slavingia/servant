@@ -1,7 +1,7 @@
 # Servant design system
 
 Servant is projects and agent chats, shared by a team, in brand blue and the
-Allo typeface. The wide layout is one sidebar (a new chat, search, your
+system's own typeface. The wide layout is one sidebar (a new chat, search, your
 projects, your chats, people and you) beside one page. A page has one thing to
 do and says it first. Everything else a server has is on the **You** page and in
 search, not in the sidebar.
@@ -14,19 +14,10 @@ in `app/src/components/`. Use those tokens and components for new screens.
 
 ### Type
 
-The typeface is [Allo](https://allo.joshpuckett.me), a free, open source family
-under the SIL Open Font License (`app/assets/fonts/OFL.txt`). The app bundles its
-static Regular, Medium, SemiBold and Bold faces with their obliques; every role
-names the family through `APP_FONT` in `app/src/lib/fonts.ts`, and `fontWeight`
-and `fontStyle` pick the face. Phone builds embed the faces with the `expo-font`
-plugin in `app/app.json`, so changing them needs a new native build; a browser
-and the Mac app load them at start. Text drawn before a face has arrived uses
-"Allo fallback", which `app/public/index.html` declares: Arial fitted, weight by
-weight, to the room Allo takes (`size-adjust` and the ascent and descent
-overrides, worked out from the font files and checked by `fonts.test.ts`), so a
-line breaks where it will and nothing moves when Allo takes over. Where there is
-no Arial, the system's sans is next. Named alone, the family left a browser to
-its default serif and every line moved when the real face arrived.
+The typeface is the system's own: San Francisco on Apple devices, Segoe UI on
+Windows and Roboto on Android. Every role names it through `APP_FONT` in
+`app/src/lib/fonts.ts`, and `fontWeight` and `fontStyle` pick the face. No font
+file is bundled, so text is never drawn in one typeface and then another.
 Code blocks keep the platform's monospace font and emoji keep the system's.
 
 Keep the platform's text scaling. Do not disable font scaling or

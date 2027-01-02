@@ -22,13 +22,11 @@ import { ShareGate } from "../components/ShareGate";
 import { CodeRequestOpener } from "../components/CodeRequestOpener";
 import { LaunchScreen } from "../components/LaunchScreen";
 import { useApplyUpdates } from "../lib/ota";
-import { useAppFonts } from "../lib/use-app-fonts";
 import { useFirstScreens } from "../lib/use-first-screens";
 import { removeLaunchPage } from "../lib/launch-page";
 
 export default function RootLayout() {
   useApplyUpdates();
-  useAppFonts();
   return (
     <GestureRoot>
       <SafeAreaProvider>
