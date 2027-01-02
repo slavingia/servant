@@ -2011,7 +2011,7 @@ async function handle(req, res, cfg) {
     // initial rollout. New devices/pairing remain encrypted, and the grant is
     // bounded by an explicit expiry stored in private transactional state.
     const legacy = authenticate(req, readState());
-    if (url.pathname === "/v1/pair" || url.pathname === "/v1/pair/email" || parts[1] === "device-links" || !legacy || !Number.isSafeInteger(legacy.device.legacyPlaintextUntil) || legacy.device.legacyPlaintextUntil <= now()) {
+    if (url.pathname === "/v1/pair" || url.pathname.startsWith("/v1/pair/") || parts[1] === "device-links" || !legacy || !Number.isSafeInteger(legacy.device.legacyPlaintextUntil) || legacy.device.legacyPlaintextUntil <= now()) {
       return fail(res, 426, "encryption_required", "Update Servant and open a new invite from your admin to enable encryption");
     }
     res.setHeader("Deprecation", "true");
@@ -2089,6 +2089,20 @@ async function handle(req, res, cfg) {
       return send(res, 200, result);
     }
     return fail(res, 404, "not_found", "Not found");
+  }
+
+  // What an invite is for, before anyone agrees to anything: the team, whose invite it is, and what the app has to ask.
+  // Says nothing to someone without a working code, and a wrong code counts toward the same limit as joining with one.
+  if (method === "POST" && url.pathname === "/v1/pair/preview") {
+    const ip = clientIp(req);
+    if (!pairAllowed(ip)) return fail(res, 429, "rate_limited", "Too many tries. Wait ten minutes");
+    const body = await readBody(req);
+    const state = readState();
+    const invite = state.invites[sha256(normalizeCode(body.code))];
+    const problem = inviteProblem(invite, state.users);
+    if (problem) { pairFailed(ip); return fail(res, problem.status, problem.code, problem.message, { signIn: invite?.kind === "sign-in-link" }); }
+    const person = invite.userId ? state.users[invite.userId] : null;
+    return send(res, 200, { team: cfg.name, signIn: !!person, name: person?.name || (invite.reusable ? "" : invite.name) || "", needsEmail: !person && emailSettings(cfg).enabled });
   }
 
   if (method === "GET" && url.pathname === "/v1/pair/email") {

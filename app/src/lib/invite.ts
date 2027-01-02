@@ -5,6 +5,9 @@ const CODE = /^[0-9A-Z]{5}-?[0-9A-Z]{5}$/i;
 /** What an invite link looks like, shown under the field on Welcome. Made up: the address and code are placeholders. */
 export const INVITE_EXAMPLE = "https://servant.example.gov/join?code=ABCDE-FGH23";
 
+/** The joining page for a link: /pair reads these. */
+export const pairHref = (invite: Invite) => ({ pathname: "/pair" as const, params: { code: invite.code, key: invite.serverKey ?? "", d: invite.discovery ?? "", server: invite.server ?? "" } });
+
 // Accepts a servant://pair?code=…&d=… link (from a QR code, a tap or a paste).
 export function parseInvite(input: string): Invite | null {
   const text = input.trim();

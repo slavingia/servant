@@ -13,7 +13,7 @@ Turn it on in `server/data/config.json`:
 - `domains` (required when `enabled` is true): exact domain or a subdomain (`mail.example.gov`); look-alikes such as `example.gov.evil.com` are refused. There is no default domain: an empty or missing list lets nobody join with an email code, so list your organization's own domains.
 - `mailer.command`: run with `/bin/sh -c`; gets JSON on stdin `{to, code, subject, text}`. Exit 0 = sent. The server never stores or logs the code.
 
-Flow: invite link, terms, then `POST /v1/pair/email {code, email}` emails a code and returns a challenge id. `POST /v1/pair` then needs `emailChallenge` and `emailCode`. A correct code is used once; ten minutes; five wrong tries; five sends per address per ten minutes. The verified address is saved as `user.email` and `user.emailVerifiedAt`. The invite is still required: the code proves the mailbox, the invite proves you were asked.
+Flow: the app asks what the link is for (`POST /v1/pair/preview {code}` answers `team`, `signIn`, `name` and `needsEmail`, and only for a code that works; a wrong one counts toward the same limit as joining), the person types their work email and agrees to the terms, then `POST /v1/pair/email {code, email}` emails a code and returns a challenge id. `POST /v1/pair` then needs `emailChallenge` and `emailCode`. A correct code is used once; ten minutes; five wrong tries; five sends per address per ten minutes. The verified address is saved as `user.email` and `user.emailVerifiedAt`. The invite is still required: the code proves the mailbox, the invite proves you were asked.
 
 `GET /v1/pair/email` tells a client whether it is required. Challenges live in server memory, so a restart means asking for a new code.
 

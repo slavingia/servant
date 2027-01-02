@@ -129,8 +129,8 @@ function SessionNavigation() {
       {/* Startup redirects should reveal the landing screen in place. */}
       <Stack.Screen name="index" options={{ headerShown: false, animation: "none" }} />
       <Stack.Screen name="join-server" options={{ title: "Join another server" }} />
-      <Stack.Screen name="sign-in" options={{ title: "Sign in" }} />
-      <Stack.Screen name="pair" options={{ title: "Joining", headerBackVisible: false }} />
+      <Stack.Screen name="sign-in" options={{ headerShown: false, animation: "none" }} />
+      <Stack.Screen name="pair" options={{ headerShown: false }} />
       <Stack.Screen name="scan" options={{ title: "Scan QR code" }} />
       <Stack.Screen name="link-computer" options={{ title: "Link a computer" }} />
       <Stack.Screen name="link-device" options={{ title: "Link a computer" }} />

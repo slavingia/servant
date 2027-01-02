@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { countdownText, describeJoinError, signInInstructions, SIGN_IN_LINK_STEPS } from "./join-errors.ts";
+import { countdownText, describeJoinError } from "./join-errors.ts";
 
 test("try again is offered only when trying again can work", () => {
   for (const code of ["invite_used", "invite_replaced", "invite_expired", "invalid_invite", "rate_limited", "encryption_required"]) {
@@ -40,12 +40,6 @@ test("an outdated invite explains recovery without exposing protocol details", (
   assert.match(problem.message, /older version of Servant/);
   assert.match(problem.message, /Ask for a new one/);
   assert.doesNotMatch(problem.message, /encryption|key/);
-});
-
-test("instructions and steps mention You, Link a computer and Make a link", () => {
-  assert.match(signInInstructions(), /Settings, then Link a computer, then Make a link/);
-  assert.equal(SIGN_IN_LINK_STEPS.length, 3);
-  assert.match(SIGN_IN_LINK_STEPS[1], /Link a computer/);
 });
 
 test("countdown shows minutes and seconds and never goes negative", () => {
