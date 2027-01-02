@@ -74,6 +74,9 @@ say "Settings"
 [[ "${1:-}" != --fetch ]] || /usr/local/bin/node "$HERE/settings.mjs" fetch
 [[ -f /etc/servant/gate/cert.pem ]] || (umask 077; openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 3650 -subj /CN=servant -keyout /etc/servant/gate/key.pem -out /etc/servant/gate/cert.pem 2>/dev/null; chown servant-gate:servant-gate /etc/servant/gate/*.pem)
 /usr/local/bin/node "$HERE/settings.mjs" home
+# Servant's own key for signing in with Login.gov, if the team file turns that on. Login.gov is given the certificate.
+data=/srv/servant/data
+[[ -f "$data/sign-in.pem" ]] || (umask 077; openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj /CN=servant -keyout "$data/sign-in.pem.new" -out "$data/sign-in.crt" 2>/dev/null; chown servant:servant "$data"/sign-in.*; mv "$data/sign-in.pem.new" "$data/sign-in.pem")
 ruby="$(/usr/local/bin/node "$HERE/settings.mjs" ruby)"
 if [[ -n "$ruby" ]]; then
   # For projects such as Rails apps. Nothing of these runs by itself: with-services starts a database for one preview.

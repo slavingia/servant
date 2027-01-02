@@ -6,6 +6,8 @@
 #   deploy/aws/deploy.sh team.json token        put in the GitHub token (it is not shown or kept on this computer)
 #   deploy/aws/deploy.sh team.json ask-model    one question to the model, from the instance
 #   deploy/aws/deploy.sh team.json invite [--name 'Pat Tester' --role owner]
+#   deploy/aws/deploy.sh team.json sign-in-certificate    what Login.gov needs to know the server by
+#   deploy/aws/deploy.sh team.json sign-in-link           the team's link, when people sign in with Login.gov
 #   deploy/aws/deploy.sh team.json logs
 #   deploy/aws/deploy.sh team.json github       let GitHub Actions deploy every change to main ("deploySubject" first)
 #   deploy/aws/deploy.sh team.json delete       take it all down. The data stays in a last snapshot
@@ -75,7 +77,7 @@ up() {
   ami="${AMI:-}"
   [[ -n "$ami" || "$now" != none ]] || ami="$(aws ssm get-parameter --name "/aws/service/canonical/ubuntu/server/24.04/stable/current/$([[ "$type" =~ ^[a-z]+[0-9]+g ]] && echo arm64 || echo amd64)/hvm/ebs-gp3/ami-id" --query Parameter.Value)" || die "the Ubuntu image could not be found. Name one: AMI=ami-... "
   args=("Team=$(node "$here/settings.mjs" line "$team")" "People=$(get people)" "DomainName=$(get domain)" "HostedZoneId=$(get hostedZoneId)" "CertificateArn=$(get certificateArn)"
-    "ModelProfile=$profile" "FoundationModel=$model" "InstanceType=$type" "Commit=$commit" "DeploySubject=$(get deploySubject)" "DeployProvider=$(get deployProvider)")
+    "ModelProfile=$profile" "FoundationModel=$model" "InstanceType=$type" "Commit=$commit" "SignIn=$(node "$here/settings.mjs" door "$team")" "DeploySubject=$(get deploySubject)" "DeployProvider=$(get deployProvider)")
   [[ -z "$ami" ]] || args+=("AmiId=$ami"); [[ -z "${SNAPSHOT:-}" ]] || args+=("Snapshot=$SNAPSHOT"); [[ -z "${BOUNDARY:-}" ]] || args+=("PermissionsBoundary=$BOUNDARY"); [[ -z "${CIDR:-}" ]] || args+=("AllowedCidr=$CIDR")
   local change="servant-$(date +%s)" params
   # Written by Node, so nothing in the team file is read as anything but its value. What isn't named keeps its value.
@@ -113,7 +115,10 @@ up() {
 }
 
 case "$what" in
-  up) up ;;
+  up)
+    # Said before anything else, because it opens the address to the internet: Servant then decides who gets in.
+    [[ "$(node "$here/settings.mjs" door "$team")" == cognito ]] || say "People sign in with Login.gov, in Servant. Cognito is not asked"
+    up ;;
   check) check ;;
   token)
     read -r -s -p "GitHub token for $(node "$here/settings.mjs" repos "$team") (not shown): " token; echo
@@ -124,6 +129,8 @@ case "$what" in
     on_instance "systemctl restart servant-broker; /usr/local/sbin/servant-update" ;;
   ask-model) on_instance "curl -sS -m 120 http://127.0.0.1:7001/model/v1/messages -d '{\"model\":\"$profile\",\"max_tokens\":50,\"messages\":[{\"role\":\"user\",\"content\":\"Reply with the one word: ready\"}]}'" ;;
   invite) on_instance "/usr/local/bin/servant invite $(quote "$@")" ;;
+  sign-in-certificate) on_instance "openssl x509 -in /srv/servant/data/sign-in.crt -noout -enddate; cat /srv/servant/data/sign-in.crt" ;;
+  sign-in-link) on_instance "/usr/local/bin/servant sign-in-link" ;;
   github)
     subject="$(get deploySubject)"; [[ -n "$subject" ]] || die 'add "deploySubject" to the team file and deploy once first (docs/aws.md)'
     command -v gh >/dev/null || die "the gh command is needed: https://cli.github.com"

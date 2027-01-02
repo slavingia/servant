@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { createBroker, eventStream, pushedRefs, toBedrock } from "./broker.mjs";
 import { clientAddress, createGate, createWho, keyAddress } from "./gate.mjs";
-import { agentHome, configure, problems, projectsOf } from "./settings.mjs";
+import { agentHome, configure, doorOf, problems, projectsOf } from "./settings.mjs";
 import { roleCredentials, sign } from "./sign.mjs";
 import { frame } from "./stand-ins.mjs";
 
@@ -98,6 +98,30 @@ test("the gate lets in the named people the load balancer signed for, and nobody
   assert.match(keyAddress("us-gov-west-1", "k"), /^https:\/\/s3-us-gov-west-1\.amazonaws\.com\//);
 });
 
+const LOGIN = { issuer: "https://idp.int.identitysandbox.gov/", clientId: "urn:gov:gsa:openidconnect.profiles:sp:sso:example:servant" };
+test("Cognito is off only while Servant's own sign-in is whole, in the team file, the gate and the template alike", async t => {
+  assert.equal(doorOf(example), "cognito"); assert.equal(doorOf({ ...example, signIn: LOGIN }), "servant"); assert.deepEqual(problems({ ...example, signIn: LOGIN }), []);
+  for (const [signIn, said] of [[{ ...LOGIN, issuer: "http://login.example" }, /issuer/], [{ issuer: LOGIN.issuer }, /clientId/], [{ ...LOGIN, allow: [] }, /allow is empty/], [{ ...LOGIN, requirePiv: "yes" }, /requirePiv/], [{}, /issuer/], [[], /an object/], [null, /an object/], [true, /an object/]]) {
+    assert.equal(doorOf({ ...example, signIn }), "cognito", JSON.stringify(signIn)); assert.match(problems({ ...example, signIn }).join(), said);
+  }
+  // "enabled": false would turn Servant's off; with the gate already open, nobody would be asked.
+  assert.equal(doorOf({ ...example, signIn: { ...LOGIN, enabled: false } }), "cognito"); assert.match(problems({ ...example, signIn: { ...LOGIN, enabled: false } }).join(), /take "signIn" out/);
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), "door-")); t.after(() => fs.rmSync(data, { recursive: true }));
+  const run = team => { configure({ team, publicUrl: "https://servant.example.gov", data, memoryGb: 16 }); return JSON.parse(fs.readFileSync(path.join(data, "config.json"), "utf8")).signIn; };
+  assert.deepEqual(run({ ...example, signIn: LOGIN }), { ...LOGIN, allow: example.people, keyFile: "sign-in.pem" }, "the people on the list, unless it says otherwise");
+  assert.deepEqual(run({ ...example, signIn: { ...LOGIN, allow: ["example.gov"] } }).allow, ["example.gov"]); assert.equal(run(example), undefined, "and it goes when the team file drops it");
+
+  const seen = [], upstream = http.createServer((req, res) => { seen.push(req); res.end("servant"); }); await listen(t, upstream);
+  const at = await listen(t, createGate({ who: async () => "", people: () => [], named: false, web: data, upstreamPort: upstream.address().port, log: quiet }));
+  for (const route of ["/v1/server", "/auth/callback?state=x", "/join"]) assert.equal((await fetch(at + route)).status, 200, route);
+  assert.equal((await fetch(`${at}/admin/people/remove`, { method: "POST" })).status, 404, "administration stays closed");
+  await fetch(`${at}/v1/x`, { headers: { "x-servant-admin": "1", "cf-connecting-ip": "127.0.0.1", "x-forwarded-for": "198.51.100.7" } }); assert.equal(seen.at(-1).headers["x-servant-admin"], undefined); assert.equal(seen.at(-1).headers["cf-connecting-ip"], "198.51.100.7");
+
+  const template = fs.readFileSync(path.join(HERE, "template.yaml"), "utf8");
+  assert.match(template, /  SignIn: \{ Type: String, Default: cognito, AllowedValues: \[cognito, servant\]/); assert.match(template, /  QuietRule:\n    Type: [\w:]+\n    Condition: AsksCognito\n/); assert.match(template, /- Fn::If:\n            - AsksCognito\n            - Type: authenticate-cognito/);
+  assert.doesNotMatch(template.split("  UserPool:\n")[1].split("  # ----- the front door")[0], /Condition: AsksCognito/, "the pool stays, so going back needs no new passwords");
+});
+
 test("the team file is checked in plain words, and becomes Servant's settings without undoing what was done in the app", t => {
   assert.deepEqual(problems(example), []);
   for (const [change, said] of [[{ people: [] }, /"people"/], [{ people: ["a.b@example.gov", "ab@example.gov"] }, /dots/], [{ model: "global.anthropic.claude-x" }, /United States/], [{ certificateArn: "arn:x" }, /either/], [{ stack: "Bad Name" }, /"stack"/], [{ token: "x" }, /doesn't belong/], [{ name: 'a"b' }, /"name"/]]) assert.match(problems({ ...example, ...change }).join("\n"), said);
@@ -162,7 +186,8 @@ esac
   const no = run([], { input: "n\n" }); assert.equal(no.code, 1); assert.match(no.out, /nothing was changed/); assert.match(calls(), /--change-set-type CREATE/); assert.doesNotMatch(calls(), /execute-change-set/);
   assert.deepEqual(JSON.parse(params().Team), example); assert.equal(params().FoundationModel, "anthropic.claude-opus-5-5"); assert.equal(params().AmiId, "ami-0123456789abcdef0"); assert.equal("Snapshot" in params(), false);
   fs.writeFileSync(log, ""); const again = run([], { input: "n\n", EXISTS: "REVIEW_IN_PROGRESS" }); assert.match(again.out, /nothing was changed/, "answering no the first time doesn't block the next try"); assert.match(calls(), /--change-set-type CREATE/); assert.equal(params().AmiId, "ami-0123456789abcdef0"); assert.equal("Snapshot" in params(), false);
-  fs.writeFileSync(log, ""); run([], { input: "n\n", EXISTS: "1" }); assert.match(calls(), /--change-set-type UPDATE/); assert.equal(params().AmiId, true, "an update keeps the image, or the instance would be replaced"); assert.equal(params().DataGb, true); assert.equal(params().DeploySubject, "", "a stack from before this parameter has no previous value for it");
+  fs.writeFileSync(log, ""); run([], { input: "n\n", EXISTS: "1" }); assert.match(calls(), /--change-set-type UPDATE/); assert.equal(params().AmiId, true, "an update keeps the image, or the instance would be replaced"); assert.equal(params().DataGb, true); assert.equal(params().SignIn, "cognito");
+  fs.writeFileSync(team, JSON.stringify({ ...example, signIn: LOGIN })); const open = run([], { input: "n\n", EXISTS: "1" }); assert.match(open.out, /Cognito is not asked/); assert.equal(params().SignIn, "servant"); fs.writeFileSync(team, JSON.stringify(example)); fs.writeFileSync(log, ""); run([], { input: "n\n", EXISTS: "1" }); assert.equal(params().DeploySubject, "", "a stack from before this parameter has no previous value for it");
   fs.writeFileSync(log, ""); run([], { EXISTS: "1", YES: "1" }); assert.match(calls(), /execute-change-set[\s\S]*create-tags --resources an-output --tags Key=servant-commit,Value=a{40}[\s\S]*send-command/, "a tag GitHub moved is put right before the update reads it");
   fs.writeFileSync(log, ""); const secret = `github_pat_${"x".repeat(40)}`, saved = run(["token"], { input: `${secret}\n`, EXISTS: "1" });
   assert.equal(saved.code, 0, saved.out); assert.equal(fs.readFileSync(path.join(dir, "secret"), "utf8"), secret); assert.ok(!saved.out.includes(secret) && !calls().includes(secret));

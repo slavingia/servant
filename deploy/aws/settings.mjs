@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // team.json, the one short file about a team, in three places:
 //   node settings.mjs check|get|line team.json    on your computer, for deploy.sh
+//   node settings.mjs door team.json              who asks people to sign in: "cognito", or "servant" with "signIn"
 //   node settings.mjs fetch                       on the server, as root: the stack's settings into /etc/servant
 //   node settings.mjs projects                    on the server: each project's id and repository, one a line
 //   node settings.mjs ruby                        on the server: the version of Ruby the team's projects need, if any
@@ -10,12 +11,23 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { call, roleCredentials } from "./sign.mjs";
+import { signInSettings } from "../../server/oidc.mjs";
 
 const EMAIL = /^[^\s@"'\\,]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/i, HOST = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/;
 const ETC = "/etc/servant", HOME = "/srv/servant", LIB = "/opt/servant/src/deploy/aws";
 
 /** The team's projects: one as "project", or several as "projects". */
 export const projectsOf = team => [...(team?.project ? [team.project] : []), ...(Array.isArray(team?.projects) ? team.projects : [])];
+
+/** Servant's own sign-in settings from the team's (docs/login-gov.md). The key is made on the server by install.sh. */
+const signInOf = team => ({ ...team.signIn, allow: team.signIn.allow ?? team.people, keyFile: "sign-in.pem" });
+const signInCheck = team => signInSettings({ publicUrl: `https://${team.domain}`, signIn: signInOf(team) });
+/** Who asks people to sign in. Servant only when its settings are whole: with any doubt, the load balancer still asks. */
+export function doorOf(team) {
+  if (!team?.signIn || typeof team.signIn !== "object" || Array.isArray(team.signIn)) return "cognito";
+  const set = signInCheck(team);
+  return set.on && !set.problem ? "servant" : "cognito";
+}
 
 /** What is wrong with a team file, in words; an empty list when nothing is. */
 export function problems(team) {
@@ -40,6 +52,15 @@ export function problems(team) {
     need(!project.workflow || project.workflow === "pr", '"project.workflow": only "pr" here. The server can open pull requests and can\'t push to main');
   }
   need(team.ruby === undefined || /^\d{1,2}\.\d{1,2}\.\d{1,2}$/.test(team.ruby), '"ruby": a whole version, such as "3.4.10"');
+  if (team.signIn !== undefined) {
+    const set = team.signIn, whole = !!set && typeof set === "object" && !Array.isArray(set);
+    need(whole, '"signIn": an object (docs/aws.md)');
+    if (whole) {
+      const extra = Object.keys(set).filter(k => !["issuer", "clientId", "allow", "name", "requirePiv", "acrValues"].includes(k));
+      need(!extra.length, `"signIn": "${extra[0]}" isn't a setting here. To go back to Cognito, take "signIn" out`);
+      const why = signInCheck(team).problem; need(!why, `"signIn": ${why}`);
+    }
+  }
   need(team.deploySubject === undefined || /^repo:[\w.@-]+\/[\w.@-]+:environment:[\w-]+$/.test(team.deploySubject), '"deploySubject": such as "repo:example-org/servant:environment:aws", with no wildcards');
   need(team.deployProvider === undefined || /^arn:[\w-]+:iam::\d{12}:oidc-provider\/token\.actions\.githubusercontent\.com$/.test(team.deployProvider), '"deployProvider": the ARN of the account\'s provider for token.actions.githubusercontent.com');
   for (const key of ["id", "repo"]) need(new Set(projects.map(p => String(p?.[key]).toLowerCase())).size === projects.length, `"projects": two have the same "${key}"`);
@@ -79,6 +100,8 @@ export function configure({ team, publicUrl, data, memoryGb }) {
     // A development server for a large app needs up to 3 GB. 4 GB is left for the system, the server and the agents.
     livePrototypes: { ...config.livePrototypes, max: team.previews ?? Math.max(1, Math.floor((memoryGb - 4) / 3)), idleMinutes: 20, marks: `${HOME}/marks`, gh: `${LIB}/bin/gh` },
     emailVerification: config.emailVerification ?? { enabled: false },
+    // The team file decides this one, both ways: the gate goes by it too (gate.mjs).
+    signIn: doorOf(team) === "servant" ? signInOf(team) : undefined,
     agent: { ...config.agent, command: "/opt/servant/mote/bin/mote", home: `${ETC}/person`, envFile: `${ETC}/agent.env`, cwd: `${HOME}/agent` },
   });
   if (!projects.length) return;
@@ -117,6 +140,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     let team; try { team = JSON.parse(fs.readFileSync(file, "utf8")); } catch (error) { console.error(`${file} could not be read: ${error.message}`); process.exit(1); }
     if (what === "check") { const wrong = problems(team); if (wrong.length) { console.error(`Fix these in ${file}:\n${wrong.map(w => `  - ${w}`).join("\n")}`); process.exit(1); } }
     else if (what === "get") { const value = key.split(".").reduce((v, k) => v?.[k], team); console.log(Array.isArray(value) ? value.join(",") : value ?? ""); }
+    else if (what === "door") console.log(doorOf(team));
     else if (what === "line") console.log(JSON.stringify(team));
     else if (what === "repos") console.log(projectsOf(team).map(p => p.repo).join(", "));
   }

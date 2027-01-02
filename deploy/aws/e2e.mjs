@@ -175,6 +175,23 @@ try {
   assert.match(await jo.say(joChat, "RUN: id -u"), new RegExp(`Output: ${uidOf(jo)}`)); assert.equal(uidOf(pat), before);
   step("installing again, with its user to make again, gives the agent back its files");
 
+  // 7. Servant asks people to sign in by itself ("signIn" in the team file): no name from the load balancer is needed.
+  const settings = JSON.parse(fs.readFileSync("/etc/servant/settings.json", "utf8"));
+  const turn = async signIn => {
+    fs.writeFileSync("/etc/servant/settings.json", JSON.stringify({ ...settings, team: { ...team, ...(signIn ? { signIn } : {}) } }));
+    sh("runuser", "-u", "servant", "--", "/usr/local/bin/node", "/opt/servant/src/deploy/aws/settings.mjs", "write");
+    await new Promise(resolve => spawn("systemctl", ["restart", "servant", "servant-gate"]).on("exit", resolve));
+    await until("the server is back", async () => (await (await fetch(`${url}/healthz`, { signal: AbortSignal.timeout(3000) })).text()) === "ready\n");
+  };
+  assert.match(sh("openssl", "x509", "-in", "/srv/servant/data/sign-in.crt", "-noout", "-subject"), /servant/); assert.equal(fs.statSync("/srv/servant/data/sign-in.pem").mode & 0o77, 0, "only the server reads its key");
+  const invite = sh("servant", "invite", "--fresh"); await turn({ issuer: "https://idp.int.identitysandbox.gov/", clientId: "example:servant" });
+  assert.equal((await nobody.raw("/")).status, 200); assert.equal((await nobody.raw("/admin/notify", { method: "POST" })).status, 404); assert.equal((await nobody.raw("/v1/me")).status, 426);
+  pat.email = ""; assert.match(JSON.stringify((await pat.call("GET", `/v1/chats/${patChat}/messages`)).messages), /Pat's own matter/, "a device that was signed in still is");
+  await assert.rejects(stranger.join(invite), /sign_in_required/); await assert.rejects(nobody.call("GET", "/v1/me"));
+  assert.match(sh("servant", "sign-in-link"), /\/join\?key=/);
+  await turn(); assert.equal((await nobody.raw("/")).status, 403); assert.equal("signIn" in JSON.parse(fs.readFileSync("/srv/servant/data/config.json", "utf8")), false);
+  step("with Login.gov in the team file Servant asks by itself, and without it the load balancer does again");
+
   const logs = sh("bash", "-c", "journalctl -u 'servant*' --no-pager"); for (const secret of Object.values(SECRETS)) assert.ok(!logs.includes(secret), "no secret is in the log");
   console.log("aws e2e: OK");
 } catch (error) {
