@@ -107,7 +107,7 @@ test("the message box draws the list over the conversation, not in the page betw
   assert.match(source, /keyboardShouldPersistTaps="always"/, "a tap on a row lands with the keyboard up");
   // Both lists only while the box has focus: a list over the messages does not stay when the person turns to them.
   assert.match(source, /const match = focused && !busy \? activeMention\(text, selection\) : null;/);
-  assert.match(source, /const slash = commands && focused && !busy && !onCancel \? slashMatches\(/);
+  assert.match(source, /const slash = commands && focused && !busy \? slashMatches\(/);
 });
 
 test("a screen reader in a browser hears the list and the option the keys are on", () => {

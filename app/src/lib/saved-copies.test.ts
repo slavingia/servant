@@ -107,3 +107,14 @@ test("a screen cache's device copy survives a live reset but not a delete, and n
   assert.equal(cache.peek("k3"), "three");
   savedCopies.useDisk(null);
 });
+
+test("what was kept of channels, direct messages and threads leaves the device the next time it is opened", async () => {
+  const files = new Map<string, Record<string, unknown>>([["a:u", { conversations: [["c", { posts: ["private words"] }]], threads: [["t", 1]], "conversation-list": [1], "agent-list": { mine: [], others: [] } }]]);
+  let write = () => {};
+  const copies = createSavedCopies(((run: () => void, ms: number) => { if (ms === 3000) write = run; return 0; }) as never, (() => {}) as never);
+  copies.useDisk({ read: async who => files.get(who) ?? null, write: async (who, data) => { files.set(who, data); }, remove: async who => { files.delete(who); } });
+  await copies.open("a:u");
+  write();
+  await copies.flush();
+  assert.deepEqual(files.get("a:u"), { "agent-list": { mine: [], others: [] } });
+});

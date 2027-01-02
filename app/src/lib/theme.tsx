@@ -51,9 +51,8 @@ export const headerTitleType = (wide: boolean) => {
 export const nameDirection = { writingDirection: "ltr" } as const;
 
 /** A browser and the Mac app draw the stack's header themselves, and give its title the width of the screen less
- *  52 points for whatever is on the right. Two links ("Files", "Details") are wider than that, so a long channel
- *  name ran under them. With this the links keep their width and the title takes what is left, ending in an
- *  ellipsis; Details has the whole name. A phone's header is the system's, which already does this. */
+ *  52 points for whatever is on the right. Two links are wider than that, so a long name ran
+ *  under them. With this the links keep their width and the title takes what is left, ending in an ellipsis. A phone's header is the system's, which already does this. */
 export const webHeaderLayout = { headerTitleContainerStyle: { flexShrink: 1 }, headerRightContainerStyle: { flexBasis: "auto", flexShrink: 0 } } as const;
 
 /** React Navigation's own text (a header's back label, the web stack's titles) in the app's typeface. */

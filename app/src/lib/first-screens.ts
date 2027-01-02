@@ -31,7 +31,7 @@ function answers(key: string, path: string[]): boolean {
 
 /**
  * The route files the first frame needs, from every file the router knows (`keys`, named as it names them:
- * "./(tabs)/channels.tsx"). `landing` is where "/" sends a signed-in person.
+ * "./(tabs)/agent.tsx"). `landing` is where "/" sends a signed-in person.
  */
 export function firstScreens(pathname: string, landing: string, keys: readonly string[]): string[] {
   const files = keys.filter(isScreenFile);

@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Account } from "./accounts-store.ts";
-import { ALL_FEATURES } from "./features.ts";
 import { reconcileAccountProfile } from "./session-profile.ts";
 
 const account: Account = {
   token: "test-token", serverKey: "test-key", serverUrl: "https://example.gov", serverName: "Team server",
   user: { id: "test-person", name: "Pat Tester", role: "member" },
-  features: ALL_FEATURES, theme: { primaryColor: "#0071BC" },
+  theme: { primaryColor: "#0071BC" },
 };
 
 test("profile refresh applies the server color and rename together without losing saved credentials", () => {
@@ -38,12 +37,11 @@ test("a theme refresh reconciles the other server metadata", () => {
   const latest = { ...account, banner: { message: "Old banner" } };
   const updated = reconcileAccountProfile(latest, {
     user: { id: account.user.id, name: "Jo Park" },
-    features: { channels: false }, theme: { primaryColor: "#663399" },
+    theme: { primaryColor: "#663399" },
     banner: { message: " New banner " }, recordsKept: true,
   });
   assert.equal(updated.user.name, "Jo Park");
   assert.equal(updated.user.role, "member");
-  assert.equal(updated.features?.channels, false);
   assert.deepEqual(updated.banner, { message: "New banner" });
   assert.equal(updated.recordsKept, true);
   assert.equal(updated.theme?.primaryColor, "#663399");

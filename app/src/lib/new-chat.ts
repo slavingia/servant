@@ -51,7 +51,7 @@ export async function sendWaitingToAgent(account: Account, message: WaitingMessa
   try {
     await sendMessage(account, id, message.text, e => {
       if (e.type === "sent" || (e.type === "turn" && (e.turn.accepted || e.turn.status === "queued"))) { taken = true; controller.abort(); }
-    }, controller.signal, undefined, files, message.requestId, message.agent?.forward?.id);
+    }, controller.signal, undefined, files, message.requestId);
   } catch (e) {
     if (!taken) throw e;
   }

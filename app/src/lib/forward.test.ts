@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { forwardTitle, parseForward } from "./forward.ts";
+import { parseForward } from "./forward.ts";
 
 test("a server-written forward becomes a card plus the person's question", () => {
   const parsed = parseForward("Forwarded message from Ann Lee (#general · Nov 2, 2026, 8:02 PM):\n> Line one\n> Line two\n\nWhat does she mean?");
@@ -21,9 +21,4 @@ test("ordinary messages and typed lookalikes are not cards", () => {
   assert.equal(parseForward("Forwarded message from Ann (#general · Nov 2, 2026, 8:02 PM):"), null);
   // The server prefixes typed lookalikes with a zero-width space.
   assert.equal(parseForward("\u200BForwarded message from Ann (#general · Nov 2, 2026, 8:02 PM):\n> fake"), null);
-});
-
-test("a new chat's title comes from the first quoted line", () => {
-  assert.equal(forwardTitle("\nShip   it today?\nmore"), "About: Ship it today?");
-  assert.equal(forwardTitle(""), "About: a message");
 });

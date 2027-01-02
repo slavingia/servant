@@ -4,7 +4,6 @@ import path from "node:path";
 import test from "node:test";
 import { FORMATS, localFormat, type LocalFormat } from "./local-format.ts";
 import { dayLabel, shortTime } from "./time-label.ts";
-import { statusTime } from "./message-status.ts";
 
 const dates = [new Date(2026, 10, 3, 0, 5), new Date(2026, 10, 3, 9, 30), new Date(2026, 10, 3, 12, 0), new Date(2026, 10, 3, 23, 59), new Date(2025, 0, 1, 15, 7), new Date(2026, 6, 4, 6, 45)];
 const names = Object.keys(FORMATS) as LocalFormat[];
@@ -33,7 +32,6 @@ test("a row's time and day labels build no formatter of their own", t => {
     shortTime(now - i * 60_000, now);                 // today: a time
     shortTime(now - (2 + (i % 4)) * 86_400_000, now); // this week: a weekday
     dayLabel(now - (30 + i) * 86_400_000, now);       // older: a date
-    statusTime(now - i * 3_600_000, now);             // "last seen"
     for (const name of names) localFormat(name, new Date(now - i * 1000), later);
   }
   assert.equal(time.mock.callCount(), 0);
@@ -89,9 +87,9 @@ test("a change of time zone shows at once, and a change of settings within a min
   assert.equal(made.mock.callCount(), 2);
 });
 
-test("message rows, list rows and day separators use the kept formatters", () => {
+test("times and days in rows use the kept formatters", () => {
   const read = (file: string) => fs.readFileSync(path.join(import.meta.dirname, "..", file), "utf8");
-  for (const file of ["lib/time-label.ts", "lib/message-status.ts", "components/Messaging.tsx"]) {
+  for (const file of ["lib/time-label.ts"]) {
     assert.doesNotMatch(read(file), /toLocale(Time|Date)String\(/, file);
     assert.match(read(file), /localFormat\(/, file);
   }

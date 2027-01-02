@@ -49,16 +49,14 @@ import { scopeOf, useWaitingForAgent, waitWithFiles } from "../../lib/use-offlin
 import { isUnreachable } from "../../lib/unreachable";
 import { api, sendMessage, ServerError, uploadPost, type Account, type Chat, type LiveState, type Person, type Project, type Message, type Upload } from "../../lib/server";
 import { useSession } from "../../lib/session";
-import { anyTalk, useFeatures } from "../../lib/features";
 import { useLiveActions } from "../../lib/live";
 import { useProjects } from "../../lib/projects-store";
 import { choiceKey, lastChatKey, choiceName, liveChoice, liveProjects, needsNewChat, newChatOptions, remembered } from "../../lib/new-chat-choice";
 import { getItem, setItem } from "../../lib/storage";
-import { forwardTitle, parseForward, type ForwardCard } from "../../lib/forward";
+import { parseForward, type ForwardCard } from "../../lib/forward";
 import { AppIcon, type AppIconName } from "../../components/AppIcon";
 import { SkeletonRows } from "../../components/Skeleton";
 import { useStaleDim } from "../../components/StaleDim";
-import { ForwardSheet, type ForwardTarget } from "../../components/ForwardSheet";
 import * as Clipboard from "expo-clipboard";
 import { headerTitleType, radius, space, typography, useTheme, createThemedStyles, linkUnderline, pressedDim } from "../../lib/theme";
 import { useWideLayout } from "../../lib/layout";
@@ -68,7 +66,7 @@ const rowKey = (row: { id: string }) => row.id;
 /** When the newest stored message was sent. */
 const newestAt = (rows: readonly Message[]) => Math.max(0, ...rows.filter(m => !/^draft_/.test(m.id) && typeof m.at === "number").map(m => m.at as number));
 
-type Row = Message & { waitingForAgent?: boolean; offlineWaiting?: boolean; queuedTurn?: AgentTurn; agentWorking?: boolean; pending?: boolean; failed?: boolean; localId?: string; uploads?: Upload[]; forwardPreview?: ForwardCard | null };
+type Row = Message & { waitingForAgent?: boolean; offlineWaiting?: boolean; queuedTurn?: AgentTurn; agentWorking?: boolean; pending?: boolean; failed?: boolean; localId?: string; uploads?: Upload[] };
 
 export default function ChatScreen() {
   const { id, readOnly, mine } = useLocalSearchParams<{ id: string; readOnly?: string; mine?: string }>();
@@ -219,7 +217,7 @@ function OptionsSheet({ id, title, onRename, projectId, onProject, onClose, onLe
             </Radio>)}
           </View> : null}
         </> : null}
-        <Pressable testID="open-files" accessibilityRole="button" onPress={() => { onClose(); router.push({ pathname: "/files", params: { kind: "chat", id, title } }); }} style={({ pressed }) => [styles.menuAction, pressed && pressedDim]}><Text style={styles.menuActionText}>Files</Text></Pressable>
+        <Pressable testID="open-files" accessibilityRole="button" onPress={() => { onClose(); router.push({ pathname: "/files", params: { id, title } }); }} style={({ pressed }) => [styles.menuAction, pressed && pressedDim]}><Text style={styles.menuActionText}>Files</Text></Pressable>
         <Pressable testID="export-chat" accessibilityRole="button" accessibilityHint="Saves the whole chat as a Word document you can send to someone" accessibilityState={{ busy: exporting, disabled: exporting }} disabled={exporting} onPress={() => void exportWord()} style={({ pressed }) => [styles.menuAction, styles.projectLine, pressed && pressedDim]}>
           <Text style={styles.menuActionText}>Export as Word document</Text>
           {exporting ? <ActivityIndicator size="small" color={colors.muted} /> : null}
@@ -234,7 +232,7 @@ function OptionsSheet({ id, title, onRename, projectId, onProject, onClose, onLe
 function ChatConversation({ account, theirs }: { account: Account; /** Someone else started it. */ theirs: boolean }) {
   const styles = useStyles();
   const { colors } = useTheme();
-  const { id, title, author, compose, ask, forward, forwardAuthor, forwardWhere, forwardText, forwardFiles } = useLocalSearchParams<{ id: string; title?: string; author?: string; compose?: string; ask?: string; forward?: string; forwardAuthor?: string; forwardWhere?: string; forwardText?: string; forwardFiles?: string }>();
+  const { id, title, author, compose, ask } = useLocalSearchParams<{ id: string; title?: string; author?: string; compose?: string; ask?: string }>();
   const { setAccount } = useSession();
   const { refreshAgent } = useLiveActions();
   // What this chat showed the last time it was open (lib/chat-cache.ts): its messages, the "Worked for" lines
@@ -257,9 +255,6 @@ function ChatConversation({ account, theirs }: { account: Account; /** Someone e
   // The kept copy shows at once, dimmed a little until the fresh one arrives (not a new, empty chat).
   const [stale, setStale] = useState(!!kept?.messages?.length);
   const staleDim = useStaleDim(stale);
-  // A message brought here with "Ask the agent", until it's sent or removed.
-  const [pendingForward, setPendingForward] = useState<string | null>(forward || null);
-  const forwardFileCount = Number(forwardFiles) || 0;
   const [messages, setMessages] = useState<Row[] | null>(kept?.messages ?? null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -296,8 +291,6 @@ function ChatConversation({ account, theirs }: { account: Account; /** Someone e
   const [commandNote, setCommandNote] = useState<string | null>(null);
   const [heading, setHeading] = useState(title && title !== "New chat" ? title : kept?.info?.title || "New chat");
   const [showTitle, setShowTitle] = useState(false);
-  const [forwarding, setForwarding] = useState<ForwardTarget | null>(null);
-  const features = useFeatures();
   const [options, setOptions] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [projectId, setProjectId] = useState<string | null>(kept?.info?.projectId ?? null);
@@ -386,19 +379,16 @@ function ChatConversation({ account, theirs }: { account: Account; /** Someone e
     if (!canWrite) { void refreshAgent(); return; }
     api.readChat(account, id).then(() => refreshAgent(), () => { lastReadReply.current = null; });
   }, [account, id, newestReply, refreshAgent, canWrite]);
-  const delivery = useRef<{ text: string; uploads: Upload[]; id: string; forward?: string | null } | null>(null);
+  const delivery = useRef<{ text: string; uploads: Upload[]; id: string } | null>(null);
   // Messages written while the server couldn't be reached (lib/offline-sends.ts). They go out by themselves; once one
   // is in, the conversation and its turns are read again so the reply shows here.
   const waitingOffline = useWaitingForAgent(account, String(id), useStableCallback(() => { void refreshNow.current(false, true); }));
   const waitOffline = async (text: string, requestId: string, attachments: readonly Upload[] = []): Promise<boolean> => {
     const chatId = String(id);
-    const forwarding = pendingForward ? { id: pendingForward, author: forwardAuthor || "Someone", where: forwardWhere || "", text: forwardText || "", ...(forwardFileCount ? { files: forwardFileCount } : {}) } : undefined;
     // A chat started while offline is made first, with what it was started with (its project and kind).
     const started = chatBeingMade(account, chatId) ? chatStartedWith(account, chatId) ?? {} : undefined;
     const projectName = started?.projectId ? projects?.list.find(p => p.id === started.projectId)?.name : undefined;
-    const waits = await waitWithFiles({ requestId, scope: scopeOf(account), conversationId: chatId, threadRoot: null, text, user: { id: account.user.id, name: account.user.name }, agent: { ...(started ? { newChat: started, ...(projectName ? { projectName } : {}) } : {}), ...(forwarding ? { forward: forwarding } : {}) } }, attachments);
-    if (waits && forwarding) setPendingForward(null);
-    return waits;
+    return waitWithFiles({ requestId, scope: scopeOf(account), conversationId: chatId, text, user: { id: account.user.id, name: account.user.name }, agent: started ? { newChat: started, ...(projectName ? { projectName } : {}) } : {} }, attachments);
   };
 
   const load = useCallback(() => {
@@ -597,16 +587,15 @@ function ChatConversation({ account, theirs }: { account: Account; /** Someone e
   const queue = async (body: string, attachments: Upload[], later: boolean) => {
     // Same draft retried after an uncertain send reuses its key: no duplicate.
     const previous = delivery.current;
-    if (!previous || previous.text !== body || previous.uploads.length !== attachments.length || previous.forward !== pendingForward) {
-      delivery.current = { text: body, uploads: attachments, id: randomUUID(), forward: pendingForward };
+    if (!previous || previous.text !== body || previous.uploads.length !== attachments.length) {
+      delivery.current = { text: body, uploads: attachments, id: randomUUID() };
     }
-    const forwarding = pendingForward ?? undefined;
     const requestId = delivery.current!.id;
     const controller = new AbortController();
-    const join = !later && joinsReply(turn, body, attachments.length + (forwarding ? forwardFileCount : 0));
+    const join = !later && joinsReply(turn, body, attachments.length);
     // Shown as joining from the start when the server has said this reply takes messages. An older server
-    // doesn't say, and a forward may carry files, so those wait for the answer.
-    const sure = join && turn?.canSteer === true && !forwarding;
+    // doesn't say, so it waits for the answer.
+    const sure = join && turn?.canSteer === true;
     const taken: { turn?: AgentTurn } = {};
     try {
       const ready = await uploadDocuments(attachments);
@@ -617,7 +606,7 @@ function ChatConversation({ account, theirs }: { account: Account; /** Someone e
           setWaiting(w => w.some(t => t.id === e.turn.id) ? w : [...w, { ...e.turn, steerRequested: sure }]);
           controller.abort();
         }
-      }, controller.signal, setAccount, ready, requestId, forwarding, confirmPii, mentionedPeople(body, here)));
+      }, controller.signal, setAccount, ready, requestId, confirmPii, mentionedPeople(body, here)));
     } catch (e) {
       setUploadProgress(null);
       if (e instanceof PiiDeclined) return false;
@@ -630,7 +619,6 @@ function ChatConversation({ account, theirs }: { account: Account; /** Someone e
     refused.current = false;
     setSendError(null);
     delivery.current = null;
-    if (taken.turn && forwarding) setPendingForward(null);
     if (taken.turn && join) void joinReply(taken.turn, sure);
     else void refreshTurns();
     return !!taken.turn;
@@ -638,7 +626,7 @@ function ChatConversation({ account, theirs }: { account: Account; /** Someone e
 
   // Commands typed in an agent chat (/archive, /stop, /new …). Returns true when handled, null for ordinary text.
   const runCommand = async (text: string): Promise<boolean | null> => {
-    const cmd = parseSlash(text, false, true, features);
+    const cmd = parseSlash(text);
     if (!cmd) return null;
     setActionError(null); setCommandNote(null);
     try {
@@ -652,10 +640,9 @@ function ChatConversation({ account, theirs }: { account: Account; /** Someone e
         case "stop":
           if (!turn?.canStop) { setCommandNote("The agent isn't replying right now"); return true; }
           await stop(); return true;
-        case "new": router.push("/new-message"); return true;
-        case "browse": router.push("/browse"); return true;
+        case "new": router.push(wide ? "/agent" : "/new"); return true;
         case "people": router.push("/members"); return true;
-        case "help": setCommandNote(helpText(false, true, features)); return true;
+        case "help": setCommandNote(helpText()); return true;
       }
     } catch (e) { setActionError(e instanceof Error ? e.message : `Couldn't run /${cmd.name}`); return false; }
     return null;
@@ -673,7 +660,7 @@ function ChatConversation({ account, theirs }: { account: Account; /** Someone e
     void command.then(handled => handled !== null ? settle(handled) : deliver(text, attachments, () => settle(true), how === "queue").then(settle, () => settle(false)), () => settle(false));
   });
 
-  // A message typed somewhere else to start this chat (the Log's message box) is sent once the chat is open, then
+  // A message typed somewhere else to start this chat is sent once the chat is open, then
   // dropped from the address so coming back to the chat does not send it again.
   // What was written on the New chat page is sent the same way, with its files. If it can't be, its words are in this
   // chat's message box, which is drawn again to show them.
@@ -695,7 +682,7 @@ function ChatConversation({ account, theirs }: { account: Account; /** Someone e
 
   const deliver = async (text: string, attachments: Upload[], onAccepted: () => void, later = false) => {
     const body = text.trim();
-    if ((!body && !attachments.length && !pendingForward) || messages === null || loadError) return false;
+    if ((!body && !attachments.length) || messages === null || loadError) return false;
     // Something written earlier is still waiting to go out: this one goes after it.
     if (waitingOffline.length && await waitOffline(body, newRequestId(), attachments)) { onAccepted(); return true; }
     if (busy || activeAgentTurn(turn)) return await queue(body, attachments, later);
@@ -707,17 +694,15 @@ function ChatConversation({ account, theirs }: { account: Account; /** Someone e
     // Retain the key after an uncertain delivery; an unchanged draft can be
     // retried without starting another Mac-owned turn.
     const previous = delivery.current;
-    if (!previous || previous.text !== body || previous.uploads.length !== attachments.length || previous.forward !== pendingForward
+    if (!previous || previous.text !== body || previous.uploads.length !== attachments.length
       || previous.uploads.some((upload, i) => upload.name !== attachments[i]?.name || upload.data !== attachments[i]?.data)) {
-      delivery.current = { text: body, uploads: attachments, id: randomUUID(), forward: pendingForward };
+      delivery.current = { text: body, uploads: attachments, id: randomUUID() };
     }
-    const forwarding = pendingForward ?? undefined;
-    const forwardPreview: ForwardCard | null = forwarding ? { author: forwardAuthor || "Someone", where: forwardWhere || "", when: "", quote: forwardText || "" } : null;
     const requestId = delivery.current!.id;
     const stamp = Date.now();
     const mineKey = `u${stamp}`;
     const replyKey = `a${stamp}`;
-    const mine: Row = { id: mineKey, localId: mineKey, role: "user", text: body, at: stamp, pending: true, uploads: attachments, forwardPreview, postedBy: me };
+    const mine: Row = { id: mineKey, localId: mineKey, role: "user", text: body, at: stamp, pending: true, uploads: attachments, postedBy: me };
     const reply: Row = { id: replyKey, localId: replyKey, role: "assistant", text: "", pending: true, at: stamp };
     setMessages((m) => [...(m ?? []), mine, reply]);
     const controller = new AbortController();
@@ -735,8 +720,7 @@ function ChatConversation({ account, theirs }: { account: Account; /** Someone e
       if (accepted) return;
       accepted = true;
       onAccepted();
-      if (heading === "New chat") setHeading(body ? body.replace(/\s+/g, " ").slice(0, 60) : forwarding ? forwardTitle(forwardText || "") : (attachments[0]?.name || "New chat").replace(/\s+/g, " ").slice(0, 60));
-      if (forwarding) setPendingForward(null);
+      if (heading === "New chat") setHeading(body ? body.replace(/\s+/g, " ").slice(0, 60) : (attachments[0]?.name || "New chat").replace(/\s+/g, " ").slice(0, 60));
       setMessages((m) => (m ?? []).map((r) => r.localId === mineKey ? { ...r, pending: false } : r));
     };
     try {
@@ -776,7 +760,6 @@ function ChatConversation({ account, theirs }: { account: Account; /** Someone e
         setAccount,
         ready,
         requestId,
-        forwarding,
         confirmPii,
         mentionedPeople(body, here),
       ));
@@ -829,7 +812,7 @@ function ChatConversation({ account, theirs }: { account: Account; /** Someone e
     refused.current = false;
     setSendError(null); setActionError(null);
     const previous = delivery.current;
-    if (!previous || previous.text !== body || previous.uploads.length !== attachments.length || previous.forward !== null) delivery.current = { text: body, uploads: attachments, id: randomUUID(), forward: null };
+    if (!previous || previous.text !== body || previous.uploads.length !== attachments.length) delivery.current = { text: body, uploads: attachments, id: randomUUID() };
     const requestId = delivery.current!.id, key = `u${Date.now()}`;
     const row: Row = { id: key, localId: key, role: "user", text: body, at: Date.now(), pending: true, uploads: attachments, postedBy: me };
     setMessages(m => [...(m ?? []), row]);
@@ -851,7 +834,7 @@ function ChatConversation({ account, theirs }: { account: Account; /** Someone e
   };
   // What is sent from the box: to the agent, or to the people here. A command and "/queue" are always the agent's.
   const write = async (text: string, attachments: Upload[] = [], how?: "queue") => {
-    const toPeople = withOthers && !pendingForward && how !== "queue" && !text.trim().startsWith("/") && !agentAnswers({ text, people: here, off: quiet, chosen });
+    const toPeople = withOthers && how !== "queue" && !text.trim().startsWith("/") && !agentAnswers({ text, people: here, off: quiet, chosen });
     const sent = await (toPeople ? tell(text.trim(), attachments) : send(text, attachments, how));
     if (sent && mounted.current) { setChosen(null); setTyped(""); }
     return sent;
@@ -923,17 +906,12 @@ function ChatConversation({ account, theirs }: { account: Account; /** Someone e
   // the list draws the row that changed, not every message, when the agent takes a step or the turns are looked at.
   const data = useMemo(() => {
     const waitingRow = (t: AgentTurn): Row => ({ id: `queued_${t.id}`, role: "user", text: t.text || "Attachment", at: t.createdAt, queuedTurn: t, postedBy: t.by ?? me });
-    const offlineRow = (m: WaitingMessage): Row => {
-      const forward = m.agent?.forward;
-      return { id: `offline_${m.requestId}`, role: "user", text: m.text, at: m.createdAt, offlineWaiting: true, postedBy: me,
-        ...(m.files?.length ? { attachments: m.files.map((f, i) => ({ id: waitingFileId(m.requestId, i), ...f })) } : {}),
-        ...(forward ? { forwardPreview: { author: forward.author, where: forward.where, when: "", quote: forward.text } } : {}) };
-    };
+    const offlineRow = (m: WaitingMessage): Row => ({ id: `offline_${m.requestId}`, role: "user", text: m.text, at: m.createdAt, offlineWaiting: true, postedBy: me,
+        ...(m.files?.length ? { attachments: m.files.map((f, i) => ({ id: waitingFileId(m.requestId, i), ...f })) } : {}) });
     return inOrder<Row>([...withoutContextSummaries(messages ?? []), ...(firstRow ? [firstRow] : []), ...waitingOffline.map(offlineRow)], sentMeanwhile.filter(t => t.steerRequested).map(waitingRow), workingRow,
       sentMeanwhile.filter(t => !t.steerRequested).map(waitingRow), row => row.role === "assistant" && !!row.pending).reverse();
   }, [messages, firstRow, sentMeanwhile, workingRow, waitingOffline, me]);
   const onUnqueue = useStableCallback((target: AgentTurn) => { void unqueue(target); });
-  const canForward = anyTalk(features) && (!readOnly || info?.shared === true);
   const activeTurn = turn && activeAgentTurn(turn) ? turn : null;
   // A reaction shows at once and is put back if the server says no.
   const onReact = useStableCallback((messageId: string, emoji: string, active: boolean) => {
@@ -946,10 +924,10 @@ function ChatConversation({ account, theirs }: { account: Account; /** Someone e
     const working = item.role !== "user" && item.pending;
     // The reply this phone just followed to its end has its turn at hand before the next look at the list.
     const work = item.role !== "user" && !working ? worked.get(item.id) ?? (turn?.messageId === item.id && workedFor(turn) ? turn : undefined) : undefined;
-    return <ChatRow item={item} chatId={String(id)} me={me} starter={starter} names={names} wide={wide} canForward={canForward} work={work} stopped={stops.get(item.id)} settle={work?.id === watched}
+    return <ChatRow item={item} me={me} starter={starter} names={names} wide={wide} work={work} stopped={stops.get(item.id)} settle={work?.id === watched}
       turn={working ? activeTurn : null} status={working && !item.agentWorking ? status : null} uploadProgress={item.uploads?.length && item.pending ? uploadProgress : null}
-      onForward={setForwarding} onUnqueue={onUnqueue} loadSteps={loadSteps} onReact={canWrite ? onReact : undefined} />;
-  }, [worked, stops, turn, watched, activeTurn, status, uploadProgress, id, me, starter, names, wide, canForward, onUnqueue, loadSteps, canWrite, onReact]);
+      onUnqueue={onUnqueue} loadSteps={loadSteps} onReact={canWrite ? onReact : undefined} />;
+  }, [worked, stops, turn, watched, activeTurn, status, uploadProgress, me, starter, names, wide, onUnqueue, loadSteps, canWrite, onReact]);
   const chatEmpty = messages?.length === 0 && !firstRow && loadError ? (
     <View style={styles.empty}>
       <Text accessibilityRole="header" style={styles.emptyTitle}>Couldn't load this chat</Text>
@@ -999,7 +977,7 @@ function ChatConversation({ account, theirs }: { account: Account; /** Someone e
     </View>
   </View>;
   return (
-    <MediaGalleryProvider key={id} scope={{ kind: "chat", id }} items={media}>
+    <MediaGalleryProvider key={id} chatId={id} items={media}>
     {piiDialog}
     <View style={styles.root}>
       <Stack.Screen options={{ title: heading, headerTitle: titleButton(showTitle, setShowTitle, headerLinks.length, project), ...chatHeader(headerLinks, colors.ink) }} />
@@ -1056,17 +1034,10 @@ function ChatConversation({ account, theirs }: { account: Account; /** Someone e
         )}
         </View>
         <View style={wide && styles.column}>
-        {forwarding ? <ForwardSheet target={forwarding} onClose={() => setForwarding(null)} /> : null}
         {sendError ? <Text accessibilityRole="alert" style={styles.sendError}>{sendError}</Text> : null}
         {turn && ['cancelled', 'interrupted', 'failed'].includes(turn.status) && !(stops.has(`draft_${turn.id}`) && messages?.some(m => m.id === `draft_${turn.id}`)) ? <View style={styles.turnStatus}><Text accessibilityLiveRegion="polite" style={[styles.turnLabel, styles.turnCopy]}>{agentTurnLabel(turn)}</Text>{canWrite && canRetry(turn) && !waiting.length && !busy ? <Button compact kind="secondary" label="Try again" accessibilityLabel="Ask the agent again" busy={actionBusy} onPress={() => void retry()} /> : null}</View> : null}
         {actionError ? <Text accessibilityRole="alert" style={styles.sendError}>{actionError}</Text> : null}
         {commandNote ? <Text accessibilityLiveRegion="polite" selectable style={styles.commandNote} onPress={() => setCommandNote(null)}>{commandNote}</Text> : null}
-        {pendingForward && messages !== null && !loadError ? <View testID="forward-draft" style={styles.forwardDraft}>
-          <View style={styles.forwardDraftCopy}>
-            <ForwardBlock card={{ author: forwardAuthor || "Someone", where: forwardWhere || "", when: "", quote: forwardText || "" }} files={forwardFileCount} lines={3} />
-          </View>
-          <IconButton icon="close" label="Don't forward this message" onPress={() => setPendingForward(null)} />
-        </View> : null}
         {showAbout ? <View style={styles.aboutRow}>
           <View style={styles.pills}>
           <Pressable testID="chat-about" accessibilityRole="button" accessibilityLabel={`About: ${aboutName}`} accessibilityHint="Change what this chat is about: a project, or its app running beside the chat"
@@ -1081,8 +1052,8 @@ function ChatConversation({ account, theirs }: { account: Account; /** Someone e
           </View>
           {aboutError ? <Text accessibilityRole="alert" style={styles.aboutError}>{aboutError}</Text> : null}
         </View> : null}
-        {messages !== null && !loadError ? <>{canWrite ? <Composer key={boxes} draftKey={`chat:${id}`} autoFocus={compose === "1"} commands={{ channel: false, agent: true }} placeholder={pendingForward ? "Message (optional)" : !withOthers ? "Message the agent" : answers ? "Ask the agent, or @ someone" : "Message people here"} onSend={write} allowFileAttachments={false} allowDocuments canSendEmpty={!!pendingForward}
-          members={here} me={me.id} mentionAgent={withOthers} onTyping={withOthers ? setTyped : undefined} chips={withOthers && !pendingForward ? <AnswersChip on={answers} onPress={flipAnswers} /> : undefined}
+        {messages !== null && !loadError ? <>{canWrite ? <Composer key={boxes} draftKey={`chat:${id}`} autoFocus={compose === "1"} commands placeholder={!withOthers ? "Message the agent" : answers ? "Ask the agent, or @ someone" : "Message people here"} onSend={write}
+          members={here} me={me.id} mentionAgent={withOthers} onTyping={withOthers ? setTyped : undefined} chips={withOthers ? <AnswersChip on={answers} onPress={flipAnswers} /> : undefined}
           holdToQueue={answers && (busy || activeAgentTurn(turn))} onStop={stoppable ? () => { void stop(); } : undefined} />
           : info ? <Text testID="read-only" style={styles.readOnlyNote}>{whyReadOnly(info, me)}</Text> : null}</> : null}
         </View>
@@ -1111,7 +1082,7 @@ function AnswersChip({ on, onPress }: { on: boolean; onPress: () => void }) {
 // One message in an agent chat. Memoized, and given only what it shows, so a step of the reply in progress,
 // a look at the turns or a keystroke draws the row being written again and no other.
 type ChatRowProps = {
-  item: Row; chatId: string; me: { id: string; name: string }; canForward: boolean; wide: boolean;
+  item: Row; me: { id: string; name: string }; wide: boolean;
   /** Who started the chat: a message that names no one else is theirs. */
   starter: { id?: string; name: string };
   /** Names drawn in blue when a message says them (lower case, with the @). */
@@ -1124,7 +1095,7 @@ type ChatRowProps = {
   turn: AgentTurn | null; status: string | null;
   /** Only for a message whose files are still going up. */
   uploadProgress: string | null;
-  onForward: (target: ForwardTarget) => void; onUnqueue: (turn: AgentTurn) => void; loadSteps: (turnId: string) => Promise<AgentStep[]>;
+  onUnqueue: (turn: AgentTurn) => void; loadSteps: (turnId: string) => Promise<AgentStep[]>;
   /** Left out where the person can only read the chat. */
   onReact?: (messageId: string, emoji: string, active: boolean) => void;
 };
@@ -1135,7 +1106,7 @@ function toggled(reactions: Message["reactions"], emoji: string, userId: string,
   if (active && !list.some(r => r.emoji === emoji)) list.push({ emoji, userIds: [userId] });
   return list.filter(r => r.userIds.length > 0);
 }
-const ChatRow = memo(function ChatRow({ item, chatId, me, starter, names, wide, canForward, work, stopped, settle, turn, status, uploadProgress, onForward, onUnqueue, loadSteps, onReact }: ChatRowProps) {
+const ChatRow = memo(function ChatRow({ item, me, starter, names, wide, work, stopped, settle, turn, status, uploadProgress, onUnqueue, loadSteps, onReact }: ChatRowProps) {
   const styles = useStyles();
   const mine = item.role === "user";
   const working = !mine && item.pending;
@@ -1146,7 +1117,7 @@ const ChatRow = memo(function ChatRow({ item, chatId, me, starter, names, wide, 
   const byOther = mine && person.id !== me.id;
   // Only a stored message takes a reaction, not one still being written or sent.
   const react = onReact && /^msg_/.test(item.id) && !item.pending && !item.failed && !queued ? (emoji: string, active: boolean) => onReact(item.id, emoji, active) : undefined;
-  return <MessageActions item={item} author={person.name} canForward={!queued && !item.pending && !item.failed && !item.offlineWaiting && canForward} onForward={onForward} chatId={chatId}
+  return <MessageActions item={item} author={person.name}
     label={mine ? `${byOther ? `${person.name}'s` : "Your"} message${queued ? (queued.steerRequested ? ", being added to the current reply" : ", waiting for the current reply") : item.offlineWaiting ? ", waiting to send" : item.pending ? ", not yet received" : ""}` : "Agent response"} style={[styles.message, wide && styles.messageWide, item.failed && styles.failed, item.pending && mine && styles.unconfirmed, queued && styles.queuedMessage]}>
     <Avatar name={person.name} agent={!mine} userId={person.id} size={34} />
     <View style={styles.messageCopy}>
@@ -1155,7 +1126,7 @@ const ChatRow = memo(function ChatRow({ item, chatId, me, starter, names, wide, 
         {working && turn?.by ? <Text style={styles.time}>answering {turn.by.name.split(" ")[0]}</Text> : Number.isFinite(timestamp) ? <Text style={styles.time}>{when(timestamp)}</Text> : null}
       </View>
       {work ? <AgentWorked turn={work} load={loadSteps} settle={settle} /> : null}
-      {mine && !working ? (item.text || item.forwardPreview ? <View style={styles.said}><ForwardedText item={item} names={names} /></View> : null) : !working && item.text ? <MessageText inMenuBubble text={withoutOldPreview(item.text)} failed={item.failed} /> : null}
+      {mine && !working ? (item.text ? <View style={styles.said}><ForwardedText item={item} names={names} /></View> : null) : !working && item.text ? <MessageText inMenuBubble text={withoutOldPreview(item.text)} failed={item.failed} /> : null}
       {!working && !item.failed ? tweetIds(item.text || "").map(id => <TweetEmbed key={id} id={id} />) : null}
       {!working && !item.failed ? mediaEmbeds(item.text || "").map(embed => <MediaEmbed key={embed.key} embed={embed} />) : null}
       {!working && item.attachments?.length ? <Attachments files={item.attachments} /> : null}
@@ -1183,25 +1154,23 @@ const ChatRow = memo(function ChatRow({ item, chatId, me, starter, names, wide, 
   </MessageActions>;
 });
 
-// Touch and hold a message (or ••• on the web) to copy it or forward it to a channel or DM.
-function MessageActions({ item, author, chatId, canForward, onForward, label, style, children }: { item: Row; author: string; chatId: string; canForward: boolean; onForward: (t: ForwardTarget) => void; label: string; style: object; children: ReactNode }) {
+// Touch and hold a message (or ••• on the web) to copy it.
+function MessageActions({ item, author, label, style, children }: { item: Row; author: string; label: string; style: object; children: ReactNode }) {
   const styles = useStyles();
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
   const [selecting, setSelecting] = useState(false);
   const text = (item.role === "user" ? parseForward(item.text)?.rest ?? item.text : item.text) || "";
-  const forwardable = canForward && /^msg_/.test(item.id) && (!!item.text || !!item.attachments?.length);
-  const available = forwardable || !!text;
+  const available = !!text;
   const show = () => { if (available) { setCopied(null); setSelecting(false); setOpen(true); } };
-  const forward = () => { setOpen(false); onForward({ chatId, messageId: item.id, author, text: text.replace(/\n?PREVIEW:\s*https?:\/\/\S+\s*$/, ""), files: item.attachments?.length ?? 0 }); };
   const plain = text ? plainText(text, { chat: item.role === "user" }) : "";
   const copy = async (what = text) => {
     try { setCopied(await Clipboard.setStringAsync(what) ? "Copied" : "Couldn't copy"); } catch { setCopied("Couldn't copy"); }
   };
   return <>
     <Pressable onLongPress={show} delayLongPress={400} accessible={false} style={({ pressed }) => [style, pressed && pressedDim]}>
-      <View accessible accessibilityLabel={label} accessibilityHint={available ? forwardable ? "Touch and hold to copy or forward" : "Touch and hold to copy" : undefined}
-        accessibilityActions={available ? [{ name: "activate", label: forwardable ? "Copy or forward" : "Copy" }] : undefined} onAccessibilityAction={show} style={styles.actionsRow}>
+      <View accessible accessibilityLabel={label} accessibilityHint={available ? "Touch and hold to copy" : undefined}
+        accessibilityActions={available ? [{ name: "activate", label: "Copy" }] : undefined} onAccessibilityAction={show} style={styles.actionsRow}>
         {children}
       </View>
       {available && Platform.OS === "web" ? <Pressable testID={`message-actions-${item.id}`} accessibilityRole="button" accessibilityLabel={`Actions for ${author}'s message`} onPress={show} style={({ pressed }) => [styles.more, pressed && pressedDim]}><Text style={styles.moreText}>•••</Text></Pressable> : null}
@@ -1214,7 +1183,6 @@ function MessageActions({ item, author, chatId, canForward, onForward, label, st
           {selecting ? <ScrollView style={styles.selectScroll}>
             <SelectableText testID="message-selectable-text" style={styles.selectableText}>{text}</SelectableText>
           </ScrollView> : <>
-            {forwardable ? <Pressable testID="message-forward" accessibilityRole="button" onPress={forward} style={({ pressed }) => [styles.menuAction, pressed && pressedDim]}><Text style={styles.menuActionText}>Forward</Text></Pressable> : null}
             {text ? <Pressable testID="message-copy" accessibilityRole="button" onPress={() => { void copy(); }} style={({ pressed }) => [styles.menuAction, pressed && pressedDim]}><Text style={styles.menuActionText}>Copy</Text></Pressable> : null}
             {text && plain !== text ? <Pressable testID="message-copy-plain" accessibilityRole="button" accessibilityHint="Copies the words without bold, headings or other formatting marks" onPress={() => { void copy(plain); }} style={({ pressed }) => [styles.menuAction, pressed && pressedDim]}><Text style={styles.menuActionText}>Copy as plain text</Text></Pressable> : null}
             {copied ? <Text accessibilityRole="alert" style={styles.menuStatus}>{copied}</Text> : null}
@@ -1228,11 +1196,11 @@ function MessageActions({ item, author, chatId, canForward, onForward, label, st
   </>;
 }
 
-// Your message, with a forwarded channel/DM message shown as a card.
+// Your message. One that was forwarded to the agent from a conversation, before chats were all there is, shows it as a card.
 function ForwardedText({ item, names }: { item: Row; names: Set<string> }) {
   const styles = useStyles();
   const words = (text: string) => names.size && text.includes("@") ? mentionParts(text, names).map((part, i) => part.mention ? <Text key={i} style={styles.mention}>{part.text}</Text> : part.text) : text;
-  const parsed = item.forwardPreview ? { forward: item.forwardPreview, rest: item.text } : parseForward(item.text);
+  const parsed = parseForward(item.text);
   if (!parsed) return item.text ? <Text selectable={Platform.OS === "web"} style={[styles.text, item.failed && styles.failedText]}>{words(item.text)}</Text> : null;
   return <>
     <ForwardBlock card={parsed.forward} />
@@ -1240,13 +1208,12 @@ function ForwardedText({ item, names }: { item: Row; names: Set<string> }) {
   </>;
 }
 
-function ForwardBlock({ card, files = 0, lines }: { card: ForwardCard; files?: number; lines?: number }) {
+function ForwardBlock({ card }: { card: ForwardCard }) {
   const styles = useStyles();
   const where = [card.where, card.when].filter(Boolean).join(" · ");
   return <View accessible accessibilityLabel={`Forwarded message from ${card.author}${where ? `, ${where}` : ""}. ${card.quote || "No text"}`} style={styles.forward}>
     <Text style={styles.forwardLabel}>Forwarded from {card.author}{where ? <Text style={styles.forwardWhere}> · {where}</Text> : null}</Text>
-    {card.quote ? <Text selectable={!lines && Platform.OS === "web"} numberOfLines={lines} style={styles.forwardQuote}>{card.quote}</Text> : null}
-    {files ? <Text style={styles.forwardWhere}>{files === 1 ? "1 attachment" : `${files} attachments`}</Text> : null}
+    {card.quote ? <Text selectable={Platform.OS === "web"} style={styles.forwardQuote}>{card.quote}</Text> : null}
   </View>;
 }
 
@@ -1272,12 +1239,7 @@ const useStyles = createThemedStyles(({ colors, controls }) => StyleSheet.create
   forwardLabel: { ...typography.captionStrong, color: colors.ink },
   forwardWhere: { ...typography.meta, fontWeight: "400", color: colors.muted },
   forwardQuote: { ...typography.body, color: colors.ink },
-  forwardDraft: { flexDirection: "row", alignItems: "flex-start", gap: space.xs, paddingLeft: space.side, paddingRight: space.xs, paddingTop: space.sm, paddingBottom: space.xxs, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line, backgroundColor: colors.background },
-  forwardDraftCopy: { flex: 1, minWidth: 0 },
   turnStatus: { flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingLeft: space.side, paddingRight: space.xs, paddingVertical: space.xs, backgroundColor: colors.surface },
-  queue: { backgroundColor: colors.surface, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
-  queued: { flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingLeft: space.side, paddingRight: space.xs, paddingVertical: space.xs },
-  queuedText: { ...typography.body, color: colors.ink },
   // A 44-point icon button in a bar of text: it overhangs the bar's padding so the bar keeps its height.
   barIcon: { marginVertical: -space.xs },
   // Under a waiting message: what will happen to it, and a small close to take it back.
@@ -1326,8 +1288,8 @@ const useStyles = createThemedStyles(({ colors, controls }) => StyleSheet.create
   message: { flexDirection: "row", paddingHorizontal: space.side, paddingVertical: space.sm, gap: 10 },
   messageCopy: { flex: 1, minWidth: 0 },
   messageMeta: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", gap: space.xs, marginBottom: 1 },
-  author: { ...typography.bodyStrong, color: colors.ink },
-  time: { ...typography.meta, color: colors.muted },
+  author: { minWidth: 0, ...typography.bodyStrong, color: colors.ink },
+  time: { flexShrink: 0, ...typography.meta, color: colors.muted },
   failed: { backgroundColor: colors.redSoft },
   // Sent but not yet received by the server; full opacity once it's accepted.
   unconfirmed: { opacity: 0.9 },

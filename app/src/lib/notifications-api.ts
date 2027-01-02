@@ -1,5 +1,6 @@
 import { request, type Account } from './server';
 import type { WebPushRegistration } from './web-push';
+/** `all` and `mentions` are the same now that every alert is about a chat; `all` is from before, and stays as it was saved. */
 export type NotificationPreferences = { mode: 'all' | 'mentions' | 'none'; previews: boolean; contentPreviews?: boolean; pausedUntil: number };
 /** `webPushKey`: the server's public key for browser push (web-push.ts). Absent on a server that cannot send to a browser yet. */
 export type NotificationSettings = { preferences: NotificationPreferences; registered: boolean; deviceId: string; webPushKey?: string };

@@ -34,13 +34,10 @@ test("a text style that flexes says it may be narrower than its longest word", (
 test("the rows that broke with a word that cannot wrap", () => {
   const style = (file: string, name: string) => read(file).match(new RegExp(`\\b${name}: \\{([^{}]*)\\}`))?.[1] ?? "";
   for (const [file, name] of [
-    ["components/Messaging.tsx", "rowTitle"],      // a conversation's name beside its time and unread count
-    ["components/Messaging.tsx", "author"],        // a message's author beside its menu
+    ["app/chat/[id].tsx", "author"],        // a message's author beside its menu
     ["components/ChatList.tsx", "rowTitle"],          // an agent chat's title beside its time and menu
-    ["app/new-message.tsx", "name"],               // a person beside their checkbox
-    ["app/channel-info.tsx", "title"],             // the channel's name in the Details panel
   ] as const) assert.match(style(file, name), /\bminWidth: 0\b/, `${file} ${name}`);
   // What sits beside the name keeps its width, so the name is what wraps.
   assert.match(style("components/ChatList.tsx", "rowWhen"), /\bflexShrink: 0\b/);
-  assert.match(style("components/Messaging.tsx", "time"), /\bflexShrink: 0\b/);
+  assert.match(style("app/chat/[id].tsx", "time"), /\bflexShrink: 0\b/);
 });

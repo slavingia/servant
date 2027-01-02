@@ -51,7 +51,7 @@ test("the message box does this when it opens, and again when a saved draft arri
   const composer = fs.readFileSync(path.join(import.meta.dirname, "../components/Messaging.tsx"), "utf8");
   // A draft read after a restart counts as one more to place the caret after; typing is never overwritten.
   assert.match(composer, /if \(live && saved\) \{ setText\(current => current \|\| saved\); setRestored\(count => count \+ 1\); \}/);
-  const effect = composer.match(/useEffect\(\(\) => \{\s*if \(Platform\.OS !== "web" \|\| initial\) return;([\s\S]*?)\}, \[restored, initial\]\);/)?.[1];
-  assert.ok(effect, "a browser-only effect runs on opening and for each restored draft; an edit keeps its own");
+  const effect = composer.match(/useEffect\(\(\) => \{\s*if \(Platform\.OS !== "web"\) return;([\s\S]*?)\}, \[restored\]\);/)?.[1];
+  assert.ok(effect, "a browser-only effect runs on opening and for each restored draft");
   assert.match(effect, /caretAfterDraft\(node, !!node && node\.ownerDocument\?\.activeElement === node\)/);
 });

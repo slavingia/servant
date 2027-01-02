@@ -1,6 +1,6 @@
 // What a screen last showed, kept so that coming back to it paints at once while a fresh copy loads
 // behind it. Memory is dropped when the app closes, on sign-out and when the signed-in account changes.
-// The newest conversations, threads and agent chats are also kept on the device (lib/saved-copies.ts) so
+// The newest chats are also kept on the device (lib/saved-copies.ts) so
 // the app opened with no signal still shows them; deleted on sign-out. Attachment bytes on iOS and Android
 // are kept in the app's cache folder per account (media-disk.ts), deleted on sign-out, capped at 300MB.
 import { savedCopies } from "./saved-copies.ts";
@@ -108,9 +108,4 @@ export function createEarlyRequests<T>(maxAgeMs = 5000, now: () => number = Date
   };
   all.add(requests);
   return requests;
-}
-
-/** The newest `page` items of a list and whether older ones were left out, so what is kept matches a fresh first page. */
-export function newestPage<T>(items: readonly T[], more: boolean, page: number): { items: T[]; more: boolean } {
-  return items.length > page ? { items: items.slice(items.length - page), more: true } : { items: items.slice(), more };
 }

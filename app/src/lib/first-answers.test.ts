@@ -50,17 +50,6 @@ test("the projects store says when the first word on them is in", () => {
   assert.match(store, /export function useProjectsAnswered\(\): boolean \{[\s\S]*?const read = \(\) => !who \|\| firstAnswers\.has\(who\) \|\| savedProjects\.get\(\) !== null;\s*return useSyncExternalStore\(subscribe, read, read\);/);
 });
 
-test("Home draws its list once the conversations and the first word on the projects are in", () => {
-  const home = read("components/ChannelList.tsx");
-  assert.match(home, /const projectsAnswered = useProjectsAnswered\(\);/);
-  assert.match(home, /const ready = conversations !== null && \(archived \|\| projectsAnswered\);/, "the archive has no projects to wait for");
-  assert.match(home, /\} else if \(ready\) \{\s*\/\/ Projects first/);
-  assert.doesNotMatch(home, /\} else if \(conversations !== null\) \{/);
-  // Until then it keeps the shape the launch screen drew; an error on the first load still shows with Try again.
-  assert.match(home, /ListEmptyComponent=\{!ready \?\s*conversations === null && error \? <View style=\{styles\.empty\}>/);
-  assert.match(home, /archived \? <SkeletonRows label="Loading conversations" avatar=\{false\} \/> : <HomeListSkeleton label="Loading conversations" \/> :/);
-});
-
 test("the sidebar holds one row for the projects, as the launch screen draws it", () => {
   const sidebar = read("components/Sidebar.tsx");
   assert.match(sidebar, /const projectsAnswered = useProjectsAnswered\(\);/);

@@ -5,6 +5,7 @@ import { ServerSwitcher } from "../components/ServerSwitcher";
 import { Button } from "../components/Button";
 import { accountId, api, ServerError } from "../lib/server";
 import { useSession } from "../lib/session";
+import { LANDING } from "../lib/landing";
 import { clearSessionExpired, noteSessionInfo, sessionInfoNow } from "../lib/session-expiry";
 import { canResend, cleanCode, expiryLead } from "../lib/session-expiry-rules";
 import { emailConfirmed } from "../lib/email-nudge";
@@ -70,7 +71,7 @@ export default function Reverify() {
     noteSessionInfo(session, identity);
     setStep("done");
     clearSessionExpired(identity);
-    if (router.canGoBack()) router.back(); else router.replace("/channels");
+    if (router.canGoBack()) router.back(); else router.replace(LANDING);
   }, [account]);
 
   const verify = useCallback(async (value: string) => {

@@ -39,7 +39,7 @@ test("Send says what holding it does, and becomes Stop when there is nothing to 
   // A screen reader gets the hold as an action, since it can't touch and hold.
   assert.match(composer, /accessibilityActions=\{holdHint \? \[\{ name: "longpress", label: "Send after the current reply" \}\] : undefined\}/);
   // "/queue …" is a message: it goes through the same send, marked to wait.
-  assert.match(composer, /const later = commands\?\.agent && !onCancel \? queuedMessage\(body\) : null;/);
+  assert.match(composer, /const later = commands \? queuedMessage\(body\) : null;/);
 });
 
 test("the working line is calm: plain steps, no clock, and it stands still for Reduce Motion", () => {
@@ -65,7 +65,7 @@ test("one tap on Send is enough in an agent chat, as in a person's chat", () => 
   assert.match(list, /keyboardShouldPersistTaps="handled"/);
   assert.match(list, /keyboardDismissMode="interactive"/);
   // Send's own box is the hit area: at least 44pt (the app avoids hitSlop).
-  assert.match(composer, /send: \{ minHeight: 44, minWidth: 44,/);
+  assert.match(composer, /sendTarget: \{[^}]*minHeight: 44, minWidth: 44/);
 });
 
 test('a message the server holds as up next frees the composer, so the next one can be sent', () => {

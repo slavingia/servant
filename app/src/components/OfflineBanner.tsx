@@ -1,13 +1,13 @@
 import { StatusBar } from "expo-status-bar";
 import { StyleSheet, Text, View } from "react-native";
-import { useLiveList } from "../lib/live";
+import { useLiveConnection } from "../lib/live";
 import { UNREACHABLE_MESSAGE } from "../lib/unreachable";
 import { space, typography, useTheme } from "../lib/theme";
 
 // The server can't be reached: a red bar at the very top that paints the status bar area too, so it is the
 // first thing seen on every screen. It goes away by itself once the connection is back.
 export function OfflineBanner({ topInset = 0 }: { topInset?: number }) {
-  const { unreachable } = useLiveList();
+  const { unreachable } = useLiveConnection();
   const { colors } = useTheme();
   if (!unreachable) return null;
   return (

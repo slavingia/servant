@@ -3,11 +3,10 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { router } from "expo-router";
 import { AppState, Platform } from "react-native";
 import { accountId, activateAccount, loadAccounts, removeAccount, saveAccount, subscribeAccounts, supportsMultipleServers, api, type Account, type Accounts } from "./server";
-import { setPendingOrder } from "./channel-sort-store";
 import { clearDrafts, migrateDrafts } from "./drafts";
 import { clearScreenCaches } from "./screen-cache";
 import { resetEmailNudge } from "./email-nudge";
-import { ALL_FEATURES, FeaturesContext, landingHref, normalizeFeatures } from "./features.ts";
+import { LANDING } from "./landing.ts";
 import { reconcileAccountProfile, type ServerProfile } from "./session-profile.ts";
 import { ThemeProvider } from "./theme";
 import { noteSessionInfo, resetSessionExpiry, selectSessionAccount } from "./session-expiry";
@@ -28,7 +27,6 @@ type Session = {
   signOut: (id?: string) => Promise<void>;
 };
 const Ctx = createContext<Session | null>(null);
-const landingFor = (a: Account) => landingHref(normalizeFeatures(a.features));
 const draftScope = (a: Account) => `${accountId(a)}:${a.user.id}`;
 savedCopies.useDisk(deviceCopyDisk());
 // Anything changed in the last few seconds is written before the app goes to the background.
@@ -51,7 +49,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const selected = value.accounts.find(a => accountId(a) === value.activeId);
       const credentialChanged = previous?.token !== selected?.token || previous?.user.id !== selected?.user.id || savedRef.current.activeId !== value.activeId;
       if (credentialChanged) {
-        setPendingOrder(null);
         void resetEmailNudge();
         // What screens kept in memory belongs to the account that was signed in.
         clearScreenCaches();
@@ -128,7 +125,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const next = current.accounts.find(a => accountId(a) === id);
     if (!next) throw new Error("This server is no longer signed in");
     // Reset the route before its account-scoped UI remounts.
-    router.replace(landingFor(next));
+    router.replace(LANDING);
     await activateAccount(id);
   }, []);
   const signOut = useCallback(async (id?: string) => {
@@ -143,13 +140,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const current = savedRef.current;
     if (account && accountId(leaving) === accountId(account)) {
       const next = current.accounts.find(a => accountId(a) === current.activeId);
-      router.replace(next ? landingFor(next) : "/welcome");
+      router.replace(next ? LANDING : "/welcome");
     }
   }, [account]);
 
   const value = useMemo(() => ({ ready, loadError, retryLoad, accounts: saved.accounts, account, supportsMultipleServers, setAccount, updateAccount, switchAccount, signOut }), [ready, loadError, retryLoad, saved.accounts, account, setAccount, updateAccount, switchAccount, signOut]);
-  const features = useMemo(() => account?.features ? normalizeFeatures(account.features) : ALL_FEATURES, [account]);
-  return <Ctx.Provider value={value}><FeaturesContext.Provider value={features}><ThemeProvider primaryColor={account?.theme?.primaryColor}>{children}</ThemeProvider></FeaturesContext.Provider></Ctx.Provider>;
+  return <Ctx.Provider value={value}><ThemeProvider primaryColor={account?.theme?.primaryColor}>{children}</ThemeProvider></Ctx.Provider>;
 }
 
 export function useSession() {

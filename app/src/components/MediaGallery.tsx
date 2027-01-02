@@ -8,7 +8,7 @@ import * as Sharing from "expo-sharing";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { request, ServerError, type Account, type Attachment } from "../lib/server";
 import { useSession } from "../lib/session";
-import { createMediaCache, formatFileSize, isPreviewImage, isPreviewVideo, MAX_FILE_BYTES, MAX_VIDEO_BYTES, mediaRoute, mergeMediaItems, readMediaPage, type MediaItem, type MediaScope } from "../lib/media";
+import { createMediaCache, formatFileSize, isPreviewImage, isPreviewVideo, MAX_FILE_BYTES, MAX_VIDEO_BYTES, mediaRoute, mergeMediaItems, readMediaPage, type MediaItem } from "../lib/media";
 import { radius, space, typography, pressedDim } from "../lib/theme";
 import { downloadDocument } from "../lib/document-upload";
 import { appMediaStore, mediaNamespace } from "../lib/media-disk";
@@ -24,17 +24,17 @@ export { useMediaGallery } from "./MediaGalleryContext";
 
 const EAGER_PICTURES = 24;
 
-export function MediaGalleryProvider({ scope, items, children }: { scope?: MediaScope; items: MediaItem[]; children: ReactNode }) {
+export function MediaGalleryProvider({ chatId, items, children }: { chatId?: string; items: MediaItem[]; children: ReactNode }) {
   const { account } = useSession();
   if (!account) return <>{children}</>;
   // A change of account, encryption pin, or conversation discards all private
   // content and pending requests, including an open modal.
-  return <ScopedGallery key={`${account.serverUrl}:${account.token}:${account.serverKey ?? ""}:${scope?.kind ?? "local"}:${scope?.id ?? ""}`} account={account} scope={scope} items={items}>
+  return <ScopedGallery key={`${account.serverUrl}:${account.token}:${account.serverKey ?? ""}:${chatId ?? ""}`} account={account} chatId={chatId} items={items}>
     {children}
   </ScopedGallery>;
 }
 
-function ScopedGallery({ account, scope, items, children }: { account: Account; scope?: MediaScope; items: MediaItem[]; children: ReactNode }) {
+function ScopedGallery({ account, chatId, items, children }: { account: Account; chatId?: string; items: MediaItem[]; children: ReactNode }) {
   const [opened, setOpened] = useState<Attachment | null>(null);
   const [cache] = useState(() => createMediaCache(async (file, signal) => {
     // A message still waiting for the server draws its pictures from the phone (lib/offline-files.ts).
@@ -71,7 +71,7 @@ function ScopedGallery({ account, scope, items, children }: { account: Account; 
     {opened ? <Modal visible animationType="fade" presentationStyle="fullScreen" onRequestClose={close}>
       {/* A modal is its own window on Android: gestures inside it (the picture's pinch) need their own root. */}
       <GestureRoot><SafeAreaProvider>
-        <GalleryContent account={account} scope={scope} seeds={items} opened={opened} onClose={close} />
+        <GalleryContent account={account} chatId={chatId} seeds={items} opened={opened} onClose={close} />
       </SafeAreaProvider></GestureRoot>
     </Modal> : null}
   </GalleryContext.Provider>;
@@ -121,14 +121,12 @@ export async function shareAttachment(file: Attachment, data: string) {
 
 type GalleryResult = { attempt: number; items: MediaItem[]; complete: boolean; error?: string; denied?: boolean };
 
-function GalleryContent({ account, scope, seeds, opened, onClose }: { account: Account; scope?: MediaScope; seeds: MediaItem[]; opened: Attachment; onClose: () => void }) {
-  const scopeId = scope?.id;
-  const scopeKind = scope?.kind;
+function GalleryContent({ account, chatId, seeds, opened, onClose }: { account: Account; chatId?: string; seeds: MediaItem[]; opened: Attachment; onClose: () => void }) {
   const window = useWindowDimensions();
   const [viewport, setViewport] = useState({ width: window.width, height: Math.max(1, window.height - 220) });
   const [activeId, setActiveId] = useState(opened.id);
   const [attempt, setAttempt] = useState(0);
-  const [result, setResult] = useState<GalleryResult>({ attempt: 0, items: [], complete: !scope });
+  const [result, setResult] = useState<GalleryResult>({ attempt: 0, items: [], complete: !chatId });
   const [zoomed, setZoomed] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [sharing, setSharing] = useState(false);
@@ -147,10 +145,10 @@ function GalleryContent({ account, scope, seeds, opened, onClose }: { account: A
   const mounted = useRef(true);
   const gallery = useMediaGallery()!;
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  const page = result.attempt === attempt ? result : { attempt, items: [], complete: !scope };
+  const page = result.attempt === attempt ? result : { attempt, items: [], complete: !chatId };
   const loading = !page.complete && !page.error;
   useEffect(() => {
-    if (!scopeId || !scopeKind) return;
+    if (!chatId) return;
     const controller = new AbortController();
     let collected: MediaItem[] = [];
     void (async () => {
@@ -158,7 +156,7 @@ function GalleryContent({ account, scope, seeds, opened, onClose }: { account: A
       const seen = new Set<string>();
       try {
         do {
-          const response = await request(account, mediaRoute({ id: scopeId, kind: scopeKind }, cursor), { signal: controller.signal });
+          const response = await request(account, mediaRoute(chatId, cursor), { signal: controller.signal });
           const next = readMediaPage(await response.json());
           if (controller.signal.aborted) return;
           collected = mergeMediaItems(collected, next.items);
@@ -174,10 +172,10 @@ function GalleryContent({ account, scope, seeds, opened, onClose }: { account: A
       }
     })();
     return () => controller.abort();
-  }, [account, attempt, scopeId, scopeKind]);
+  }, [account, attempt, chatId]);
 
   const fallback = useMemo<MediaItem>(() => ({ ...opened, messageId: "", sender: { id: "", name: "" }, createdAt: 0 }), [opened]);
-  const items = useMemo(() => page.denied ? [] : scope && page.complete ? page.items : mergeMediaItems([fallback], seeds, page.items), [fallback, page.complete, page.denied, page.items, scope, seeds]);
+  const items = useMemo(() => page.denied ? [] : chatId && page.complete ? page.items : mergeMediaItems([fallback], seeds, page.items), [fallback, page.complete, page.denied, page.items, chatId, seeds]);
   const index = Math.max(0, items.findIndex(item => item.id === activeId));
   const selected = items[index];
   const selectedId = selected?.id;

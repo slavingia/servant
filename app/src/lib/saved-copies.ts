@@ -1,5 +1,5 @@
 // What the app last showed is kept on the device as well as in memory, so opening it with no signal (on the
-// subway, on a plane) shows the conversations, messages and agent chats from last time instead of a loading
+// subway, on a plane) shows the chats and their messages from last time instead of a loading
 // ball, and a fresh copy replaces them once the server answers.
 //
 // One file per signed-in person on each server (`${accountId}:${userId}`), written a few seconds after
@@ -16,6 +16,9 @@ export type CopyDisk = {
   remove(scope: string): Promise<void>;
 };
 type Source = { dump(): unknown; restore(value: unknown): void; reset(): void };
+
+// What earlier versions kept and nothing shows any more: channels, direct messages and threads. It leaves the device.
+const GONE = ["conversations", "threads", "conversation-list"];
 
 const WRITE_AFTER_MS = 3000;
 const READ_TIMEOUT_MS = 1500;
@@ -75,7 +78,8 @@ export function createSavedCopies(setTimer = setTimeout, clearTimer = clearTimeo
       const reading = disk.read(next).catch(() => null);
       const apply = (data: Record<string, unknown> | null) => {
         if (scope !== next || !data) return;
-        read = data;
+        read = Object.fromEntries(Object.entries(data).filter(([name]) => !GONE.includes(name)));
+        if (GONE.some(name => name in data)) copies.changed();
         for (const [name, source] of sources) if (name in data) { try { source.restore(data[name]); } catch { /* skip a kind that no longer reads */ } }
       };
       const quick = await Promise.race([reading.then(data => ({ data })), new Promise<null>(resolve => setTimer(() => resolve(null), READ_TIMEOUT_MS))]);

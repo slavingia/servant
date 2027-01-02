@@ -66,14 +66,14 @@ export default function AgentUsageScreen() {
           return <View key={row.user.id} accessible
             accessibilityLabel={`${me ? "you" : row.user.name}, ${formatTokens(row.total)} tokens, about ${formatCost(estimateCost(row.input, row.output))} estimated, ${sharePercent(row.total, board.totals.total)} of the total, ${row.turns} replies`}
             style={[styles.row, me && styles.rowMe]}>
-            <Avatar name={row.user.name} userId={row.user.id} size={32} tapToMessage />
+            <Avatar name={row.user.name} userId={row.user.id} size={32} />
             <View style={styles.rowCopy}>
               <View style={styles.rowHead}>
                 <Text style={styles.name}>{row.user.name}{me ? " (you)" : ""}</Text>
                 <Text style={styles.value}>{formatTokens(row.total)} · ~{formatCost(estimateCost(row.input, row.output))}</Text>
               </View>
               <View style={styles.track}><View style={[styles.bar, { width: `${board.totals.total ? Math.max(2, (row.total / board.totals.total) * 100) : 0}%` }]} /></View>
-              <Text style={styles.meta}>{sharePercent(row.total, board.totals.total)} · {row.turns} {row.turns === 1 ? "reply" : "replies"}{row.channel ? ` · ${formatTokens(row.channel)} in channels` : ""}</Text>
+              <Text style={styles.meta}>{sharePercent(row.total, board.totals.total)} · {row.turns} {row.turns === 1 ? "reply" : "replies"}</Text>
             </View>
           </View>;
         })}

@@ -32,13 +32,9 @@ test("every row is asked for, a few at a time, and the refused ones come back in
   assert.deepEqual(await forEachRow([], async () => {}), []);
 });
 
-test("holding Archive archives the whole list in channels, chats and the Agent tab", () => {
-  const row = read("../components/SwipeChannelRow.tsx");
-  assert.match(row, /onLongPress=\{onArchiveAll/);
-  assert.match(row, /onArchiveAll: group/);
-  const home = read("../components/ChannelList.tsx"), dms = read("../app/(tabs)/messages.tsx"), agent = read("../components/ChatList.tsx");
-  assert.match(home, /rowProps\(c, shownChannels\)/);
-  assert.match(dms, /rowProps\(item, list\)/);
-  assert.match(agent, /onArchiveAll=\{/);
-  assert.equal(agent.match(/rowsToMove\([^)]*activeAgentTurn\(chat\.latestTurn\)\)/g)?.length, 2);
+test("holding Archive archives the whole list", () => {
+  assert.match(read("../components/SwipeRow.tsx"), /onLongPress=\{onArchiveAll/);
+  const list = read("../components/ChatList.tsx");
+  assert.match(list, /onArchiveAll=\{/);
+  assert.equal(list.match(/rowsToMove\([^)]*activeAgentTurn\(chat\.latestTurn\)\)/g)?.length, 2);
 });

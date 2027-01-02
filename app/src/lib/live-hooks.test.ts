@@ -14,25 +14,20 @@ const files = fs.readdirSync(root, { recursive: true, encoding: "utf8" }).filter
 
 test("no screen reads the whole live connection through one hook", () => {
   const all = files.filter(file => /\buseLive\s*\(/.test(read(file)));
-  assert.deepEqual(all, [], "use useLiveActions, useLiveList, useLivePresence or useLiveUnread");
+  assert.deepEqual(all, [], "use useLiveActions, useLiveConnection or useLivePresence");
   assert.doesNotMatch(read("lib/live.tsx"), /export (function|const) useLive\b/);
 });
 
-test("screens that only listen or refresh take the part that never re-renders them", () => {
-  // An open conversation, a thread, an agent chat and the typing line draw long lists.
-  for (const file of ["app/c/[id].tsx", "app/thread.tsx", "app/chat/[id].tsx", "lib/typing.tsx"]) {
-    const source = read(file);
-    assert.match(source, /useLiveActions\(\)/, file);
-    assert.doesNotMatch(source, /useLiveList\(\)|useLiveUnread\(\)/, file);
-  }
+test("an open chat, which draws a long list, takes the part that never re-renders it", () => {
+  const source = read("app/chat/[id].tsx");
+  assert.match(source, /useLiveActions\(\)/);
+  assert.doesNotMatch(source, /useLivePresence\(\)/);
 });
 
 test("the provider gives each part its own context and keeps what a refresh did not change", () => {
   const source = read("lib/live.tsx");
-  for (const context of ["ActionsCtx", "ListCtx", "PresenceCtx", "UnreadCtx"]) assert.match(source, new RegExp(`<${context}\\.Provider value=`), context);
-  // A refetched list, a presence snapshot and a polled count that say the same thing set nothing.
-  assert.match(source, /setConversations\(current => reuseEqual\(current, /);
+  for (const context of ["ActionsCtx", "ConnectionCtx", "PresenceCtx"]) assert.match(source, new RegExp(`<${context}\\.Provider value=`), context);
+  // A presence snapshot that says the same thing sets nothing.
   assert.equal(source.match(/setPresenceState\(current => (current\.identity !== identity \? current : )?reuseEqual\(current, /g)?.length, 3);
-  assert.doesNotMatch(source, /setAgentUnread\(\{/);
   assert.doesNotMatch(source, /setPresenceState\(\{/);
 });

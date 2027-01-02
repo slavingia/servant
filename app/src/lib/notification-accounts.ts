@@ -1,12 +1,11 @@
-import type { Features } from './features.ts';
 import { notificationRoute, type NotificationRoute } from './notification-route.ts';
 
-export type RegisteredNotificationAccount = { id: string; userId: string; deviceId: string; features?: Features };
+export type RegisteredNotificationAccount = { id: string; userId: string; deviceId: string };
 // A device id belongs to a registration on one server. Never guess when an old
 // or copied server state makes the same payload match more than one account.
 export function notificationAccountRoute(data: Record<string, unknown>, registrations: readonly RegisteredNotificationAccount[]): { accountId: string; route: NotificationRoute } | null {
   const matches = registrations.flatMap(a => {
-    const route = notificationRoute(data, a.userId, a.deviceId, a.features);
+    const route = notificationRoute(data, a.userId, a.deviceId);
     return route ? [{ accountId: a.id, route }] : [];
   });
   return matches.length === 1 ? matches[0] : null;

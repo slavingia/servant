@@ -15,7 +15,6 @@ import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { ServerSwitcher } from "../../components/ServerSwitcher";
 import { AppIcon } from "../../components/AppIcon";
 import { useSession } from "../../lib/session";
-import { useFeatures } from "../../lib/features";
 import { useWideLayout } from "../../lib/layout";
 import { createThemedStyles, useTheme, radius, space, typography } from "../../lib/theme";
 
@@ -31,7 +30,7 @@ function Row({ label, detail, onPress }: { label: string; detail: string; onPres
 
 export default function Settings() {
   const { account, setAccount, signOut } = useSession();
-  const features = useFeatures(), wide = useWideLayout();
+  const wide = useWideLayout();
   const { colors } = useTheme();
   const styles = useStyles();
   const [confirming, setConfirming] = useState(false);
@@ -245,7 +244,7 @@ export default function Settings() {
         </>}
       </View> : null}
       <Row label="Notifications" detail="When the agent finishes or someone writes to you" onPress={() => router.push("/notifications")} />
-      {settingsPlaces({ features, owner }).map(place => <Row key={place.id} label={place.label} detail={place.settings!} onPress={() => router.push(place.path as Href)} />)}
+      {settingsPlaces({ owner }).map(place => <Row key={place.id} label={place.label} detail={place.settings!} onPress={() => router.push(place.path as Href)} />)}
       <Row label="Link a computer" detail="Sign in on another device" onPress={() => router.push("/link-computer")} />
       {wide ? null : <View style={styles.servers}><ServerSwitcher /></View>}
 

@@ -12,14 +12,14 @@ const keys = routes(new URL("../app/", import.meta.url));
 test("the screens opened most are loaded first, and each of them exists", () => {
   const { first } = preloadOrder(keys);
   assert.deepEqual(first, FIRST, "a renamed screen must be renamed here too");
-  assert.deepEqual(first.slice(0, 3), ["./c/[id].tsx", "./chat/[id].tsx", "./thread.tsx"]);
+  assert.deepEqual(first.slice(0, 2), ["./chat/[id].tsx", "./(tabs)/agent.tsx"]);
 });
 
 test("every other screen follows, once; layouts, sign-in screens and non-screens are left out", () => {
   const { first, later } = preloadOrder(keys);
   const all = [...first, ...later];
   assert.equal(new Set(all).size, all.length);
-  for (const key of ["./notifications.tsx", "./channel-info.tsx", "./person/[id].tsx", "./(tabs)/channels.tsx"]) assert.ok(all.includes(key), key);
+  for (const key of ["./notifications.tsx", "./person/[id].tsx", "./(tabs)/members.tsx"]) assert.ok(all.includes(key), key);
   for (const key of all) assert.doesNotMatch(key, /_layout|\/\+|^\.\/(welcome|pair|sign-in|join-server|invite|scan|reverify|index)\.tsx$/, key);
   assert.ok(keys.includes("./_layout.tsx") && keys.includes("./pair.tsx"), "they exist, and are skipped on purpose");
   assert.deepEqual(later, [...later].sort());

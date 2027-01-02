@@ -7,7 +7,7 @@ import test from "node:test";
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 const picture = (source: string, name: string) => source.match(new RegExp(`${name}:\\s*\\{\\s*width:\\s*(\\d+),\\s*height:\\s*(\\d+),\\s*borderRadius:\\s*([\\w.]+)`));
 
-for (const [file, name] of [["../components/Skeleton.tsx", "avatar"], ["../components/HomeSkeleton.tsx", "recentPicture"]]) {
+for (const [file, name] of [["../components/Skeleton.tsx", "avatar"]]) {
   test(`${name} in ${file.split("/").pop()} is a circle like the avatars it stands in for`, () => {
     const match = picture(read(file), name);
     assert.ok(match, `${name} style not found`);

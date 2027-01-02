@@ -11,8 +11,6 @@ import { createAgentEventDecoder, type StreamEvent } from "./agent-events";
 import { parseAgentTurn, type AgentTurn } from './agent-turns';
 import { isDesktop } from './desktop';
 import { createAccountsStore, createLegacyAccountsStore, accountId, type Account, type AccountStorage } from './accounts-store';
-import type { SourceDevice } from './message-device';
-import { normalizeFeatures } from './features.ts';
 import type { AccessToken, AccessTokensPage, Emailed } from './access-tokens.ts';
 import { bannerFromServer } from './banner.ts';
 import { normalizeTheme } from './theme-colors.ts';
@@ -42,17 +40,14 @@ export type LiveState = { state: "preparing" | "installing" | "starting" | "runn
 export type LiveResult = { kind: "main" | "pr" | "discarded"; sha?: string; url?: string; branch?: string; by: string; at: number };
 export type Chat = { usage?: { input: number; output: number; total: number; turns: number }; projectId?: string; projectShared?: boolean; project?: { id: string; name: string }; mode?: "live"; /** A live prototype: open while it is worked on, then merged or discarded. */ live?: { status: "open" | "merging" | "merged" | "discarded"; branch: string; result?: LiveResult }; files?: boolean; id: string; title: string; titledBy?: "user" | "agent"; createdAt: number; updatedAt: number; lastMessage?: ChatLastMessage | null; unread?: number; shared?: boolean; author?: { id: string; name: string }; readOnly?: boolean; /** Someone added you to this chat of theirs. */ invited?: boolean; archived?: boolean; latestTurn?: AgentTurn | null; members?: ChatMember[]; /** The people it is shared with may write in it (chats shared before they could say false). */ together?: boolean; /** Someone else's chat: whether you may write in it. */ canWrite?: boolean };
 export type Reaction = { emoji: string; userIds: string[] };
-export type Message = { /** The form the agent asked for, to connect a tool of your own (docs/connections.md). */ connect?: ConnectPart[]; id: string; role: "user" | "assistant"; text: string; reactions?: Reaction[]; at?: number | string | null; attachments?: Attachment[]; pending?: boolean; interrupted?: boolean; sourceDevice?: SourceDevice; postedBy?: { id: string; name: string } };
-
-// A build's notes, posted in #whats-new. Testers discuss it in the post's thread.
-export type Release = { build: string; conversationId: string; messageId: string; text: string; createdAt: number };
+export type Message = { /** The form the agent asked for, to connect a tool of your own (docs/connections.md). */ connect?: ConnectPart[]; id: string; role: "user" | "assistant"; text: string; reactions?: Reaction[]; at?: number | string | null; attachments?: Attachment[]; pending?: boolean; interrupted?: boolean; postedBy?: { id: string; name: string } };
 
 // ----- agent usage -----
 export type UsagePeriod = "day" | "week" | "month" | "all";
-export type UsageRow = { rank: number; user: { id: string; name: string }; input: number; output: number; total: number; turns: number; chat: number; channel: number };
+export type UsageRow = { rank: number; user: { id: string; name: string }; input: number; output: number; total: number; turns: number };
 export type UsageReport = { period: UsagePeriod; since: number; totals: { input: number; output: number; total: number; turns: number }; people: UsageRow[] };
 
-// ----- channels, direct messages, threads -----
+// ----- people, and what is live -----
 export type Presence = { userId: string; online: boolean; lastSeenAt: number | null };
 // photo: version of their profile photo, when they have one.
 export type Person = { /** The role they chose for themselves (server/job-roles.mjs): words beside their name, never access. */ jobRole?: { id: string; label: string }; /** Who decides this person's entitlement requests; owners have none. */ managerId?: string; email?: string | null; emailVerified?: boolean; agentTier?: number; tokenLimit?: number; unlimitedTokens?: boolean; id: string; name: string; agent?: boolean; owner?: boolean; online?: boolean; lastSeenAt?: number | null; photo?: string | null };
@@ -71,82 +66,9 @@ export type Attachment = { id: string; name: string; mime: string; size: number;
 export type LocalDocument = { uri: string; size: number; blob?: Blob };
 // width, height: a picture's size when the app already knows it (the photo library says, or the app shrank it).
 export type Upload = { name: string; data: string; document?: LocalDocument; upload?: string; width?: number; height?: number };
-export type Post = {
-  sourceDevice?: SourceDevice;
-  readBy?: { userId: string; readAt: number }[];
-  reactions?: { emoji: string; userIds: string[] }[];
-  attachments?: Attachment[];
-  /** The first linked page's own title and description, read once by the server when the message was posted. */
-  preview?: LinkPreview;
-  activity?: "joined" | "left" | "todo";
-  /** One-tap replies the agent offers under its message. */
-  suggestions?: string[];
-  id: string;
-  conversationId: string;
-  user: Person;
-  threadRoot: string | null;
-  /** A thread reply its author also sent to the conversation, and the first message it answers. */
-  alsoInChannel?: boolean;
-  replyTo?: { user: string; text: string };
-  text: string;
-  deleted: boolean;
-  pending: boolean;
-  /** Only on this device: shown the moment Send was pressed, before the server has answered (outbox.ts). */
-  sending?: boolean;
-  /** Only on this device: written while the server couldn't be reached, sent by itself once it can (offline-sends.ts). */
-  waiting?: boolean;
-  replyCount: number;
-  lastReplyAt: number | null;
-  createdAt: number;
-  editedAt: number | null;
-};
-export type LinkPreview = { url: string; title: string; description: string; site: string };
-export type Conversation = {
-  id: string;
-  kind: "channel" | "dm";
-  name: string | null;
-  title: string;
-  topic: string;
-  private: boolean;
-  createdBy: string;
-  archived: boolean;
-  /** You muted it (like Slack): it stays in your list, greyed, adds nothing to your badges, and only @mentions of you and your threads alert you. */
-  muted?: boolean;
-  /** Where this person dragged the channel; null until they sort by hand. */
-  position?: number | null;
-  memberCount: number;
-  members?: Person[];
-  unread: number;
-  /** How far you have read here, as a message id: the "New" line goes above the first message after it (unread-line.ts). Absent on an older server, and for a channel you are only previewing. */
-  readThrough?: string;
-  /** The person's own private conversation with the agent. */
-  agentDm?: boolean;
-  lastMessage: Post | null;
-  updatedAt: number;
-};
-export type BrowseChannel = { id: string; name: string; topic: string; memberCount: number };
-export type SearchChannel = BrowseChannel & { archived: boolean; joined: boolean; private: boolean };
-export type SearchMessage = {
-  sourceDevice?: SourceDevice;
-  id: string;
-  conversationId: string;
-  conversationTitle: string;
-  conversationKind: "channel" | "dm";
-  threadRoot: string | null;
-  text: string;
-  user: Person;
-  createdAt: number;
-};
-/** `more`: there are more matching messages than the page that came back (absent on an older server). */
-export type SearchResults = { channels: SearchChannel[]; people: Person[]; messages: SearchMessage[]; more?: boolean };
 export type LiveEvent =
-  | { event: "message.created" | "message.updated"; data: Post }
-  | { event: "conversation.updated" | "conversation.read"; data: { id: string } }
-  | { event: "messages.read"; data: { conversationId: string; userId: string; messageIds: string[]; readAt: number } }
   | { event: "presence.updated"; data: Presence }
   | { event: "person.updated"; data: Person }
-  | { event: "typing"; data: { conversationId: string; threadRoot: string | null; user: Person } }
-  | { event: "code.requested"; data: { requestId: string } }
   | { event: "ready"; data: { cursor?: string; reset?: boolean } }
   | { event: "checkpoint"; data: { cursor: string } };
 
@@ -268,7 +190,7 @@ export async function sendEmailCode(invite: Invite, email: string): Promise<{ ch
   return res.json();
 }
 
-export async function pair(invite: Invite, name?: string, terms: TermsAcceptance = termsAcceptance(), email?: EmailProof): Promise<Account & { welcome?: string }> {
+export async function pair(invite: Invite, name?: string, terms: TermsAcceptance = termsAcceptance(), email?: EmailProof): Promise<Account> {
   if (!validServerKey(invite.serverKey)) throw new ServerError("This invite needs an encryption key. Ask your admin for a new invite.", 0, "encryption_required");
   const serverUrl = invite.discovery ? await discover(invite.discovery) : trim(invite.server!);
   let res: SecureResponse;
@@ -283,11 +205,9 @@ export async function pair(invite: Invite, name?: string, terms: TermsAcceptance
   }
   if (!res.ok) throw await readError(res);
   const data = await res.json();
-  const account: Account = { token: data.token, serverUrl, serverKey: invite.serverKey, discovery: invite.discovery, serverName: data.server?.name || data.hub?.name || "Server", user: data.user, banner: bannerFromServer(data.banner), theme: normalizeTheme(data.theme), features: normalizeFeatures(data.features), };
+  const account: Account = { token: data.token, serverUrl, serverKey: invite.serverKey, discovery: invite.discovery, serverName: data.server?.name || data.hub?.name || "Server", user: data.user, banner: bannerFromServer(data.banner), theme: normalizeTheme(data.theme), };
   await addAccount(account);
-  // A new person's first conversation is the agent's welcome; the app opens it (pair.tsx). It is not saved.
-  const welcome = typeof data.welcome?.conversationId === "string" ? data.welcome.conversationId : undefined;
-  return welcome ? { ...account, welcome } : account;
+  return account;
 }
 
 // The quick tunnel's address changes when the server restarts. Returns the account
@@ -343,7 +263,6 @@ export async function sendMessage(
   onMove?: (a: Account) => void,
   attachments: Upload[] = [],
   requestId?: string,
-  forward?: string,
   confirmPii: PiiChoice = false,
   mentions: string[] = [],
 ): Promise<void> {
@@ -352,7 +271,7 @@ export async function sendMessage(
     secureFetch(base, account.serverKey, `/v1/chats/${chatId}/messages`, {
       method: "POST",
       headers: { Authorization: `Bearer ${account.token}`, "Content-Type": "application/json", Accept: "text/event-stream" },
-      body: JSON.stringify({ text, attachments: sentFiles(attachments), requestId, ...(mentions.length ? { mentions } : {}), ...(forward ? { forward } : {}), ...piiFlags(confirmPii) }),
+      body: JSON.stringify({ text, attachments: sentFiles(attachments), requestId, ...(mentions.length ? { mentions } : {}), ...piiFlags(confirmPii) }),
       signal,
     });
   let res = await go(account.serverUrl).catch(() => null);
@@ -410,9 +329,6 @@ export const uploadPost = (account: Account, onMove?: (a: Account) => void) => (
   request(account, path, { method: "POST", body: JSON.stringify(body) }, onMove).then(r => r.json());
 
 export const api = {
-  search: (a: Account, query: string, signal?: AbortSignal) =>
-    request(a, `/v1/search?q=${encodeURIComponent(query)}`, { signal }).then(json<SearchResults>),
-
   me: (a: Account, m?: (a: Account) => void) => request(a, "/v1/me", {}, m).then((r) => r.json()),
   chats: (a: Account, m?: (a: Account) => void) => request(a, "/v1/chats", {}, m).then((r) => r.json()).then((d) => d.chats as Chat[]),
   // Your chats plus other people's shared ones (all of them, for the owner).
@@ -513,48 +429,10 @@ export const api = {
   photo: (a: Account, userId: string) => request(a, `/v1/people/${encodeURIComponent(userId)}/photo`).then(json<{ mime: string; data: string; version: string }>),
   setPhoto: (a: Account, data: string) => request(a, "/v1/people/me/photo", { method: "PUT", body: JSON.stringify({ data }) }).then(json<{ person: Person }>),
   rename: (a: Account, name: string) => request(a, "/v1/people/me", { method: "PATCH", body: JSON.stringify({ name }) }).then(json<{ user: Account["user"] }>),
-  setJobRole: (a: Account, jobRole: string | null) => request(a, "/v1/people/me", { method: "PATCH", body: JSON.stringify({ jobRole }) }).then(json<{ user: Account["user"] }>),
   removePhoto: (a: Account) => request(a, "/v1/people/me/photo", { method: "DELETE" }).then(json<{ person: Person }>),
-  conversations: (a: Account, m?: (a: Account) => void) =>
-    request(a, "/v1/conversations?includeArchived=1", {}, m).then(json<{ conversations: Conversation[] }>).then((d) => d.conversations),
-  conversation: (a: Account, id: string) => request(a, `/v1/conversations/${id}`).then(json<{ conversation: Conversation; joined: boolean }>),
-  browsePage: (a: Account, after?: string) => request(a, `/v1/channels/browse?limit=20${after ? `&after=${encodeURIComponent(after)}` : ""}`)
-    .then(json<{ channels: BrowseChannel[]; nextCursor: string | null }>),
-  browse: (a: Account) => request(a, "/v1/channels/browse").then(json<{ channels: BrowseChannel[] }>).then((d) => d.channels),
-  createChannel: (a: Account, body: { name: string; topic?: string; private?: boolean; memberIds?: string[] }) =>
-    request(a, "/v1/conversations", { method: "POST", body: JSON.stringify(body) }).then(json<{ conversation: Conversation }>).then((d) => d.conversation),
   reactChatMessage: (a: Account, chatId: string, messageId: string, emoji: string, active: boolean) =>
     request(a, `/v1/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(messageId)}/reactions`, { method: "POST", body: JSON.stringify({ emoji, active }) })
       .then(json<{ reactions: Reaction[] }>).then((d) => d.reactions),
-  forwardChatMessage: (a: Account, chatId: string, messageId: string, body: { conversationId: string; text?: string }) =>
-    request(a, `/v1/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(messageId)}/forward`, { method: "POST", body: JSON.stringify(body) })
-      .then(json<{ conversation: Conversation; message: Post }>),
-  openDm: (a: Account, userIds: string[]) =>
-    request(a, "/v1/conversations", { method: "POST", body: JSON.stringify({ kind: "dm", userIds }) })
-      .then(json<{ conversation: Conversation }>)
-      .then((d) => d.conversation),
-  updateChannel: (a: Account, id: string, body: { name?: string; topic?: string }) =>
-    request(a, `/v1/conversations/${id}`, { method: "PATCH", body: JSON.stringify(body) }).then(json<{ conversation: Conversation }>),
-  setChannelOrder: (a: Account, ids: string[]) => request(a, "/v1/conversations/order", { method: "POST", body: JSON.stringify({ ids }) }),
-  archiveChannel: (a: Account, id: string) => request(a, `/v1/conversations/${id}/archive`, { method: "POST", body: "{}" }),
-  muteConversation: (a: Account, id: string, muted: boolean) => request(a, `/v1/conversations/${id}/${muted ? "mute" : "unmute"}`, { method: "POST", body: "{}" }),
-  restoreChannel: (a: Account, id: string) => request(a, `/v1/conversations/${id}/restore`, { method: "POST", body: "{}" }),
-  deleteChannel: (a: Account, id: string) => request(a, `/v1/conversations/${id}`, { method: "DELETE" }),
-  join: (a: Account, id: string) => request(a, `/v1/conversations/${id}/join`, { method: "POST", body: "{}" }),
-  leave: (a: Account, id: string) => request(a, `/v1/conversations/${id}/leave`, { method: "POST", body: "{}" }),
-  addMembers: (a: Account, id: string, userIds: string[]) =>
-    request(a, `/v1/conversations/${id}/members`, { method: "POST", body: JSON.stringify({ userIds }) }),
-  typing: (a: Account, id: string, threadRoot?: string) =>
-    request(a, `/v1/conversations/${id}/typing`, { method: "POST", body: JSON.stringify({ threadRoot }) }).catch(() => undefined),
-  markRead: (a: Account, id: string, seq?: string) =>
-    request(a, `/v1/conversations/${id}/read`, { method: "POST", body: JSON.stringify({ seq: seq ? Number(seq) : undefined }) }).catch(() => undefined),
-  markMessagesRead: async (a: Account, id: string, messageIds: string[]) => {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 10000);
-    try {
-      return await request(a, `/v1/conversations/${id}/read`, { method: "POST", body: JSON.stringify({ messageIds }), signal: controller.signal });
-    } finally { clearTimeout(timeout); }
-  },
   emailRequired: (a: Account) => request(a, "/v1/me").then(json<{ emailRequired?: boolean }>).then(d => d.emailRequired === true),
   // Sessions that end (server: session-expiry.mjs): a code to the email on file, then this same device is fresh again.
   sessionEmail: (a: Account) => request(a, "/v1/session/email", { method: "POST", body: "{}" }).then(json<{ challenge: string; email: string; expiresInSeconds: number; resendAfterSeconds: number }>),
@@ -563,20 +441,6 @@ export const api = {
   confirmMyEmail: (a: Account, challenge: string, code: string) => request(a, "/v1/people/me/email/confirm", { method: "POST", body: JSON.stringify({ challenge, code }) }).then(json<{ ok: boolean; email: string }>),
   presence: (a: Account, sessionId: string, active: boolean, signal?: AbortSignal) =>
     request(a, "/v1/presence", { method: "POST", body: JSON.stringify({ sessionId, active }), signal }),
-  posts: (a: Account, id: string, before?: string) =>
-    request(a, `/v1/conversations/${id}/messages${before ? `?before=${before}` : ""}`).then(json<{ messages: Post[]; more: boolean }>),
-  thread: (a: Account, id: string, root: string) => request(a, `/v1/conversations/${id}/threads/${root}`).then(json<{ root: Post; replies: Post[] }>),
-  post: (a: Account, id: string, text: string, threadRoot?: string, attachments: Upload[] = [], confirmPii: PiiChoice = false, alsoInChannel = false, requestId?: string) =>
-    request(a, `/v1/conversations/${id}/messages`, { method: "POST", body: JSON.stringify({ text, threadRoot, attachments, ...(threadRoot && alsoInChannel ? { alsoInChannel: true } : {}), ...piiFlags(confirmPii), ...(requestId ? { requestId } : {}) }) })
-      .then(json<{ message: Post }>)
-      .then((d) => d.message),
-  editPost: (a: Account, postId: string, text: string) =>
-    request(a, `/v1/messages/${postId}`, { method: "PATCH", body: JSON.stringify({ text }) }).then(json<{ message: Post }>).then((d) => d.message),
-  reactToPost: (a: Account, postId: string, emoji: string, active: boolean) =>
-    request(a, `/v1/messages/${postId}/reactions`, { method: "POST", body: JSON.stringify({ emoji, active }) }).then(json<{ message: Post }>).then((d) => d.message),
-  deletePost: (a: Account, postId: string) => request(a, `/v1/messages/${postId}`, { method: "DELETE" }),
-  latestRelease: (a: Account) =>
-    request(a, "/v1/releases/latest").then(json<{ release: Release | null }>).then((d) => d.release),
   signOut: async (a: Account) => {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 8000);

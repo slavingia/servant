@@ -32,8 +32,9 @@ function pressables(text: string): { tag: string; line: number }[] {
 
 // It does something: it has a press of its own, or is handed one.
 const acts = (tag: string) => /onPress|onLongPress|\{\.\.\./.test(tag) && !/onPress=\{\(\) => \{\}\}/.test(tag);
-// The dim layer behind a sheet closes it, and should not flash; a wrapper hands its caller's style on.
-const exempt = (tag: string) => /scrim|absoluteFill|backdrop|sheetWrap/i.test(tag) || /\{\.\.\.(props|rest)\}/.test(tag);
+// The dim layer behind a sheet closes it, and should not flash; a wrapper hands its caller's style on; what is
+// inside can show it instead, and says so.
+const exempt = (tag: string) => /scrim|absoluteFill|backdrop|sheetWrap|shows it pressed/i.test(tag) || /\{\.\.\.(props|rest)\}/.test(tag);
 // It says so: its style is asked what it looks like pressed (or hovered, which here includes pressed).
 const answers = (tag: string) => /pressed|hovered\(|state =>|press\(/.test(tag);
 
@@ -54,6 +55,6 @@ test("a control that does something looks pressed while it is", () => {
 });
 
 test("the dim layer behind a sheet does not flash when it is pressed to close", () => {
-  const sheet = read("components/ChannelSortSheet.tsx");
+  const sheet = read("components/ProjectSheet.tsx");
   assert.match(sheet, /<Pressable accessibilityLabel="Close" style=\{styles\.scrim\} onPress=\{onClose\}>/);
 });

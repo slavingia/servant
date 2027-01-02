@@ -142,7 +142,7 @@ test("the web page shows the same shapes before its script loads", () => {
   assert.ok(page.includes("<title>%WEB_TITLE%</title>") && page.includes('lang="%LANG_ISO_CODE%"'));
 });
 
-test("the app's launch screen and Home's loading rows are the same shapes", () => {
+test("the app's launch screen and the sidebar's loading rows are the same shapes", () => {
   const launch = read("src/components/LaunchScreen.tsx");
   assert.doesNotMatch(launch, /ServantWordmark|ProjectCredit/, "no logo on the launch screen");
   assert.match(launch, /<Bars bars=\{shape\.header\} \/>/);
@@ -151,10 +151,8 @@ test("the app's launch screen and Home's loading rows are the same shapes", () =
   const skeleton = read("src/components/HomeSkeleton.tsx");
   assert.match(skeleton, /<Bars bars=\{shape\.list\} \/>/);
   assert.match(skeleton, /list: \{ height: shape\.listHeight \}/);
-  // Home, the wide Home and the sidebar keep those shapes until their lists arrive.
-  assert.match(read("src/components/ChannelList.tsx"), /<HomeListSkeleton label="Loading conversations" \/>/);
-  assert.match(read("src/components/DesktopHome.tsx"), /loading \? <RecentSkeleton label="Loading recent conversations" \/>/);
-  assert.match(read("src/components/Sidebar.tsx"), /const loading = conversations === null && !error;[\s\S]*\{loading \? <SidebarRowsSkeleton label="Loading channels" \/>/);
+  // The sidebar keeps those shapes until its lists arrive.
+  assert.match(read("src/components/Sidebar.tsx"), /<SidebarRowsSkeleton label="Loading projects" count=\{1\} \/>[^]*<SidebarRowsSkeleton label="Loading chats" glyph=\{false\} \/>/);
   // Every pulse starts at full strength, as the still frames before it are drawn.
   assert.match(read("src/components/Skeleton.tsx"), /new Animated\.Value\(1\)/);
 });

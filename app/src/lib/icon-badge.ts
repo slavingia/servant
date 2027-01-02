@@ -1,23 +1,16 @@
-type InboxItem = { unread?: number; archived?: boolean; muted?: boolean };
+type InboxItem = { unread?: number; archived?: boolean };
 
-// Use the established inbox endpoints so badge repair also works with servers
-// that predate notification-card reconciliation. Failed/incomplete loads must
-// never be mistaken for an empty inbox.
-export async function loadIconBadge(
-  conversations: () => Promise<InboxItem[]>, chats: () => Promise<InboxItem[]>,
-) {
-  const inboxes = await Promise.all([conversations(), chats()]);
+/** Unread agent replies across your chats. A failed or odd answer throws: it must never be mistaken for nothing unread. */
+export async function loadIconBadge(chats: () => Promise<InboxItem[]>) {
+  const inbox = await chats();
+  if (!Array.isArray(inbox)) throw new Error('Incomplete unread snapshot');
   let total = 0;
-  for (const [index, inbox] of inboxes.entries()) {
-    if (!Array.isArray(inbox)) throw new Error('Incomplete unread snapshot');
-    for (const item of inbox) {
-      if (item.archived || item.muted) continue;
-      // Older servers omit private-agent unread counts. The total covers only
-      // reported counts; zero does not prove their notifications have been read.
-      const count = index === 1 && item.unread === undefined ? 0 : item.unread;
-      if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) throw new Error('Invalid unread count');
-      total += count;
-    }
+  for (const item of inbox) {
+    if (item.archived) continue;
+    // Older servers leave the count out; zero does not prove that every alert has been read.
+    const count = item.unread ?? 0;
+    if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) throw new Error('Invalid unread count');
+    total += count;
   }
   return total;
 }

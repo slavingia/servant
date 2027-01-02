@@ -46,11 +46,10 @@ test("a player is only ever one of the listed services' own, and stays there", (
 });
 
 test("nothing loads until Play is pressed, and the Mac app allows the same players", () => {
-  const component = read("../components/MediaEmbed.tsx"), messaging = read("../components/Messaging.tsx"), chat = read("../app/chat/[id].tsx");
+  const component = read("../components/MediaEmbed.tsx"), chat = read("../app/chat/[id].tsx");
   assert.match(component, /const \[playing, setPlaying\] = useState\(false\);/);
   assert.match(component, /if \(!playing\) return \(/, "before the press there is only a button");
   assert.match(component, /onShouldStartLoadWithRequest=\{\(r: any\) => withinPlayer\(embed, r\.url\)\}/);
-  assert.match(messaging, /mediaEmbeds\(post\.text\)\.map\(embed => <MediaEmbed key=\{embed\.key\} embed=\{embed\} \/>\)/);
   assert.match(chat, /mediaEmbeds\(item\.text \|\| ""\)\.map\(embed => <MediaEmbed key=\{embed\.key\} embed=\{embed\} \/>\)/);
   const policy = read("../../../desktop/policy.mjs");
   for (const origin of MEDIA_FRAME_ORIGINS) assert.ok(policy.includes(`'${origin}'`), origin);

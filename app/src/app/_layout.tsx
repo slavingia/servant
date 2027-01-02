@@ -15,7 +15,7 @@ import { headerTitleType, navigationFonts, typography, useTheme, webHeaderLayout
 import { accountId } from "../lib/accounts-store";
 import { validServerKey } from "../lib/tunnel-crypto";
 import { useWideLayout } from "../lib/layout";
-import { landingHref, useFeatures } from "../lib/features";
+import { LANDING } from "../lib/landing";
 import { goBack, WideBack } from "../components/WideBack";
 import { SessionExpiryGate } from "../components/SessionExpiryGate";
 import { ShareGate } from "../components/ShareGate";
@@ -68,10 +68,9 @@ function SessionNavigation() {
   const paired = !!account && validServerKey(account.serverKey);
   // In a browser, load every screen's code ahead of its first use (lib/preload-order.ts).
   useEffect(() => { if (paired) preloadScreens(); }, [paired]);
-  const features = useFeatures(), landing = landingHref(features);
   // In a browser the first screen's code is fetched: the launch screen stays until it is in, so opening the app
   // never shows an empty page between its shape and its first screen (lib/first-screens.ts).
-  const firstScreensIn = useFirstScreens(ready, paired, pathname, landing);
+  const firstScreensIn = useFirstScreens(ready, paired, pathname, LANDING);
   // Wait for the saved account before mounting any invite screen.
   if (!ready) {
     return <LaunchScreen />;
@@ -117,7 +116,7 @@ function SessionNavigation() {
                         tintColor: colors.ink,
                         hidesSharedBackground: true,
                         accessibilityLabel: "Back",
-                        onPress: () => goBack(pathname, {}, features),
+                        onPress: () => goBack(pathname, {}),
                       },
                     ]
                   : [],
@@ -133,20 +132,13 @@ function SessionNavigation() {
       <Stack.Screen name="scan" options={{ title: "Scan QR code" }} />
       <Stack.Screen name="link-computer" options={{ title: "Link a computer" }} />
       <Stack.Screen name="link-device" options={{ title: "Link a computer" }} />
-      <Stack.Protected guard={!paired} redirectTo={landing}>
+      <Stack.Protected guard={!paired} redirectTo={LANDING}>
         <Stack.Screen name="welcome" options={{ headerShown: false, animation: "none" }} />
       </Stack.Protected>
       <Stack.Protected guard={paired} redirectTo="/welcome">
         <Stack.Screen name="(tabs)" options={{ headerShown: false, title: "Back", animation: "none" }} />
         {/* The session ended: confirm it's you, then back to where you were. No way around it, no sign-out. */}
         <Stack.Screen name="reverify" options={{ title: "Confirm it's you", headerBackVisible: false, headerLeft: () => null, gestureEnabled: false }} />
-        <Stack.Screen name="c/[id]" options={{ title: "", ...sidebarScreen }} />
-        <Stack.Screen name="thread" options={{ title: "Thread", ...childScreen }} />
-        <Stack.Screen name="new-channel" options={{ title: "New channel", ...sidebarScreen }} />
-        <Stack.Screen name="new-message" options={{ title: "New message", ...sidebarScreen }} />
-        <Stack.Screen name="browse" options={wide ? { headerShown: false } : { title: "", headerShadowVisible: false, ...phoneBack }} />
-        <Stack.Screen name="archived-channels" options={{ title: "Archived", ...sidebarScreen }} />
-        <Stack.Screen name="channel-info" options={{ title: "Details", ...childScreen }} />
         <Stack.Screen name="person/[id]" options={{ title: "", ...childScreen }} />
         <Stack.Screen name="files" options={{ title: "Files", ...childScreen }} />
         <Stack.Screen name="project" options={{ title: "Project", ...sidebarScreen }} />

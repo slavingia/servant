@@ -9,7 +9,7 @@ import { Sidebar } from "./Sidebar";
 import { ServerBanner } from "./ServerBanner";
 import { OfflineBanner } from "./OfflineBanner";
 import { NotificationsPrompt } from "./NotificationsPrompt";
-import { useLiveList } from "../lib/live";
+import { useLiveConnection } from "../lib/live";
 import { bannerShown } from "../lib/banner";
 import { useHiddenBanner } from "../lib/banner-hidden";
 
@@ -31,7 +31,7 @@ export function AppChrome({ enabled, children }: { enabled: boolean; children: R
   const [barHeight, setBarHeight] = useState(insets.top + 64);
   const contentInsets = useMemo(() => enabled ? { ...insets, top: 0 } : insets, [enabled, insets]);
 
-  const { unreachable } = useLiveList();
+  const { unreachable } = useLiveConnection();
   // A banner the person hid paints nothing, so the status bar strip must come back. Counting a hidden banner as
   // shown left the page under the clock and battery on phones.
   const hiddenBanner = useHiddenBanner();

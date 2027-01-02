@@ -1,5 +1,5 @@
 // How a swipeable row moves and where it comes to rest. These run on the interface thread while a finger is
-// down (components/SwipeChannelRow.tsx), so they are plain arithmetic with nothing from outside.
+// down (components/SwipeRow.tsx), so they are plain arithmetic with nothing from outside.
 
 /** How long the row takes to slide open or shut once let go. */
 export const SETTLE_MS = 180;

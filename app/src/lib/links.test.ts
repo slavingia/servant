@@ -15,12 +15,10 @@ const NOT_LINKS: Record<string, string> = {
   "components/ApproveFromPhone.tsx:bulletText": "step numbers",
   "components/ServerSwitcher.tsx:current": 'the word "Current" beside the open server',
   "components/Messaging.tsx:mention": "a name in a message",
-  "components/Messaging.tsx:menuActionText": "a row in a menu",
   "app/chat/[id].tsx:menuActionText": "a row in a menu",
   "components/ChatList.tsx:turnLiveText": "what the agent is doing now",
   "components/ChatList.tsx:turnLabel": "what the agent is doing now",
   "components/ChatList.tsx:unreadWhen": "the time on an unread row",
-  "app/c/[id].tsx:labelStyle": "a native header button",
   "components/MessageText.tsx:mention": "a name in a message",
 };
 

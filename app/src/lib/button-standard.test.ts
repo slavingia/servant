@@ -36,7 +36,7 @@ test("a Button that deletes, removes, leaves, stops or signs out is the destruct
 
 // Where a destructive word is deliberately not on the shared Button, and why.
 const ELSEWHERE: Record<string, string> = {
-  "components/SwipeChannelRow.tsx": "the action a swipe reveals is a filled panel behind the row",
+  "components/SwipeRow.tsx": "the action a swipe reveals is a filled panel behind the row",
   "app/(tabs)/you.tsx": "Remove photo is a row in the photo menu",
 };
 

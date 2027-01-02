@@ -25,9 +25,3 @@ export function parseForward(text: string | null | undefined): ParsedForward | n
   const quote = quoted.join("\n") === "[No text]" ? "" : quoted.join("\n");
   return { forward: { author: header[1]!, where: header[2]!, when: header[3]!, quote }, rest: lines.slice(i).join("\n").trim() };
 }
-
-// Title for a new chat started from a forward, before the server names it.
-export function forwardTitle(quote: string) {
-  const first = quote.split("\n").find(line => line.trim()) ?? "a message";
-  return `About: ${first}`.replace(/\s+/g, " ").slice(0, 60);
-}

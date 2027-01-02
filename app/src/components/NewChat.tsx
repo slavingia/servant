@@ -63,7 +63,7 @@ export function StartChat({ placeholder, draftKey, choice, onPick, person, onCle
   const about = resolveChoice(projects, choice);
   const canPrototype = !!about && liveProjects(projects).some(p => p.id === about);
   return <>
-    <Composer placeholder={placeholder} draftKey={draftKey} autoFocus={wide || autoFocus} allowFileAttachments={false} allowDocuments
+    <Composer placeholder={placeholder} draftKey={draftKey} autoFocus={wide || autoFocus}
       onSend={async (text, files = []) => {
         openNewChat(account, { ...newChatOptions(prototype && canPrototype ? liveChoice(about) : about), ...(person ? { people: [person.id] } : {}) }, {}, "", { text, files }, replace);
         return true;

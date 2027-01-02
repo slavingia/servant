@@ -4,9 +4,9 @@ import { loadAccountsBadge, notificationAccount, notificationAccountRoute } from
 
 test('a notification from an inactive server identifies that account before routing', () => {
   const registrations = [{ id: 'alpha', userId: 'u', deviceId: 'a' }, { id: 'beta', userId: 'u', deviceId: 'b' }];
-  assert.deepEqual(notificationAccountRoute({ userId: 'u', deviceId: 'b', conversationId: 'ch_room' }, registrations), { accountId: 'beta', route: { pathname: '/c/[id]', params: { id: 'ch_room' } } });
-  assert.equal(notificationAccountRoute({ userId: 'u', deviceId: 'gone', conversationId: 'ch_room' }, registrations), null);
-  assert.equal(notificationAccountRoute({ userId: 'u', deviceId: 'b', conversationId: 'https://evil.test' }, registrations), null);
+  assert.deepEqual(notificationAccountRoute({ userId: 'u', deviceId: 'b', chatId: 'cht_room' }, registrations), { accountId: 'beta', route: { pathname: '/chat/[id]', params: { id: 'cht_room' } } });
+  assert.equal(notificationAccountRoute({ userId: 'u', deviceId: 'gone', chatId: 'cht_room' }, registrations), null);
+  assert.equal(notificationAccountRoute({ userId: 'u', deviceId: 'b', chatId: 'https://evil.test' }, registrations), null);
 });
 test('ambiguous copied registrations cannot open another server by accident', () => {
   assert.equal(notificationAccountRoute({ userId: 'u', deviceId: 'd', chatId: 'cht_room' }, [{ id: 'a', userId: 'u', deviceId: 'd' }, { id: 'b', userId: 'u', deviceId: 'd' }]), null);

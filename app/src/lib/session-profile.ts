@@ -1,12 +1,10 @@
 import type { Account } from "./accounts-store.ts";
-import { normalizeFeatures, sameFeatures } from "./features.ts";
 import { bannerFromServer } from "./banner.ts";
 import { normalizeTheme } from "./theme-colors.ts";
 
 export type ServerProfile = {
   user?: Partial<Account["user"]>;
   server?: { name?: string };
-  features?: unknown;
   theme?: unknown;
   banner?: unknown;
   session?: unknown;
@@ -27,10 +25,9 @@ export function reconcileAccountProfile(latest: Account, profile: ServerProfile)
   const jobRole = jobRoleFromServer(profile.user.jobRole);
   if (jobRole) user.jobRole = jobRole; else delete user.jobRole;
   const serverName = profile.server?.name || latest.serverName;
-  const features = normalizeFeatures(profile.features);
   const theme = normalizeTheme(profile.theme);
   const banner = bannerFromServer(profile.banner);
   const recordsKept = profile.recordsKept === true;
-  if (user.id === latest.user.id && user.name === latest.user.name && user.role === latest.user.role && serverName === latest.serverName && latest.features && sameFeatures(latest.features, features) && latest.theme?.primaryColor === theme.primaryColor && latest.banner?.message === banner?.message && !!latest.recordsKept === recordsKept&& latest.user.jobRole?.id === jobRole?.id && latest.user.jobRole?.label === jobRole?.label) return latest;
-  return { ...latest, user, serverName, features, theme, banner, recordsKept };
+  if (user.id === latest.user.id && user.name === latest.user.name && user.role === latest.user.role && serverName === latest.serverName && latest.theme?.primaryColor === theme.primaryColor && latest.banner?.message === banner?.message && !!latest.recordsKept === recordsKept && latest.user.jobRole?.id === jobRole?.id && latest.user.jobRole?.label === jobRole?.label) return latest;
+  return { ...latest, user, serverName, theme, banner, recordsKept };
 }

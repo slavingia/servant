@@ -4,8 +4,6 @@ import { router, type Href } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { openingChat } from "../lib/chat-cache";
 import { loadChats, useChatLists } from "../lib/chats-store";
-import { useFeatures } from "../lib/features";
-import { useLiveUnread } from "../lib/live";
 import { refreshProjects, useProjects, useProjectsAnswered } from "../lib/projects-store";
 import type { Chat } from "../lib/server";
 import { useSession } from "../lib/session";
@@ -27,7 +25,7 @@ import { ServeLoader } from "./ServeLoader";
 export function PhoneHome() {
   const styles = useStyles();
   const { account } = useSession();
-  const features = useFeatures(), unread = useLiveUnread(), insets = useSafeAreaInsets();
+  const insets = useSafeAreaInsets();
   const projects = useProjects(), projectsAnswered = useProjectsAnswered(), lists = useChatLists(), waitingNew = useWaitingNewChats(account);
   const [naming, setNaming] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -57,11 +55,6 @@ export function PhoneHome() {
         {projects?.list.map(p => <Place key={p.id} icon="project" label={p.name} href={{ pathname: "/project", params: { id: p.id } }} />)}
         {projectsAnswered && !projects?.list.length ? <Text style={styles.nothing}>Your projects will be here</Text> : null}
       </Section>
-      {/* Where a server still has them. */}
-      {features.channels || features.directMessages ? <Section title="Conversations">
-        {features.channels ? <Place icon="hash" label="Channels" count={unread.channels} href="/channels" /> : null}
-        {features.directMessages ? <Place icon="chat" label="Direct messages" count={unread.messages} href="/messages" /> : null}
-      </Section> : null}
       <Section title="Chats">
         {waiting.map(chat => <ChatRow key={chat.id} chat={chat} waiting onPress={() => open(chat)} />)}
         {chats ? chats.shown.map(chat => <ChatRow key={chat.id} chat={chat} onPress={() => open(chat)} />) : <ServeLoader accessibilityLabel="Loading chats" style={styles.loading} />}
@@ -95,13 +88,12 @@ function Section({ title, action, children }: { title: string; action?: ReactNod
   </View>;
 }
 
-function Place({ icon, label, count = 0, href }: { icon?: AppIconName; label: string; count?: number; href: Href }) {
+function Place({ icon, label, href }: { icon?: AppIconName; label: string; href: Href }) {
   const styles = useStyles();
   const { colors } = useTheme();
-  return <Pressable accessibilityRole="button" accessibilityLabel={count ? `${label}, ${count} unread` : label} onPress={() => router.push(href)} style={({ pressed }) => [styles.place, pressed && styles.pressed]}>
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={() => router.push(href)} style={({ pressed }) => [styles.place, pressed && styles.pressed]}>
     {icon ? <AppIcon name={icon} size={20} color={colors.ink} /> : null}
-    <Text style={[styles.placeText, count > 0 && styles.placeUnread]}>{label}</Text>
-    {count ? <View style={styles.dot} /> : null}
+    <Text style={styles.placeText}>{label}</Text>
     <AppIcon name="chevronRight" size={16} color={colors.muted} />
   </Pressable>;
 }
@@ -118,8 +110,6 @@ const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   place: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: space.sm, paddingHorizontal: space.side },
   pressed: { backgroundColor: colors.surface },
   placeText: { ...typography.body, color: colors.ink, flex: 1, minWidth: 0 },
-  placeUnread: { ...typography.bodyStrong },
-  dot: { width: 8, height: 8, borderRadius: radius.pill, backgroundColor: colors.primary },
   nothing: { ...typography.body, color: colors.muted, paddingHorizontal: space.side, paddingVertical: space.xs },
   loading: { marginTop: space.lg },
   newChat: { position: "absolute", right: space.side, minHeight: 52, flexDirection: "row", alignItems: "center", gap: space.xs, paddingHorizontal: space.lg, borderRadius: radius.pill, backgroundColor: colors.primary, boxShadow: `0 4px 16px ${colors.scrim}` },

@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button } from "./Button";
 import type { DesktopWorkspace } from "../lib/desktop";
 import { useSession } from "../lib/session";
-import { ALL_FEATURES, landingHref, normalizeFeatures } from "../lib/features";
+import { LANDING } from "../lib/landing";
 import { createThemedStyles, space, typography } from "../lib/theme";
 import { ProjectCredit } from "./ProjectCredit";
 
@@ -20,7 +20,7 @@ export function DesktopSignIn({ workspace, onUseLink, device = "Mac" }: { worksp
       <ScrollView contentContainerStyle={styles.body}>
         <Text accessibilityRole="header" style={styles.title}>{device === "Mac" ? "Sign in on your Mac" : "Sign in to Servant"}</Text>
         <ApproveFromPhone side key={`${workspace.server}:${workspace.serverKey}:${workspace.discovery}`} workspace={workspace} device={device}
-          onSignedIn={account => { setAccount(account); router.replace(landingHref(account.features ? normalizeFeatures(account.features) : ALL_FEATURES)); }} />
+          onSignedIn={account => { setAccount(account); router.replace(LANDING); }} />
         <Button label="Use a link instead" kind="secondary" onPress={onUseLink} style={styles.alt} />
       </ScrollView>
       <ProjectCredit />

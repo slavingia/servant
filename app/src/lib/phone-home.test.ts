@@ -23,7 +23,7 @@ test("no tab bar, and Back on every page but the first", () => {
 
 test("the first screen reaches everything the tabs did, and a new chat takes its page's place", () => {
   const home = read("components/PhoneHome.tsx");
-  for (const place of ['"/members"', '"/you"', '"/channels"', '"/messages"', '"/chats"', '"/new"', '<Omnibar variant="icon" />']) assert.ok(home.includes(place), place);
+  for (const place of ['"/members"', '"/you"', '"/chats"', '"/new"', '<Omnibar variant="icon" />']) assert.ok(home.includes(place), place);
   assert.match(read("components/NewChat.tsx"), /draftKey="new-chat" choice=\{choice\} onPick=\{pick\} person=\{person\} onClearPerson=\{clear\} autoFocus replace \/>/);
   assert.match(read("lib/new-chat.ts"), /\(replace \? router\.replace : router\.push\)/);
 });

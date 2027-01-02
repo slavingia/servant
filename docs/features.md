@@ -4,7 +4,7 @@ What Servant does once it is running, in the words of the people who built it. T
 
 ## Reliable agent conversations
 
-**Agent usage report** (Settings → Agent usage): agent tokens used across the server and by person, for today, the last 7 or 30 days, or all time. Each finished agent reply is credited to the person who asked, in their agent chats and in channels (@agent). Servant stores only the counts the model reports (input, output, total, the cache's share, and which agent ran the reply) in `usage.db`, never prompt text. `node server/server.mjs usage` prints the same totals by agent ([agent.md](agent.md#what-it-costs-and-how-to-check)). Each person also shows an estimated dollar cost at list prices ($3 per million tokens in, $15 per million out), not a bill. Everyone on the server can see the agent usage report. The goal is productivity, meaning pull requests merged per million tokens, not raw token use. Usage before this feature was not recorded.
+**Agent usage report** (Settings → Agent usage): agent tokens used across the server and by person, for today, the last 7 or 30 days, or all time. Each finished agent reply is credited to the person who asked, in their agent chats. Servant stores only the counts the model reports (input, output, total, the cache's share, and which agent ran the reply) in `usage.db`, never prompt text. `node server/server.mjs usage` prints the same totals by agent ([agent.md](agent.md#what-it-costs-and-how-to-check)). Each person also shows an estimated dollar cost at list prices ($3 per million tokens in, $15 per million out), not a bill. Everyone on the server can see the agent usage report. The goal is productivity, meaning pull requests merged per million tokens, not raw token use. Usage before this feature was not recorded.
 
 **What a limit costs** (People → a person's ••• → their role or daily token limit, owners only): under each role, and beside each amount an owner can set, the sheet says about what a day of the limit costs if it is used in full. Every role's agent runs the model the agent's home names. The server does not read that home, so until you say otherwise every role is priced as Claude Sonnet 5.5 ($2 per million tokens in, $10 out). To price it differently, name the model, and what it costs, under `agent` in `config.json`:
 
@@ -24,11 +24,11 @@ Three cases stay read-only: a chat shared before people could write in each othe
 
 Private agent requests and incremental replies are journaled on the Mac. The independent worker owns the turn, so locking the phone, leaving a conversation or restarting the API does not cancel it. Reopening the conversation catches up from saved history. Request IDs prevent retries of the same draft from starting duplicate work.
 
-Agent chats, channels, and threads show a working indicator while the agent prepares its reply. The finished text and attachments appear together, instead of word by word. In an agent chat the indicator is one plain line ("Thinking", "Reading a file", "Writing") that opens to the steps so far, and the finished reply keeps a short summary such as "Worked for 12 seconds". A message you send while the agent is replying joins that reply; touch and hold Send, or type `/queue`, to send it afterwards instead. With nothing typed, Send becomes Stop.
+A chat shows a working indicator while the agent prepares its reply. The finished text and attachments appear together, instead of word by word. The indicator is one plain line ("Thinking", "Reading a file", "Writing") that opens to the steps so far, and the finished reply keeps a short summary such as "Worked for 12 seconds". A message you send while the agent is replying joins that reply; touch and hold Send, or type `/queue`, to send it afterwards instead. With nothing typed, Send becomes Stop.
 
 **Stop** ends the agent itself: the worker runs mote for each reply ([the agent](agent.md)) and tells it to stop. The agent does not pause to ask before a command; what it may do for a person is their [entitlements](entitlements.md), asked about before every command when the server checks them. A reply that was running when the worker restarted is marked interrupted, keeps what it had written, and is never sent again by itself. See [agent turns](agent-turns.md).
 
-Agent replies render headings, lists, bold text, quotations and code. Native notifications show who sent the message and what they said (channels, DMs and agent chats); Settings → Notifications → Show sender and message turns that off. See [notifications](notifications.md) for what Apple and Google can see.
+Agent replies render headings, lists, bold text, quotations and code. Native notifications show who sent the message and what they said; Settings → Notifications → Show sender and message turns that off. See [notifications](notifications.md) for what Apple and Google can see.
 
 ### Working with the agent: images
 
@@ -40,32 +40,13 @@ Send the agent a photo, and its reply can come back with an image.
 
 These are the Servant web build (`3c56025`) at 1280 by 860 against a throwaway local server, with made-up people and sample images. The agent is a scripted stand-in, so the screens are real but the agent's reply is staged.
 
-## Last seen and read receipts
+## Who is online
 
-Members and direct messages show **Online** while a person is using the app, then their last seen time. Each device has its own presence session; a lost connection expires after about a minute.
-
-Your messages show **Sent** until another member views them, then **Read** with reader details available in message actions. Receipts work in channels, direct messages, and threads, and persist across reconnects and server restarts. Only messages visible in the active app are marked read; background updates and off-screen messages do not create receipts. Agent messages do not have read receipts. Older app builds continue to clear unread counts without creating receipts.
-
-## The New line
-
-When you open a channel or a direct message with unread messages, a line marked **New** sits above the first one that arrived since you last read there. It stays put while you read, so you can see where you started, and a message that arrives while you are looking draws no line. Leaving the conversation and coming back (another screen, another tab, the app in the background) starts again: the line moves to what arrived while you were away, or goes when nothing did. Your own messages, deleted messages and "joined the channel" lines are never the first new one, the same as in the unread count, so the line and the badge agree. With more unread messages than one page, the line appears once you scroll back to it.
-
-The place comes from the server: each conversation carries `readThrough`, the id of the last message you have read there, in `GET /v1/conversations` and `GET /v1/conversations/:id`. It is your own place and is sent only to you. An older server sends none and shows no line; older app builds ignore it. Threads and agent chats have no line.
+People shows **Online** while someone is using the app, then roughly when they were last there ("Last seen today"), never an exact time. Each device has its own presence session; a lost connection expires after about a minute.
 
 ## Search
 
-Search (the field at the top of the sidebar, ⌘K or Ctrl+K, or the search icon on a phone) finds channels, people, agent chat titles and messages. Messages are matched by whole words and by their stem, in any order: `renewal approve` finds "The permit renewals were approved". The last word may be the start of one, and words in quotes must appear together. Part of a word, or text that is not words, is still found as typed when nothing else matches. Results are the 20 newest, from conversations you are in; the box says when there are more.
-
-Filters narrow messages, alone or with words:
-
-- `in:#general` only that channel (its name, with or without `#`)
-- `from:@Jo-Park` only what that person wrote (their @name, a first name nobody shares, or `me`)
-- `has:link` only messages with a link; `has:file` only messages with something attached
-- `is:thread` only replies in threads and the messages they answer
-
-With a filter typed, only messages are listed. A filter that names no channel or person finds nothing rather than everything, and no filter reaches past what you can read.
-
-The server keeps a full-text index of message text in `messages.db` (SQLite's own FTS5, so there is still nothing to install). The database keeps it in step inside the same transaction as every post, edit and delete, so an edited or deleted message's old words are never found; a server that already has messages indexes them once when it is first updated. Agent chats are searched by title only. `/feedback` (below) and other commands are not indexed.
+Search (the field at the top of the sidebar, ⌘K or Ctrl+K, or the search icon on a phone) finds your chats and the ones shared with you by name or by who started them, your projects, people, and every page. It looks through what the app already has, so it answers as you type and what you type is not sent to the server. What is inside a chat is not searched. Before you type anything it lists your newest chats.
 
 ### The agent can search too
 
@@ -78,41 +59,23 @@ The search runs as the person who asked and is narrowed by who will read the ans
 
 Nothing outside what the asker can read is ever searched, the agent's own earlier replies are left out, and a server with channels or direct messages turned off does not search them. This adds no tool to the agent and changes nothing about where it runs: the server does the search and passes text, as it already does with earlier messages. What the agent is sent goes to the model provider like the rest of the prompt.
 
-## A reply also sent to the channel
-
-Under a thread's reply field, **Also send to #channel** (in a direct message, **Also send to this chat**) sends the next reply to the conversation as well, for an answer everyone should see. It is one message: still a reply in its thread, and shown in the conversation with a line saying who and what it answers and a **View thread** link. It counts as unread there like any other message. The box clears after each reply.
-
-The server keeps this as a flag on the reply (`in_channel`); `POST /v1/conversations/:id/messages` takes `alsoInChannel: true` with a `threadRoot`, and the message comes back with `alsoInChannel` and `replyTo` (the first message's author and its first 120 characters, empty once that message is deleted). Editing and deleting it work as for any message.
-
-## Quoting a message
-
-Touch and hold a message (or open its **•••** menu) and choose **Quote**. Its words go into the reply field as a quote, ahead of anything already typed, with the cursor ready for the answer. Messages over 500 characters are cut, and a quote inside the quoted message is not quoted again. What is sent is an ordinary message that starts with a quote; nothing links it to the message quoted.
-
-## Link previews
-
-Owner's decision, 11/15: when a person posts a message with a link, the server reads that page once and shows its title, description and site name under the message. Readers never contact the site: the preview is words only, with no picture, and the app fetches nothing. Only the first link in a message is read, and not links inside code, plain `http` links, or X/Twitter links (which have their own card). The agent's messages get none. Editing the message drops the preview and reads the new first link; deleting the message removes it.
-
-What leaves the server: one request to the linked site for that page, from the server's address, with no cookie, sign-in or anything about the person or conversation. The site therefore learns that this server looked at that page, and when. Set `"linkPreviews": false` in `config.json` to stop the server reading links at all.
-
-The address comes from a message, so it is treated as hostile (`server/link-preview.mjs`): only `https` on a real host name and the default port; every address the name resolves to must be on the public internet (nothing loopback, private, link-local or reserved, in IPv4 or IPv6); the connection is made to the address that was checked, so a name cannot answer one thing for the check and another for the request; each redirect is checked the same way, three at most; and the read stops at five seconds or 512 KB. Only an HTML page is read, and only text is kept, with markup removed. Pages are read a few at a time and the same address is not read again for ten minutes.
-
 ## Playing a link in place
 
-A link to an Apple Podcasts show or episode, an Apple Music album, playlist or song, a Spotify track, album, playlist, episode or show, a YouTube video or a Vimeo video gets a **Play here** button under the message, in channels, direct messages, threads and agent chats. Pressing it loads that service's own player in place. The first two such links in a message get a button; the link itself stays in the text, and the page's title and description still show as a [link preview](#link-previews).
+A link to an Apple Podcasts show or episode, an Apple Music album, playlist or song, a Spotify track, album, playlist, episode or show, a YouTube video or a Vimeo video gets a **Play here** button under the message. Pressing it loads that service's own player in place. The first two such links in a message get a button; the link itself stays in the text.
 
 Nothing is loaded before the press. Until then no reader's device contacts the service; after it, that one device loads the player from the service, which sees what any visit to its player sees (the device's address and browser, and on the web the address of the site Servant is served from, not the page or conversation). YouTube plays from `youtube-nocookie.com` and Vimeo with its do-not-track setting. Other people in the conversation are not affected by one person pressing Play.
 
 The player's address is built from the checked parts of the link (a country code, a name, ids), never copied from the message, and only these five services' player addresses are ever framed (`app/src/lib/media-embed.ts`); on a phone the player cannot navigate anywhere else, and the Mac app's frame policy lists the same five (`desktop/policy.mjs`).
 
-## Formatting and commands
+## Commands
 
-A person's message is formatted as they type it: `*bold*` or `**bold**`, `_italics_`, `~~strikethrough~~`, `` `code` ``, fenced code, `>` quotes and lists. Typing `/` at the start of a message lists commands; `/help` says what each does.
+Typing `/` at the start of a message lists commands; `/help` says what each does.
 
 ## Attachments
 
-In channels, direct messages, and threads, use **Photos & videos** or **Files** to attach up to four files. Videos can be up to 25 MB each, other files up to 5 MB each, and a message up to 30 MB total. Preview or remove selections before sending; a caption is optional. Images appear inline and video cards open a full-screen player. Other files download on web or open the share sheet on mobile. Failed sends retain the draft.
+Use **+** beside the message box, then **Photos & videos** or **Documents**, to attach up to four files. Photos can be up to 5 MB each, videos up to 25 MB, documents and design files up to 100 MB, and the photos and videos of one message up to 30 MB together. Preview or remove selections before sending; a caption is optional. Images appear inline and video cards open a full-screen player. Other files download on web or open the share sheet on mobile. Failed sends retain the draft.
 
-Attachments are stored with messages in the server database and require the same access as their conversation. Deleting a message removes its attachments. Private agent chats accept photos and videos, including messages without a caption. Channel mentions include recent image context. Tap an attachment to open the full-screen gallery and browse the conversation's images, videos, and files, including thread attachments. Video playback stops when leaving the item, closing the gallery, or backgrounding the app.
+Attachments are stored with messages in the server database and require the same access as their conversation. Deleting a chat removes its attachments. Tap an attachment to open the full-screen gallery and browse the conversation's images, videos, and files. Video playback stops when leaving the item, closing the gallery, or backgrounding the app.
 
 The server reads each picture's width and height from the file's own header when it is stored (PNG, JPEG, GIF, WebP and HEIC; a photo saved on its side is measured the way it is shown) and sends them with the message. The app draws the picture's place at that shape before the picture arrives, so the conversation does not jump when it loads. A picture stored before the server kept sizes starts in a 4:3 place as before; the app remembers its size once it has loaded.
 
@@ -128,12 +91,6 @@ The attachment picker and sharing modules require a new native app build for exi
 Each person can sign in on multiple devices without an account-wide device cap.
 QR linking and existing-user invites add separate credentials to the same account;
 signing out or revoking a device leaves the others active.
-
-The owner can preview the sending-device category beside messages: Mobile,
-Computer, or Browser. The server records the authenticated session's category at
-send time and excludes it from member responses. Older messages with no known
-source stay unlabeled. This does not give the owner access to anyone else's
-private conversations.
 
 ## Encryption through the tunnel
 

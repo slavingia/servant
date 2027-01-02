@@ -57,7 +57,7 @@ test("several changes wait side by side", () => {
 
 // The lists that use it: the change is shown before the server is asked, and taken off however the request ends.
 const read = (file: string) => fs.readFileSync(path.join(import.meta.dirname, "..", file), "utf8");
-for (const [file, shown] of [["components/SwipeChannelRow.tsx", "change(c.id,"], ["components/ChatList.tsx", "setChanges(waiting => setRowChange(waiting, chat.id,"]] as const) {
+for (const [file, shown] of [["components/ChatList.tsx", "setChanges(waiting => setRowChange(waiting, chat.id,"]] as const) {
   test(`${file} archives, restores and deletes at once, and puts the row back on a refusal`, () => {
     const source = read(file);
     const start = source.indexOf("const act = async");

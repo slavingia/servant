@@ -1,5 +1,5 @@
-// No hairline under the filter tabs at the top of Home, Chats, Agent and People: the selected pill already marks
-// where the header ends, and the list starts on white. People never had one; the other three now match it.
+// No hairline under the filter tabs at the top of the list of chats: the selected pill already marks where the
+// header ends, and the list starts on white.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -13,8 +13,6 @@ const style = (file: string, key: string) => {
 };
 
 const HEADERS: [string, string][] = [
-  ["components/ChannelList.tsx", "filters"],
-  ["app/(tabs)/messages.tsx", "filters"],
   ["components/ChatList.tsx", "filters"],
   ["components/ChatList.tsx", "markAll"],
 ];

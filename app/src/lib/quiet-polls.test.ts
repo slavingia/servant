@@ -24,8 +24,3 @@ test("reading the projects again tells the screens only when they changed", () =
   assert.doesNotMatch(store, /emit\(\{ who: activeWho, loaded: cache\.get\(activeWho\) \?\? null \}\)/);
 });
 
-test("the conversation list, presence and the unread count keep what a read did not change", () => {
-  const live = read("lib/live.tsx");
-  assert.match(live, /setConversations\(current => reuseEqual\(current, list\.map\(/);
-  assert.match(live, /current\.identity === id && current\.count === total \? current : \{ identity: id, count: total \}/);
-});

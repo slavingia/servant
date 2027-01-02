@@ -4,7 +4,7 @@ import test from "node:test";
 import { SETTLE_MS, swipePosition, swipeReveals } from "./swipe-row.ts";
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
-const source = read("../components/SwipeChannelRow.tsx"), phone = read("../components/SwipeSurface.tsx"), browser = read("../components/SwipeSurface.web.tsx");
+const source = read("../components/SwipeRow.tsx"), phone = read("../components/SwipeSurface.tsx"), browser = read("../components/SwipeSurface.web.tsx");
 
 // Archiving or deleting one row must not dim every row: a dimmed row lets the
 // Archive and Delete buttons behind it show through the whole list.
@@ -41,7 +41,7 @@ test("on a phone the drag is handled off the app's script, and only sideways", (
   assert.match(phone, /activeOffsetX: \[-12, 12\],\n\s+failOffsetY: \[-12, 12\],/);
   assert.match(phone, /const reveal = !e\.canceled && swipeReveals\(from\.get\(\) \+ e\.translationX, e\.velocityX, width\);/, "a drag taken away by something else closes the row");
   assert.match(phone, /runOnJS\(onSettle\)\(reveal\);/);
-  assert.match(source, /enabled=\{!busy && !locked\}/);
+  assert.match(source, /enabled=\{!busy\}/);
   assert.match(read("../components/GestureRoot.tsx"), /<GestureHandlerRootView style=\{styles\.fill\}>/);
   assert.match(read("../app/_layout.tsx"), /<GestureRoot>/);
 });

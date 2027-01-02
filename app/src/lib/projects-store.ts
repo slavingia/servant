@@ -19,8 +19,8 @@ const emit = (next: State) => { state = next; listeners.forEach(l => l()); };
 const show = (who: string, loaded: Projects | null) => { if (state.who !== who || state.loaded !== loaded) emit({ who, loaded }); };
 const whoIs = (a: Account) => `${a.serverKey ?? a.serverUrl}:${a.user.id}:${a.token}`;
 const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
-// Home draws its list in one piece and the projects sit above the channels, so it waits for the first word on them
-// (ChannelList.tsx). Three seconds without one and it goes ahead; the projects then arrive as they used to.
+// The projects sit above the chats, so their place is held until the first word on them (Sidebar.tsx, PhoneHome.tsx).
+// Three seconds without one and the lists go ahead; the projects then arrive as they used to.
 export const PROJECTS_WAIT_MS = 3000;
 const firstAnswers = createFirstAnswers(PROJECTS_WAIT_MS, () => listeners.forEach(l => l()));
 // The signed-in person's projects are kept on the device too (lib/saved-copies.ts), so after opening the app with
