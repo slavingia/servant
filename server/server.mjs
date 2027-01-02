@@ -3281,6 +3281,13 @@ async function handle(req, res, cfg) {
       const latestTurn = turnView(turns[0], viewer, currentState.users, mayTakePart(chat, viewer, currentState.users));
       const last = chatMediaStore().last(chat.id), mirrored = last && (last.at || 0) >= from ? last : null;
       const lastMessage = chatLastMessage(latestTurn, mirrored);
+      // Who wrote it, when it wasn't the person looking: several people can write in one chat.
+      if (lastMessage?.role === "user") {
+        const live = latestTurn && !terminalTurn(latestTurn) && latestTurn.status !== "steered" || !mirrored;
+        const by = live ? turns[0]?.userId : agentTurns.messagePosters(chat.id).get(mirrored.id) || chat.userId;
+        if (by && by !== viewer.id) lastMessage.by = { id: by, name: currentState.users[by]?.name || "Former member" };
+        else lastMessage.mine = true;
+      }
       const updatedAt = Math.max(chat.updatedAt || 0, ...turns.map(t => t.updatedAt || 0), mirrored?.at || 0, lastMessage?.at || 0);
       return { ...view, updatedAt, latestTurn, lastMessage };
     };
@@ -3397,7 +3404,7 @@ async function handle(req, res, cfg) {
     // They see the agent work as it happens, like everyone else there.
     const from = chatVisibleFrom(visible, viewer), turnsSeen = () => agentTurns.latest(visible.id).filter(t => t.createdAt >= from);
     if (method === "GET" && parts[3] === "turns") {
-      if (parts.length === 4) return send(res, 200, { turns: turnsSeen().map(t => turnView(t, viewer, currentState.users, false)) });
+      if (parts.length === 4) return send(res, 200, { turns: turnsSeen().map(t => turnView(t, viewer, currentState.users, false)), lastAt: chatMediaStore().last(visible.id)?.at || 0 });
       const look = () => {
         const latest = readState(), current = requireAuth(req, latest), chat = latest.chats[visible.id], turn = agentTurns.get(parts[4]);
         if (!canReadChat(chat, current.user) || turn?.chatId !== visible.id || turn.createdAt < chatVisibleFrom(chat, current.user)) throw requestError(404, "not_found", "No such turn");
@@ -3658,7 +3665,7 @@ async function handle(req, res, cfg) {
   };
   const shownTurn = turn => turnView(turn, viewer, currentState.users);
   if (parts[3] === "turns") {
-    if (method === "GET" && parts.length === 4) return send(res, 200, { turns: agentTurns.latest(chat.id).map(shownTurn) });
+    if (method === "GET" && parts.length === 4) return send(res, 200, { turns: agentTurns.latest(chat.id).map(shownTurn), lastAt: chatMediaStore().last(chat.id)?.at || 0 });
     turnHere(parts[4]);
     // One turn with every step it took: what "Worked for 12 seconds" opens to once the reply is done.
     // The list above only counts a finished turn's steps, so the poll every device makes stays small.

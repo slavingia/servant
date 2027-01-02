@@ -128,7 +128,8 @@ are ordinary messages.
 message is saved, before the agent starts, so a reply that fails never takes the
 message with it. Every event has a cursor.
 `GET /v1/chats/:id/turns/:turnId/events?after=N` catches up from that cursor.
-`GET /v1/chats/:id/turns` lists recent state; chat lists and message reads include
+`GET /v1/chats/:id/turns` lists recent state, and `lastAt`, when the newest message was
+sent (one written to people only changes no turn); chat lists and message reads include
 `latestTurn`. Partial messages have `pending`/`interrupted` and `turnId` fields.
 
 A turn carries `activity` (the latest line) and `steps` while it runs, `canSteer`

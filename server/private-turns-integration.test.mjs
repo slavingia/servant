@@ -486,6 +486,10 @@ test('in a shared chat a message to people starts no reply, and the next reply h
   const said = await send(f, 'Jo should check the dates', { user: 'member', agent: false });
   assert.equal(said.status, 200); assert.equal(said.message.text, 'Jo should check the dates');
   assert.equal((await f.latest()).status, 'completed', 'nothing is waiting for the agent');
+  assert.equal((await body(await f.api('/v1/chats/chat/turns'))).lastAt, said.message.at, 'other screens see there is something new');
+  const row = async (user, key) => (await body(await f.api('/v1/chats?scope=org', 'GET', undefined, user)))[key].find(c => c.id === 'chat').lastMessage;
+  assert.equal((await row('owner', 'chats')).by.name, 'Member', 'lists name who wrote it');
+  assert.equal((await row('member', 'orgChats')).mine, true);
   await send(f, 'Tidy it');
   const run = await f.run(1);
   assert.equal(f.startCount(), 2);
