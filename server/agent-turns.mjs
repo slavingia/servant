@@ -73,6 +73,8 @@ export function createAgentTurns({ file, execute, clock = Date.now, concurrency 
     for (const column of ['via', 'via_token', 'via_client']) if (!columns.has(column)) db.exec(`ALTER TABLE private_turns ADD COLUMN ${column} TEXT`);
     // Why a reply failed, in words written for the person; and, for a reply asked for again, the turn whose message it answers.
     for (const column of ['problem', 'retry_of']) if (!columns.has(column)) db.exec(`ALTER TABLE private_turns ADD COLUMN ${column} TEXT`);
+    // Who stopped it, when it was not the person it answered: everyone in a shared chat can.
+    if (!columns.has('stopped_by')) db.exec('ALTER TABLE private_turns ADD COLUMN stopped_by TEXT');
     if (!columns.has('waited_ms')) db.exec('ALTER TABLE private_turns ADD COLUMN waited_ms INTEGER NOT NULL DEFAULT 0');
     // Unused since conversations stopped closing themselves; kept so older journals open unchanged.
     for (const column of ['closed_by', 'closed_reason']) if (!columns.has(column)) db.exec(`ALTER TABLE private_turns ADD COLUMN ${column} TEXT`);
@@ -111,36 +113,30 @@ export function createAgentTurns({ file, execute, clock = Date.now, concurrency 
     db.prepare('INSERT OR IGNORE INTO private_reader_since VALUES (?, ?)').run(userId, clock());
     return db.prepare('SELECT since FROM private_reader_since WHERE user_id=?').get(userId).since;
   };
-  const unreadOthers = (userId, chatIds) => {
+  // What someone hasn't seen in these chats, whoever's they are: replies to them, replies to other people there, and
+  // what people said to each other (from the moment they first asked, so nothing old lights up).
+  const places = chatIds => chatIds.map(() => '?').join(',');
+  const unread = (userId, chatIds) => {
     const since = readerSince(userId), counts = {};
     if (!chatIds.length) return counts;
-    const marks = chatIds.map(() => '?').join(',');
     for (const x of db.prepare(`SELECT t.chat_id AS chat, COUNT(*) AS n FROM private_turns t
-      LEFT JOIN private_reply_views v ON v.turn_id=t.id AND v.user_id=?
-      WHERE t.chat_id IN (${marks}) AND t.user_id!=? AND t.status='completed' AND t.message_id IS NOT NULL
-        AND t.updated_at>? AND v.turn_id IS NULL GROUP BY t.chat_id`).all(userId, ...chatIds, userId, since)) counts[x.chat] = x.n;
+      LEFT JOIN private_reply_reads r ON r.turn_id=t.id LEFT JOIN private_reply_views v ON v.turn_id=t.id AND v.user_id=?
+      WHERE t.chat_id IN (${places(chatIds)}) AND CASE WHEN t.user_id=? THEN t.status='completed' AND t.message_id IS NOT NULL AND r.turn_id IS NULL
+        ELSE (t.status='said' OR (t.status='completed' AND t.message_id IS NOT NULL)) AND t.updated_at>? AND v.turn_id IS NULL END
+      GROUP BY t.chat_id`).all(userId, ...chatIds, userId, since)) counts[x.chat] = x.n;
     return counts;
   };
-  // Opening (or marking read) someone else's conversation reads every finished reply in it for you only.
-  const markViewed = (userId, chatIds) => {
+  // Opening a chat reads everything finished in it, for that person only.
+  const markRead = (userId, chatIds) => {
     readerSince(userId);
     if (!chatIds.length) return 0;
-    const marks = chatIds.map(() => '?').join(',');
-    return db.prepare(`INSERT OR IGNORE INTO private_reply_views SELECT t.id, ?, ? FROM private_turns t
-      WHERE t.chat_id IN (${marks}) AND t.user_id!=? AND t.status='completed'`).run(userId, clock(), ...chatIds, userId).changes;
+    return db.prepare(`INSERT OR IGNORE INTO private_reply_reads SELECT t.id, ? FROM private_turns t
+        WHERE t.chat_id IN (${places(chatIds)}) AND t.user_id=? AND t.status='completed'`).run(clock(), ...chatIds, userId).changes
+      + db.prepare(`INSERT OR IGNORE INTO private_reply_views SELECT t.id, ?, ? FROM private_turns t
+        WHERE t.chat_id IN (${places(chatIds)}) AND t.user_id!=? AND t.status IN ('completed','said')`).run(userId, clock(), ...chatIds, userId).changes;
   };
-  const unreadWhere = "t.status='completed' AND t.message_id IS NOT NULL AND r.turn_id IS NULL";
-  const unreadByChat = userId => Object.fromEntries(db.prepare(`SELECT t.chat_id AS chat, COUNT(*) AS n
-    FROM private_turns t LEFT JOIN private_reply_reads r ON r.turn_id=t.id
-    WHERE t.user_id=? AND ${unreadWhere} GROUP BY t.chat_id`).all(userId).map(x => [x.chat, x.n]));
-  // Opening a conversation reads every finished reply in it.
-  const markChatRead = (chatId, userId) => db.prepare(`INSERT OR IGNORE INTO private_reply_reads
-    SELECT t.id, ? FROM private_turns t WHERE t.chat_id=? AND t.user_id=? AND t.status='completed'`).run(clock(), chatId, userId).changes;
-  // "Mark all as read": every finished reply in the author's own conversations.
-  const markAllChatsRead = userId => db.prepare(`INSERT OR IGNORE INTO private_reply_reads
-    SELECT t.id, ? FROM private_turns t WHERE t.user_id=? AND t.status='completed'`).run(clock(), userId).changes;
   const row = id => db.prepare('SELECT * FROM private_turns WHERE id=?').get(id);
-  const view = t => t && ({ id: t.id, chatId: t.chat_id, status: t.status,
+  const view = t => t && ({ id: t.id, chatId: t.chat_id, userId: t.user_id, ...(t.stopped_by ? { stoppedBy: t.stopped_by } : {}), status: t.status,
     accepted: !!t.accepted, text: t.text, assistantText: t.assistant_text, messageId: t.message_id,
     canStop: active(t.status),
     // A message sent now can join this reply. False until the worker has asked its agent.
@@ -191,6 +187,8 @@ export function createAgentTurns({ file, execute, clock = Date.now, concurrency 
       event(id, name, payload);
     });
   }
+  // What was attached to a message, for the record of it: the payload itself is blanked when the turn ends.
+  const sentFiles = t => t.payload && t.payload !== '{}' ? (JSON.parse(t.payload).attachments || []).map(a => ({ name: a.name, mime: a.mime, bytes: a.data ? Buffer.from(a.data, 'base64').length : undefined })) : [];
   function finish(id, status, message, notification) {
     tx(() => {
       const t = row(id);
@@ -198,8 +196,7 @@ export function createAgentTurns({ file, execute, clock = Date.now, concurrency 
       // Records preservation: before the payload and approval are blanked, keep WHAT was attached (name, type, size; the bytes are in chat-media.db
       // once the turn was accepted) and the full approval record (what the agent asked to run and what the person decided).
       if (keepRecords) {
-        const sent = t.payload && t.payload !== '{}' ? (JSON.parse(t.payload).attachments || []).map(a => ({ name: a.name, mime: a.mime, bytes: a.data ? Buffer.from(a.data, 'base64').length : undefined })) : [];
-        event(id, 'record_snapshot', { attachments: sent, approval: t.approval ? JSON.parse(t.approval) : null, approvalChoice: t.approval_choice ?? null });
+        event(id, 'record_snapshot', { attachments: sentFiles(t), approval: t.approval ? JSON.parse(t.approval) : null, approvalChoice: t.approval_choice ?? null });
       }
       // A reply that ends while it waits (stopped, or cut off) closes that wait too.
       db.prepare('UPDATE private_turns SET status=?,payload=\'{}\',approval=NULL,approval_choice=NULL,waited_ms=waited_ms+COALESCE(?-waiting_since,0),waiting_since=NULL,finished_at=?,updated_at=? WHERE id=?').run(status, clock(), clock(), clock(), id);
@@ -225,7 +222,8 @@ export function createAgentTurns({ file, execute, clock = Date.now, concurrency 
     if (prior.request_hash !== fingerprint) throw fault(409, 'request_conflict', 'This request ID was already used for a different message');
     return view(prior);
   }
-  function enqueue({ chat, user, device, text, attachments, requestId, via }) {
+  // `said`: written to the people in the chat, so no reply is started. The next one is told of it (missed).
+  function enqueue({ chat, user, device, text, attachments, requestId, via, said = false, role = chat.role }) {
     const { payload, fingerprint } = requestFingerprint(text, attachments, requestId);
     return tx(() => {
       if (requestId) {
@@ -235,46 +233,62 @@ export function createAgentTurns({ file, execute, clock = Date.now, concurrency 
           return view(prior);
         }
       }
-      if (db.prepare("SELECT COUNT(*) AS n FROM private_turns WHERE chat_id=? AND status='queued'").get(chat.id).n >= MAX_QUEUED) {
-        throw fault(409, 'queue_full', `Up to ${WORDS[MAX_QUEUED] ?? MAX_QUEUED} messages can wait. Remove one, or wait for the reply`);
+      if (db.prepare("SELECT COUNT(*) AS n FROM private_turns WHERE chat_id=? AND user_id=? AND status='queued'").get(chat.id, user.id).n >= MAX_QUEUED && !said) {
+        throw fault(409, 'queue_full', `Up to ${WORDS[MAX_QUEUED] ?? MAX_QUEUED} of your messages can wait. Remove one, or wait for the reply`);
       }
       const id = `turn_${crypto.randomBytes(12).toString('base64url')}`;
       db.prepare(`INSERT INTO private_turns(id,chat_id,user_id,role,device_id,session_id,text,payload,status,created_at,updated_at,request_id,request_hash,source_device_kind,via,via_token,via_client,structured)
-        VALUES (?,?,?,?,?,?,?,?,'queued',?,?,?,?,?,?,?,?,?)`).run(id, chat.id, user.id, chat.role, device.id, chat.hermesSessionId, text, payload, clock(), clock(), requestId || null, fingerprint, sourceDeviceKind(device),
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, chat.id, user.id, role, device.id, chat.hermesSessionId, text, said ? '{}' : payload, said ? 'said' : 'queued', clock(), clock(), requestId || null, fingerprint, sourceDeviceKind(device),
         via?.kind || null, via?.token || null, via?.client || null, via?.structured ? 1 : 0);
       const turn = view(row(id));
       event(id, 'turn', { turn });
+      if (said) event(id, 'done', { status: 'said' });
       return turn;
     });
   }
   /**
-   * Ask again for a reply that failed or was cut off. The message is already in the chat, so it is answered as it is and
-   * not sent a second time. Only while nothing has been said since: after that the agent would answer out of order.
+   * What the agent hasn't heard in this chat before the turn `id`, oldest first: what people said to each other, and
+   * replies by an agent that doesn't share its memory (`same` says whether a turn's role does). Back to its own last reply.
    */
-  function retry(id, { device, attachments = [] }) {
+  function missed(id, same) {
+    const t = row(id), found = [];
+    if (!t) return found;
+    for (const before of db.prepare("SELECT * FROM private_turns WHERE chat_id=? AND seq<? AND status IN ('said','completed') ORDER BY seq DESC LIMIT 200").iterate(t.chat_id, t.seq)) {
+      if (before.status === 'completed' && same(before.role)) break;
+      found.unshift({ userId: before.user_id, messageId: messageKey(before), text: before.text, reply: before.status === 'said' ? '' : before.assistant_text });
+    }
+    return found;
+  }
+  /**
+   * Ask again for a reply that failed or was cut off. The message is already in the chat, so it is answered as it is and
+   * not sent a second time. Only while the agent has been asked nothing since: after that it would answer out of order.
+   * Someone else in the chat can ask: the message stays its writer's, and the reply uses the access of whoever asked.
+   */
+  function retry(id, { device, user, role, attachments = [] }) {
     return tx(() => {
       const t = row(id);
       if (!t) throw fault(404, 'not_found', 'No such turn');
-      if (!['failed', 'interrupted'].includes(t.status) || db.prepare('SELECT 1 FROM private_turns WHERE chat_id=? AND seq>?').get(t.chat_id, t.seq)) throw fault(409, 'retry_unavailable', 'The chat has moved on. Send your message again');
+      if (!['failed', 'interrupted'].includes(t.status) || db.prepare('SELECT 1 FROM private_turns WHERE chat_id=? AND seq>? AND status<>\'said\'').get(t.chat_id, t.seq)) throw fault(409, 'retry_unavailable', 'The chat has moved on. Send your message again');
       const next = `turn_${crypto.randomBytes(12).toString('base64url')}`, { payload, fingerprint } = requestFingerprint(t.text, attachments);
       db.prepare(`INSERT INTO private_turns(id,chat_id,user_id,role,device_id,session_id,text,payload,status,created_at,updated_at,request_hash,source_device_kind,via,via_token,via_client,structured,retry_of)
-        VALUES (?,?,?,?,?,?,?,?,'queued',?,?,?,?,?,?,?,?,?)`).run(next, t.chat_id, t.user_id, t.role, device.id, t.session_id, t.text, payload, clock(), clock(), fingerprint, t.source_device_kind, t.via, t.via_token, t.via_client, t.structured, t.retry_of || t.id);
+        VALUES (?,?,?,?,?,?,?,?,'queued',?,?,?,?,?,?,?,?,?)`).run(next, t.chat_id, user?.id || t.user_id, role || t.role, device.id, t.session_id, t.text, payload, clock(), clock(), fingerprint, t.source_device_kind, t.via, t.via_token, t.via_client, t.structured, t.retry_of || t.id);
       const turn = view(row(next));
       event(next, 'turn', { turn });
       return turn;
     });
   }
-  function requestStop(id) {
+  function requestStop(id, by) {
     return tx(() => {
       const t = row(id);
       if (!t) throw fault(404, 'not_found', 'No such turn');
       if (!active(t.status)) return view(t);
       if (t.status === 'queued' && !t.run_id) {
+        if (keepRecords) event(id, 'record_snapshot', { attachments: sentFiles(t), approval: null, approvalChoice: null });
         db.prepare("UPDATE private_turns SET status='cancelled',payload='{}',updated_at=? WHERE id=?").run(clock(), id);
         event(id, 'turn', { turn: view(row(id)) }); event(id, 'done', { status: 'cancelled' });
         return view(row(id));
       }
-      db.prepare("UPDATE private_turns SET stop_requested=1,status='stopping',updated_at=? WHERE id=?").run(clock(), id);
+      db.prepare("UPDATE private_turns SET stop_requested=1,status='stopping',stopped_by=?,updated_at=? WHERE id=?").run(by && by !== t.user_id ? by : null, clock(), id);
       event(id, 'turn', { turn: view(row(id)) });
       return view(row(id));
     });
@@ -361,6 +375,8 @@ export function createAgentTurns({ file, execute, clock = Date.now, concurrency 
           db.prepare('UPDATE private_turns SET can_steer=?,updated_at=? WHERE id=?').run(on ? 1 : 0, clock(), t.id);
           event(t.id, 'turn', { turn: view(row(t.id)) });
         }),
+        missed: same => missed(t.id, same),
+        posters: () => posterMap(db.prepare('SELECT id,chat_id,user_id,retry_of FROM private_turns WHERE chat_id=? ORDER BY seq').all(t.chat_id)),
         controlError: message => emit(t.id, 'error', { message }),
       });
       for (const id of result?.unreadSteers || []) requeueSteer(id);
@@ -396,12 +412,13 @@ export function createAgentTurns({ file, execute, clock = Date.now, concurrency 
   const messageKey = t => `msg_${crypto.createHash('sha256').update(`${t.chat_id}:user:${t.retry_of || t.id}`).digest('hex').slice(0, 32)}`;
   const sourceMap = rows => new Map(rows.map(t => [messageKey(t), t.source_device_kind]));
   // Who really posted each message (turn.user_id is the person who sent it, even in someone else's chat).
-  const posterMap = rows => new Map(rows.map(t => [messageKey(t), t.user_id]));
-return { unreadByChat, markChatRead, unreadOthers, markViewed, markAllChatsRead, enqueue, replay, retry, processNext, recoverInterrupted, requestStop, requestSteer, markSteered, requeueSteer, drainOutbox,
+  // Asked again by someone else, a message is still its writer's: the first turn for it says who that was.
+  const posterMap = rows => new Map([...rows].sort((a, b) => !!a.retry_of - !!b.retry_of).reverse().map(t => [messageKey(t), t.user_id]));
+return { unread, markRead, missed, enqueue, replay, retry, processNext, recoverInterrupted, requestStop, requestSteer, markSteered, requeueSteer, drainOutbox,
     messageOf: id => { const t = row(id); return t ? messageKey(t) : null; },
     messageSources: chatId => sourceMap(db.prepare('SELECT id,chat_id,source_device_kind,retry_of FROM private_turns WHERE chat_id=?').all(chatId)),
     messagePosters: chatId => posterMap(db.prepare('SELECT id,chat_id,user_id,retry_of FROM private_turns WHERE chat_id=?').all(chatId)),
-    turnMessagePosters: id => posterMap(db.prepare('SELECT id,chat_id,user_id,retry_of FROM private_turns WHERE id=?').all(id)),
+    turnMessagePosters: id => posterMap(db.prepare('SELECT id,chat_id,user_id,retry_of FROM private_turns WHERE id=? OR id=(SELECT retry_of FROM private_turns WHERE id=?)').all(id, id)),
     turnMessageSources: id => sourceMap(db.prepare('SELECT id,chat_id,source_device_kind,retry_of FROM private_turns WHERE id=?').all(id)),
     get: id => view(row(id)),
     /**
@@ -420,8 +437,8 @@ return { unreadByChat, markChatRead, unreadOthers, markViewed, markAllChatsRead,
     /** Whose agent is working right now (the outbound gate judges unattributed traffic for all of them). */
     workingFor: () => db.prepare("SELECT DISTINCT user_id FROM private_turns WHERE status IN ('running','stopping')").all().map(r => r.user_id),
     detail: id => detail(row(id)),
-    owns: (id, chatId, userId) => { const t = row(id); return !!t && t.chat_id === chatId && t.user_id === userId; },
-    latest: chatId => db.prepare('SELECT * FROM private_turns WHERE chat_id=? ORDER BY seq DESC LIMIT 20').all(chatId).map(view),
+    // The turns the agent was asked for. What people only said to each other is a message, and no turn of its.
+    latest: chatId => db.prepare('SELECT * FROM private_turns WHERE chat_id=? AND status<>\'said\' ORDER BY seq DESC LIMIT 20').all(chatId).map(view),
     drafts: chatId => db.prepare("SELECT * FROM private_turns WHERE chat_id=? AND accepted=1 AND assistant_text<>'' AND message_id IS NULL ORDER BY seq").all(chatId).map(view),
     events: (id, after = 0) => db.prepare('SELECT seq,event,payload FROM private_turn_events WHERE turn_id=? AND seq>? ORDER BY seq LIMIT 250').all(id, after).map(e => ({ ...e, payload: JSON.parse(e.payload) })),
     /** The chat was deleted: its prompts, replies, every streamed event, outbox entry and read mark go with it

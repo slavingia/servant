@@ -88,6 +88,7 @@ Connections are about attribution and least privilege. They are not a wall.
 What they give:
 
 - The tool sees the person, not the server. What the agent does on GitHub for Pat is done as Pat, limited to what Pat's token allows, and shows up under Pat's name in GitHub's own history.
+- A reply in an agent chat other people can open gets nobody's connections, and can't ask for one: what it found would be there for everyone in the chat.
 - Nobody's agent needs a shared login that reaches more than they do, so the shared login can be scoped down or removed.
 - A token never sits in a conversation, a notification, the search index, the usage records or a records snapshot. An owner reading someone's chat does not see it.
 - The server's own records say who saved, replaced, removed and used what, and when.

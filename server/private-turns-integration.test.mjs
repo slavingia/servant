@@ -22,7 +22,7 @@ async function fixture(t, { restricted = false } = {}) {
   const children = [], agent = fakeMote(dir, { control: true });
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ host: '127.0.0.1', port: 0, agentAccess: restricted ? 'limited' : 'full' }));
   fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({
-    users: { owner: { id: 'owner', role: 'owner', name: 'Owner' }, stranger: { id: 'stranger', role: 'owner', name: 'Stranger' }, member: { id: 'member', role: 'member', name: 'Member' } },
+    users: { owner: { id: 'owner', role: restricted ? 'member' : 'owner', name: 'Owner' }, stranger: { id: 'stranger', role: 'owner', name: 'Stranger' }, member: { id: 'member', role: 'member', name: 'Member' } },
     devices: Object.fromEntries(['owner', 'stranger', 'member'].map(id => [crypto.createHash('sha256').update(id).digest('hex'), { id: `device_${id}`, userId: id }])),
     chats: { chat: { id: 'chat', userId: 'owner', role: restricted ? 'member' : 'owner', hermesSessionId: 'session', title: 'Test', createdAt: 1, updatedAt: 1 }, memberchat: { id: 'memberchat', userId: 'member', role: 'owner', hermesSessionId: 'session', title: 'Member chat', createdAt: 1, updatedAt: 1 } }, invites: {},
   }));
@@ -450,4 +450,70 @@ test('a message stays in the chat when its reply fails, and Retry asks it again 
   await until(async () => (await f.latest()).status === 'completed');
   assert.deepEqual(await said(), [['Write the cover letter', 1]], 'the message is not repeated');
   assert.equal((await retry(failed.id)).status, 409, 'the chat has moved on');
+});
+
+// Chats people share are written in together (docs/features.md): one agent, everyone's own access, nobody's connections.
+const body = async response => { const text = await response.text(); return text.startsWith('{') ? JSON.parse(text) : text; };
+const share = (f, patch) => f.api('/v1/chats/chat', 'PATCH', patch).then(r => assert.equal(r.status, 200));
+const send = async (f, text, { user = 'owner', ...extra } = {}) => { const r = await f.api('/v1/chats/chat/messages', 'POST', { text, ...extra }, user); if (r.headers.get('content-type')?.includes('event-stream')) { await r.body.cancel(); return r.status; } return { status: r.status, ...await body(r) }; };
+
+test('a chat shared before people could write in one stays for reading until its starter lets them write', { timeout: 15000 }, async t => {
+  const f = await fixture(t);
+  await share(f, { shared: true });
+  const refused = await send(f, 'Hi', { user: 'member' });
+  assert.equal(refused.status, 403); assert.match(refused.error.message, /Only Owner can write here\. They can let people write from Share/);
+  assert.deepEqual((({ canWrite, together }) => [canWrite, together])((await body(await f.api('/v1/chats/chat', 'GET', undefined, 'member'))).chat), [false, false]);
+  assert.equal((await f.api('/v1/chats/chat', 'PATCH', { together: true }, 'member')).status, 403, 'only its starter decides');
+  await share(f, { together: true });
+  assert.equal(await send(f, 'Hi', { user: 'member' }), 200);
+  const run = await f.run(0);
+  assert.equal(run.said, 'Hi'); assert.match(run.text, /Other people can open this chat/);
+  const seen = (await body(await f.api('/v1/chats/chat/turns'))).turns[0];
+  assert.deepEqual([seen.mine, seen.by.name], [false, 'Member'], 'the starter sees who is being answered');
+  // Shared no longer: the reply under way is kept, and the member is out.
+  await share(f, { shared: false });
+  f.finish(run, 'Hello both');
+  await until(async () => (await f.latest()).status === 'completed');
+  assert.equal((await body(await f.api('/v1/chats/chat/messages'))).messages.at(-1).text, 'Hello both');
+  assert.equal((await f.api('/v1/chats/chat/messages', 'GET', undefined, 'member')).status, 404);
+});
+
+test('in a shared chat a message to people starts no reply, and the next reply has heard it', { timeout: 15000 }, async t => {
+  const f = await fixture(t);
+  await share(f, { shared: true, together: true });
+  await send(f, 'Draft it'); f.finish(await f.run(0), 'Drafted');
+  await until(async () => (await f.latest()).status === 'completed');
+  const said = await send(f, 'Jo should check the dates', { user: 'member', agent: false });
+  assert.equal(said.status, 200); assert.equal(said.message.text, 'Jo should check the dates');
+  assert.equal((await f.latest()).status, 'completed', 'nothing is waiting for the agent');
+  assert.equal((await body(await f.api('/v1/chats/chat/turns'))).lastAt, said.message.at, 'other screens see there is something new');
+  const row = async (user, key) => (await body(await f.api('/v1/chats?scope=org', 'GET', undefined, user)))[key].find(c => c.id === 'chat').lastMessage;
+  assert.equal((await row('owner', 'chats')).by.name, 'Member', 'lists name who wrote it');
+  assert.equal((await row('member', 'orgChats')).mine, true);
+  await send(f, 'Tidy it');
+  const run = await f.run(1);
+  assert.equal(f.startCount(), 2);
+  assert.match(run.text, /not to you:\nMember: Jo should check the dates\)/);
+  assert.match(run.text, /Tidy it$/);
+  const shown = (await body(await f.api('/v1/chats/chat/messages', 'GET', undefined, 'member'))).messages.filter(m => m.role === 'user').map(m => m.text);
+  assert.deepEqual(shown, ['Draft it', 'Jo should check the dates', 'Tidy it']);
+  f.finish(run, 'Tidied');
+});
+
+test('everyone in a shared chat watches the reply and can stop it; a waiting message is its writer\'s to take back', { timeout: 15000 }, async t => {
+  const f = await fixture(t);
+  await share(f, { shared: true, together: true });
+  await send(f, 'Long job'); await f.run(0);
+  const running = await until(async () => { const turn = await f.latest(); return turn.status === 'running' && turn.accepted && turn; });
+  await send(f, 'Then this');
+  const turns = async user => (await body(await f.api('/v1/chats/chat/turns', 'GET', undefined, user))).turns;
+  const waiting = (await turns('member')).find(turn => turn.status === 'queued');
+  assert.equal(waiting.canStop, false);
+  const stop = (id, user) => f.api(`/v1/chats/chat/turns/${id}/stop`, 'POST', {}, user);
+  assert.equal((await stop(waiting.id, 'member')).status, 403);
+  const events = await f.api(`/v1/chats/chat/turns/${running.id}/events?after=0`, 'GET', undefined, 'member');
+  assert.equal(events.status, 200); await events.body.cancel();
+  assert.equal((await stop(running.id, 'member')).status, 200);
+  await until(async () => (await turns('owner')).find(turn => turn.id === running.id).stoppedBy?.name === 'Member');
+  assert.equal((await stop(waiting.id, 'owner')).status, 200);
 });
