@@ -48,7 +48,7 @@ These don't ask for Login.gov:
 
 A mistake in these settings closes the door instead of opening it: nobody can join until it is fixed, and the server says what is wrong when it starts.
 
-Before you turn it on for a team that already uses Servant, have people attach Login.gov to the account they have: **Settings**, **Link a computer**, **Make a link**, then open that link in another browser and sign in. Otherwise someone with no confirmed email address on file is a stranger to the server. It won't give them a name that is taken, but they could join a second time under another one.
+If the team already uses Servant, have people attach Login.gov to the account they have as soon as it is on. Their devices are still signed in, so on one of them: **Settings**, **Link a computer**, **Make a link**. Then they open that link in another browser, or a private window, and sign in with Login.gov. Until they do, someone with no confirmed email address on file is a stranger to the server. It won't give them a name that is taken, but they could join a second time under another one.
 
 ## Going live
 

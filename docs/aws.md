@@ -193,8 +193,7 @@ With `signIn` in the team file, Servant asks people to sign in with [Login.gov](
 
 1. Get the server's certificate: `deploy/aws/deploy.sh team.json sign-in-certificate`. Its key never leaves the server.
 2. Make the app configuration at Login.gov as in [login-gov.md](login-gov.md#set-it-up-in-the-sandbox), with that certificate and the redirect address `https://<your domain>/auth/callback`. Skip the steps there about `config.json`.
-3. Before you switch, have people who already use this server attach Login.gov to their account, or be ready to help them: see [login-gov.md](login-gov.md#set-it-up-in-the-sandbox).
-4. Add this to the team file, then run `deploy/aws/deploy.sh team.json`. GitHub can't do this step: it only updates the server.
+3. Add this to the team file, then run `deploy/aws/deploy.sh team.json`. GitHub can't do this step: it only updates the server.
 
    ```json
    "signIn": {
@@ -204,6 +203,7 @@ With `signIn` in the team file, Servant asks people to sign in with [Login.gov](
    }
    ```
 
+4. Anyone who already uses this server, you included, is still signed in. Have them attach Login.gov to their account now, from that browser: [login-gov.md](login-gov.md#set-it-up-in-the-sandbox) says how.
 5. Share the link from `deploy/aws/deploy.sh team.json sign-in-link`.
 
 **Who gets in.** Without `allow`, it is the addresses in `people`. A whole domain (`"allow": ["example.gov"]`) lets in everyone there. On this setup each of them may use the agent, which you pay for, and work in every project that doesn't name its own `access`. Set `"defaultAgentTier": 0` to let people in without the agent until an owner gives it to them.
