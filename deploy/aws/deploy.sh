@@ -7,6 +7,7 @@
 #   deploy/aws/deploy.sh team.json ask-model    one question to the model, from the instance
 #   deploy/aws/deploy.sh team.json invite [--name 'Pat Tester' --role owner]
 #   deploy/aws/deploy.sh team.json logs
+#   deploy/aws/deploy.sh team.json github       let GitHub Actions deploy every change to main ("deploySubject" first)
 #   deploy/aws/deploy.sh team.json delete       take it all down. The data stays in a last snapshot
 #
 # COMMIT=... runs another commit of Servant than this checkout's. AMI=..., SNAPSHOT=..., BOUNDARY=... and CIDR=... set
@@ -74,7 +75,7 @@ up() {
   ami="${AMI:-}"
   [[ -n "$ami" || "$now" != none ]] || ami="$(aws ssm get-parameter --name "/aws/service/canonical/ubuntu/server/24.04/stable/current/$([[ "$type" =~ ^[a-z]+[0-9]+g ]] && echo arm64 || echo amd64)/hvm/ebs-gp3/ami-id" --query Parameter.Value)" || die "the Ubuntu image could not be found. Name one: AMI=ami-... "
   args=("Team=$(node "$here/settings.mjs" line "$team")" "People=$(get people)" "DomainName=$(get domain)" "HostedZoneId=$(get hostedZoneId)" "CertificateArn=$(get certificateArn)"
-    "ModelProfile=$profile" "FoundationModel=$model" "InstanceType=$type" "Commit=$commit")
+    "ModelProfile=$profile" "FoundationModel=$model" "InstanceType=$type" "Commit=$commit" "DeploySubject=$(get deploySubject)" "DeployProvider=$(get deployProvider)")
   [[ -z "$ami" ]] || args+=("AmiId=$ami"); [[ -z "${SNAPSHOT:-}" ]] || args+=("Snapshot=$SNAPSHOT"); [[ -z "${BOUNDARY:-}" ]] || args+=("PermissionsBoundary=$BOUNDARY"); [[ -z "${CIDR:-}" ]] || args+=("AllowedCidr=$CIDR")
   local change="servant-$(date +%s)" params
   # Written by Node, so nothing in the team file is read as anything but its value. What isn't named keeps its value.
@@ -100,7 +101,10 @@ up() {
     say "The stack is already as the team file says"
   fi
   if [[ "$now" == none ]]; then say "The instance is installing itself. This takes another ten minutes"
-  else say "Updating the server"; on_instance /usr/local/sbin/servant-update || die "the update did not finish. The lines above say where"; fi
+  else
+    # GitHub Actions moves this tag too, and CloudFormation doesn't notice.
+    aws ec2 create-tags --resources "$(output InstanceId)" --tags "Key=servant-commit,Value=$commit"
+    say "Updating the server"; on_instance /usr/local/sbin/servant-update || die "the update did not finish. The lines above say where"; fi
   for _ in $(seq 120); do [[ "$(aws elbv2 describe-target-health --target-group-arn "$(output TargetGroup)" --query 'TargetHealthDescriptions[0].TargetHealth.State')" == healthy ]] && break; sleep 10; done
   [[ "$(aws elbv2 describe-target-health --target-group-arn "$(output TargetGroup)" --query 'TargetHealthDescriptions[0].TargetHealth.State')" == healthy ]] || die "it isn't answering yet. Look: deploy/aws/deploy.sh $team logs"
   say "Running at $(output Url)"
@@ -120,6 +124,22 @@ case "$what" in
     on_instance "systemctl restart servant-broker; /usr/local/sbin/servant-update" ;;
   ask-model) on_instance "curl -sS -m 120 http://127.0.0.1:7001/model/v1/messages -d '{\"model\":\"$profile\",\"max_tokens\":50,\"messages\":[{\"role\":\"user\",\"content\":\"Reply with the one word: ready\"}]}'" ;;
   invite) on_instance "/usr/local/bin/servant invite $(quote "$@")" ;;
+  github)
+    subject="$(get deploySubject)"; [[ -n "$subject" ]] || die 'add "deploySubject" to the team file and deploy once first (docs/aws.md)'
+    command -v gh >/dev/null || die "the gh command is needed: https://cli.github.com"
+    role="$(output DeployRoleArn)"; [[ "$role" == arn:* ]] || die "the stack has no role for GitHub yet. Run: $0 $team"
+    # repo:owner@1/name@2:environment:aws, or the same without the numbers
+    repo="$(sed -E 's/^repo:([^:]+):.*/\1/; s/@[0-9]+//g' <<<"$subject")"; environment="${subject##*:environment:}"
+    say "Setting up the environment \"$environment\" in $repo: only main may use it"
+    gh api -X PUT "repos/$repo/environments/$environment" --input - >/dev/null <<<'{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}'
+    [[ "$(gh api "repos/$repo/environments/$environment/deployment-branch-policies" --jq '[.branch_policies[].name]|join(" ")')" == main ]] \
+      || gh api -X POST "repos/$repo/environments/$environment/deployment-branch-policies" -f name=main -f type=branch >/dev/null
+    gh secret set SERVANT_AWS_ROLE --repo "$repo" --env "$environment" --body "$role"
+    gh secret set SERVANT_AWS_INSTANCE --repo "$repo" --env "$environment" --body "$(output InstanceId)"
+    gh secret set SERVANT_AWS_DOCUMENT --repo "$repo" --env "$environment" --body "$(output DeployDocumentName)"
+    gh variable set SERVANT_AWS_ENVIRONMENT --repo "$repo" --body "$environment"
+    gh variable set SERVANT_AWS_REGION --repo "$repo" --body "$region"
+    say "Every change to main now deploys once its checks pass. To stop: gh variable delete SERVANT_AWS_REGION --repo $repo" ;;
   logs) on_instance "tail -n 30 /var/log/servant-install.log; journalctl -u 'servant*' -n 60 --no-pager" ;;
   delete)
     [[ "$(state)" != none ]] || die "there is no $stack here"

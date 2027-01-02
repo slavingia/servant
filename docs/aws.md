@@ -51,6 +51,7 @@ In `team.json`:
 | `model` | An inference profile that starts with `us.` (or `us-gov.`), so requests stay in the United States |
 | `instanceType` | `m7i.xlarge` unless you say otherwise. See [size](#size-and-cost) |
 | `project.live` | How the app is started: [live-prototyping.md](live-prototyping.md). `{port}` is filled in. Without it, people can ask about the code but not prototype |
+| `deploySubject`, `deployProvider` | Only to [deploy from GitHub](#deploy-from-github) |
 | `projects` | A list of more projects, each like `project`. There is one GitHub token, and a fine-grained token changes one owner's repositories only: public ones of another owner can be read and not changed |
 
 ### An app that needs Ruby and a database
@@ -92,6 +93,33 @@ After 12 hours the sign-in ends. The app then says so, and loading the page agai
 | **Take it all down** | `deploy/aws/deploy.sh team.json delete`. Asks for the name first. The data disk stays as a snapshot until you delete that |
 
 Ubuntu's security fixes install themselves; if one needs a restart, it happens at 08:00 UTC. Node, mote and Servant change only when you update.
+
+### Deploy from GitHub
+
+GitHub Actions can put each change to `main` on the server once its checks pass ([aws-deploy.yml](../.github/workflows/aws-deploy.yml)). No AWS key is kept in GitHub: it signs in for each deploy with a role that can run one document on this one instance, and change one tag.
+
+1. Find what GitHub calls your repository when it signs in, and add the result and `:environment:aws` to `team.json` as `deploySubject`:
+
+   ```sh
+   gh api repos/example-org/servant/actions/oidc/customization/sub --jq .sub_claim_prefix     # repo:example-org@12/servant@34
+   ```
+
+   ```json
+   "deploySubject": "repo:example-org@12/servant@34:environment:aws"
+   ```
+
+   If that prints nothing, it is `repo:example-org/servant`. An account can have one provider for GitHub: if yours has it already (`aws iam list-open-id-connect-providers`), give its ARN as `deployProvider`.
+2. `deploy/aws/deploy.sh team.json` makes the role.
+3. `deploy/aws/deploy.sh team.json github` makes the environment in GitHub, which only `main` may use, and turns deploys on.
+
+What to expect:
+
+- **Each deploy cuts people off** for a few seconds to a few minutes and ends replies in progress, as a deploy by hand does. When several changes land together, only the newest deploys.
+- **To go back**, run the **EC2 deploy** workflow with an earlier commit on `main`. The next change to `main` moves the server forward again.
+- **To stop**, delete the repository variable `SERVANT_AWS_REGION`.
+- **Changes to `template.yaml` or `team.json` still need you** to run `deploy.sh`. GitHub can't change the stack.
+- **Whoever can merge to `main` can now change what the server runs**, as root. Protect the branch.
+- The workflow's log is public where the repository is, so it says only how a deploy went. `deploy.sh team.json logs` says why.
 
 **What is lost when something breaks.** Messages are on a disk of their own, so a restart or a crash loses only replies in progress. If the disk itself is lost, you go back to the last nightly snapshot: up to a day. Two weeks of snapshots are kept. To go back to one:
 
@@ -161,10 +189,10 @@ A development server for a large app was measured at 2.8 GB, so 16 GB runs about
 
 ## If sign-in should be your agency's
 
-Cognito holds the list so that nobody outside your team has to do anything. To use an agency's sign-in instead, add it to the Cognito pool as an OpenID Connect or SAML provider, or change the load balancer's two `authenticate-cognito` actions in [template.yaml](../deploy/aws/template.yaml) to `authenticate-oidc`. The gate still checks each email against `people`, so the provider must send a confirmed email address. In GovCloud you need the second: AWS doesn't list Cognito sign-in for load balancers there.
+Cognito holds the list so that nobody outside your team has to do anything. To use an agency's sign-in instead, add it to the Cognito pool as an OpenID Connect or SAML provider, or change the load balancer's two `authenticate-cognito` actions in [template.yaml](../deploy/aws/template.yaml) to `authenticate-oidc`. The gate still checks each email against `people`, so the provider must send a confirmed email address. Login.gov can't be added either way: both need a client secret, and [Login.gov doesn't use them](https://developers.login.gov/oidc/getting-started/). In GovCloud you need the second: AWS doesn't list Cognito sign-in for load balancers there.
 
 ## What was tested, and what was not
 
 On every change, [CI](../.github/workflows/aws.yml) installs all of this on a fresh Ubuntu 24.04 computer with the real agent, and stand-ins for Bedrock, the role, GitHub and the load balancer ([e2e.mjs](../deploy/aws/e2e.mjs)). Two people sign in, share the agent and its memory, prototype and open a pull request, and the agent tries to reach what it shouldn't. The template is linted.
 
-Not tested, because it needs an account: making the stack, the real sign-in pages, a real answer from Bedrock, Systems Manager, the nightly snapshot, and going back to one. IAM Access Analyzer has not checked the policies. `deploy.sh check` and `ask-model` are there for the first two minutes with a real one.
+Not tested, because it needs an account: making the stack, the real sign-in pages, a real answer from Bedrock, Systems Manager, the nightly snapshot, and going back to one. Deploying from GitHub has not been tried with a real account either. IAM Access Analyzer has checked that role's two policies, and not the others. `deploy.sh check` and `ask-model` are there for the first two minutes with a real one.
