@@ -81,7 +81,7 @@ function LinkDeviceRequest({ id, serverKey, account }: { id?: string; serverKey?
           <Text style={styles.device}>{preview.device}</Text>
           {preview.agent ? <Text style={styles.description}>Automation posts under your name, marked "Posted by agent".</Text> : null}
         </View>
-        <Text style={styles.description}>Only approve a computer you control. It will be able to read your conversations and send messages as you.</Text>
+        <Text style={styles.description}>Only approve a computer you control. It will be able to read your chats and send messages as you.</Text>
         {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
         {preview.status === "approved" ? <Text style={styles.description}>Approved. Finish signing in on your Mac.</Text> : <>
           <Button label="Sign in on Mac" onPress={() => void act(true)} busy={busy} style={styles.action} />

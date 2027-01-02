@@ -130,7 +130,7 @@ Check both the direct tunnel origin and public domain. Verify:
 - `/` and `/support` display personal ownership and working contact/privacy links.
 - `/health` reports the personal server name; `/v1/server` reports the public URL.
 - `/join`, `/privacy` and `/terms` return their expected pages; all static navigation links work.
-- `/admin/releases` is unavailable at both the public domain and the origin.
+- `/admin/notify` is unavailable at both the public domain and the origin.
 - Plaintext `/v1/me` is rejected; an encrypted pairing and authenticated `/v1/me`
   succeed using a disposable personal test device. Revoke that device afterward.
 - Encrypted message/event streaming, reconnection, an attachment upload, and

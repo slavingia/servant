@@ -1,6 +1,6 @@
 // Trust boundaries from docs/architecture/README.md ("Trust boundaries"), crossed on purpose over the real API.
 // Each check sends a request that has no right to cross and shows it is refused, not merely undocumented:
-// network to API, one person to another person's chats and conversations, a member to owner-only routes, and one
+// network to API, one person to another person's chats, a member to owner-only routes, and one
 // person's agent to the network access another person was granted.
 import { GUARD_SHELL } from "./agent-guard.mjs";
 import { test, before, after } from "node:test";
@@ -65,29 +65,23 @@ function connectThrough(target, token) {
 }
 
 test("network to API: plaintext is refused, and an encrypted request without a device token gets nothing", async () => {
-  for (const [method, route] of [["GET", "/v1/chats"], ["GET", "/v1/conversations"], ["GET", "/v1/entitlements"]]) {
+  for (const [method, route] of [["GET", "/v1/chats"], ["GET", "/v1/entitlements"]]) {
     const plain = await fetch(base + route, { method });
     assert.equal(plain.status, 426, `${route} in plaintext`);
   }
-  for (const route of ["chats", "conversations", "people", "entitlements"]) {
+  for (const route of ["chats", "people", "entitlements"]) {
     assert.equal((await call(null, "GET", route)).status, 401, `${route} with no token`);
     assert.equal((await call("made-up-token", "GET", route)).status, 401, `${route} with a made-up token`);
   }
 });
 
-test("person to person: a private agent chat and a direct conversation stay closed to everyone outside them", async () => {
+test("person to person: a private agent chat stays closed to everyone outside them", async () => {
   const chat = (await api("pat", "POST", "chats", { shared: false })).body.chat;
   assert.equal((await api("pat", "POST", `chats/${chat.id}/messages`, { text: "my own work" })).status, 200);
   assert.equal((await api("jo", "GET", `chats/${chat.id}/messages`)).status, 404, "Jo can't read Pat's private chat");
   assert.equal((await api("jo", "POST", `chats/${chat.id}/messages`, { text: "let me in" })).status, 404, "nor write in it");
   assert.equal((await api("jo", "DELETE", `chats/${chat.id}`)).status, 404, "nor delete it");
   assert.ok(!(await api("jo", "GET", "chats?scope=org")).body.orgChats.some(c => c.id === chat.id), "nor see it listed");
-
-  const dm = (await api("pat", "POST", "conversations", { kind: "dm", userIds: [people.owner.id] })).body.conversation;
-  assert.equal((await api("pat", "POST", `conversations/${dm.id}/messages`, { text: "between us" })).status, 201);
-  assert.equal((await api("jo", "GET", `conversations/${dm.id}/messages`)).status, 404, "Jo can't read a DM she isn't in");
-  assert.equal((await api("jo", "POST", `conversations/${dm.id}/messages`, { text: "hi" })).status, 404, "nor post in it");
-  assert.ok(!(await api("jo", "GET", "conversations")).body.conversations.some(c => c.id === dm.id), "nor see it listed");
 });
 
 test("person to agent session: each person's reply is its own process and session, carrying a token for them alone", async () => {

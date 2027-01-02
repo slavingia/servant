@@ -108,14 +108,9 @@ async function fixture(t) {
   return { start, api, events };
 }
 
-test('encrypted HTTP presence and exact message receipts reach the sender and survive an API restart', { timeout: 20000 }, async t => {
+test('encrypted HTTP presence reaches the others live and survives an API restart', { timeout: 20000 }, async t => {
   const f = await fixture(t);
   const first = await f.start();
-  const dm = (await f.api(first, 'ben', '/v1/conversations', { kind: 'dm', userIds: ['ada'] })).conversation;
-  const post = async (text, threadRoot) => (await f.api(first, 'ben', `/v1/conversations/${dm.id}/messages`, { text, threadRoot })).message;
-  const unseen = await post('An older message Ada has not seen');
-  const seen = await post('A visible message from Ben');
-  const reply = await post('A visible thread reply', seen.id);
   const live = await f.events(first);
   const active = await f.api(first, 'ada', '/v1/presence', { sessionId: 'ada-test-session', active: true });
   assert.equal(active.online, true);
@@ -123,25 +118,12 @@ test('encrypted HTTP presence and exact message receipts reach the sender and su
   assert.equal(online.data.lastSeenAt, active.lastSeenAt);
   const people = await f.api(first, 'ben', '/v1/people');
   assert.equal(people.people.find(p => p.id === 'ada').online, true);
-
-  await f.api(first, 'ada', `/v1/conversations/${dm.id}/read`, { messageIds: [seen.id, reply.id] });
-  const receipt = await live.wait(e => e.event === 'messages.read' && e.data.userId === 'ada');
-  assert.deepEqual(receipt.data.messageIds, [seen.id, reply.id]);
-  assert.equal(receipt.data.conversationId, dm.id);
-  const posts = (await f.api(first, 'ben', `/v1/conversations/${dm.id}/messages`)).messages;
-  assert.deepEqual(posts.find(p => p.id === unseen.id).readBy, []);
-  assert.deepEqual(posts.find(p => p.id === seen.id).readBy, [{ userId: 'ada', readAt: receipt.data.readAt }]);
-  const thread = await f.api(first, 'ben', `/v1/conversations/${dm.id}/threads/${seen.id}`);
-  assert.deepEqual(thread.replies[0].readBy, [{ userId: 'ada', readAt: receipt.data.readAt }]);
-
   const inactive = await f.api(first, 'ada', '/v1/presence', { sessionId: 'ada-test-session', active: false });
   assert.equal(inactive.online, false);
   await live.wait(e => e.event === 'presence.updated' && e.data.userId === 'ada' && !e.data.online);
   await live.stop();
   await first.stop();
   const restarted = await f.start();
-  const restored = (await f.api(restarted, 'ben', `/v1/conversations/${dm.id}/messages`)).messages;
-  assert.deepEqual(restored.find(p => p.id === seen.id).readBy, [{ userId: 'ada', readAt: receipt.data.readAt }]);
   const ada = (await f.api(restarted, 'ben', '/v1/people')).people.find(p => p.id === 'ada');
   assert.equal(ada.online, false);
   assert.equal(ada.lastSeenAt, inactive.lastSeenAt);

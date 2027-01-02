@@ -141,18 +141,6 @@ try {
     await page.mouse.up();
     return page.evaluate(() => window.getSelection().toString());
   };
-  const { conversation: channel } = await api('POST', '/v1/conversations', { name: 'select-demo', topic: 'Selection', memberIds: [reader.user.id] }, owner.token);
-  await api('POST', `/v1/conversations/${channel.id}/messages`, { text: 'The quick brown fox jumps over the lazy dog in the channel' }, owner.token);
-  await api('POST', `/v1/conversations/${channel.id}/messages`, { text: 'Second message with **bold words** and more plain text here' }, reader.token);
-  await page.goto(`${webUrl}/c/${channel.id}`);
-  const first = page.getByText('The quick brown fox', { exact: false }).first();
-  const second = page.getByText('Second message with', { exact: false }).first();
-  await first.waitFor();
-  const channelSelection = await drag(first, second);
-  await page.screenshot({ path: path.join(artifacts, 'channel-selection.png') });
-  assert.match(channelSelection, /^\S*\s?\S*brown fox jumps over the lazy dog in the channel[\s\S]*Jo Park[\s\S]*Second message/, `channel: ${JSON.stringify(channelSelection)}`);
-  assert.doesNotMatch(channelSelection, /joined the channel/, 'the drag does not run up into what is above the first message');
-
   const { chat } = await api('POST', '/v1/chats', { projectId: project.id, title: 'Selection' }, owner.token);
   await page.goto(`${webUrl}/chat/${chat.id}`);
   const composer = page.getByTestId('composer-input');
@@ -163,7 +151,7 @@ try {
   const chatSelection = await drag(page.getByText('Hello agent please answer', { exact: false }).first(), reply);
   await page.screenshot({ path: path.join(artifacts, 'chat-selection.png') });
   assert.match(chatSelection, /^\S*\s?\S*please answer in a long sentence[\s\S]*Agent[\s\S]*Fixture r/, `chat: ${JSON.stringify(chatSelection)}`);
-  console.log('Selecting across messages works in a channel and in an agent chat. Screenshots:', artifacts);
+  console.log('Selecting across messages works in an agent chat. Screenshots:', artifacts);
 } catch (error) {
   if (page) {
     await page.screenshot({ path: path.join(artifacts, 'failure.png') }).catch(() => {});

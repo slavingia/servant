@@ -6,7 +6,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { createMessaging } from "./messaging.mjs";
 import { createStateStore } from "./state-store.mjs";
 import { createLiveEventDecoder } from "../app/src/lib/live-events.ts";
 import { testFetch } from "./encrypted-test-client.mjs";
@@ -126,14 +125,12 @@ async function pair(role, name) {
   return r.json.token;
 }
 
-test("joining answers with the agent's welcome to open, and there is no tour any more", async () => {
+test("joining answers with the account alone: the app opens on a new chat", async () => {
   const code = mod.createInvite({ name: "New Joiner", role: "member" });
   const r = await api("POST", "/v1/pair", { body: { terms: ACCEPT, code: code.toLowerCase(), device: "Test phone" } });
   assert.equal(r.status, 201, r.text);
-  assert.match(r.json.welcome?.conversationId ?? "", /^dm/);
-  assert.equal(r.json.tour, undefined);
-  const list = (await api("GET", "/v1/conversations", { token: r.json.token })).json.conversations;
-  assert.equal(list.find(c => c.agentDm)?.id, r.json.welcome.conversationId);
+  assert.equal(r.json.welcome, undefined);
+  assert.deepEqual((await api("GET", "/v1/chats", { token: r.json.token })).json.chats, [], "nothing was written to them");
   assert.equal((await api("GET", "/v1/tour", { token: r.json.token })).status, 404);
 });
 
@@ -154,27 +151,27 @@ test("personal information in a chat message warns first and sends on confirm, o
   const token = await pair("member", "Pii Sender");
   const file = path.join(dataDir, "config.json");
   const before = fs.readFileSync(file, "utf8");
-  const general = (await api("GET", "/v1/conversations", { token })).json.conversations.find(c => c.name === "general");
-  const post = body => api("POST", `/v1/conversations/${general.id}/messages`, { token, body });
+  const people = (await api("POST", "/v1/chats", { token, body: {} })).json.chat;
+  const post = body => api("POST", `/v1/chats/${people.id}/messages`, { token, body: { ...body, agent: false } });
   const ssn = "My SSN is 452-78-1934.";
   try {
-    assert.equal((await post({ text: ssn })).status, 201, "off by default");
+    assert.equal((await post({ text: ssn })).status, 200, "off by default");
     fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(before), piiWarning: { enabled: true } }));
     const warned = await post({ text: ssn });
     assert.equal(warned.status, 409);
     assert.equal(warned.json.error.code, "pii_warning");
     assert.deepEqual(warned.json.error.types, ["GOV_ID"]);
-    assert.equal((await post({ text: ssn, confirmPii: true })).status, 201, "send anyway");
-    assert.equal((await post({ text: "Ask Marcus Delgado about the filing season plans" })).status, 201, "a name alone is fine");
+    assert.equal((await post({ text: ssn, confirmPii: true })).status, 200, "send anyway");
+    assert.equal((await post({ text: "Ask Marcus Delgado about the filing season plans" })).status, 200, "a name alone is fine");
   } finally { fs.writeFileSync(file, before); }
 });
 
-test("sensitive business information warns first and sends on confirm, in channels and agent chats, only when switched on", { skip: !process.env.SERVANT_PII_REAL }, async () => {
+test("sensitive business information warns first and sends on confirm, to people and to the agent, only when switched on", { skip: !process.env.SERVANT_PII_REAL }, async () => {
   const token = await pair("member", "Biz Sender");
   const file = path.join(dataDir, "config.json");
   const before = fs.readFileSync(file, "utf8");
-  const general = (await api("GET", "/v1/conversations", { token })).json.conversations.find(c => c.name === "general");
-  const post = body => api("POST", `/v1/conversations/${general.id}/messages`, { token, body });
+  const people = (await api("POST", "/v1/chats", { token, body: {} })).json.chat;
+  const post = body => api("POST", `/v1/chats/${people.id}/messages`, { token, body: { ...body, agent: false } });
   const chat = (await api("POST", "/v1/chats", { token, body: {} })).json.chat;
   const ask = body => api("POST", `/v1/chats/${chat.id}/messages`, { token, body });
   const secret = "the vault admin password is Gr33n-Tiger!42, do not share it";
@@ -189,9 +186,9 @@ test("sensitive business information warns first and sends on confirm, in channe
     assert.match(warned.json.error.message, /sensitive business information/);
     assert.ok(!warned.json.error.message.includes("4,812,300"), "the warning does not repeat the message");
     assert.deepEqual(warned.json.error.types, []);
-    assert.equal((await post({ text: bid, confirmPii: true })).status, 201, "send anyway");
-    assert.equal((await post({ text: "what time is the standup tomorrow" })).status, 201, "ordinary chat is fine");
-    assert.equal((await post({ text: "What is the standard deduction for 2026 and when is the filing deadline?" })).status, 201, "public tax facts are fine");
+    assert.equal((await post({ text: bid, confirmPii: true })).status, 200, "send anyway");
+    assert.equal((await post({ text: "what time is the standup tomorrow" })).status, 200, "ordinary chat is fine");
+    assert.equal((await post({ text: "What is the standard deduction for 2026 and when is the filing deadline?" })).status, 200, "public tax facts are fine");
     // Agent chats use the same check.
     assert.equal((await ask({ text: secret })).status, 409);
     assert.equal((await ask({ text: "can you summarize what a statement of work is" })).status, 200);
@@ -200,10 +197,10 @@ test("sensitive business information warns first and sends on confirm, in channe
     assert.deepEqual(ssn.json.error.types, ["GOV_ID"]);
     // Off unless businessInfo is switched on, even with the personal-information warning on.
     config({ enabled: true });
-    assert.equal((await post({ text: secret })).status, 201, "business check is off by default");
+    assert.equal((await post({ text: secret })).status, 200, "business check is off by default");
     config({ enabled: true, businessInfo: true });
     fs.writeFileSync(file, before);
-    assert.equal((await post({ text: secret })).status, 201, "and off when the warning is off");
+    assert.equal((await post({ text: secret })).status, 200, "and off when the warning is off");
   } finally { fs.writeFileSync(file, before); }
 });
 
@@ -211,8 +208,8 @@ test("sending past a business warning and saying it was wrong queues it for the 
   const token = await pair("member", "Report Sender");
   const file = path.join(dataDir, "config.json");
   const before = fs.readFileSync(file, "utf8");
-  const general = (await api("GET", "/v1/conversations", { token })).json.conversations.find(c => c.name === "general");
-  const post = body => api("POST", `/v1/conversations/${general.id}/messages`, { token, body });
+  const people = (await api("POST", "/v1/chats", { token, body: {} })).json.chat;
+  const post = body => api("POST", `/v1/chats/${people.id}/messages`, { token, body: { ...body, agent: false } });
   const chat = (await api("POST", "/v1/chats", { token, body: {} })).json.chat;
   const ask = body => api("POST", `/v1/chats/${chat.id}/messages`, { token, body });
   const config = piiWarning => fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(before), piiWarning }));
@@ -224,7 +221,7 @@ test("sending past a business warning and saying it was wrong queues it for the 
     // Reporting off: the warning does not offer it, and a report flag does nothing.
     config({ enabled: true, businessInfo: true });
     assert.equal((await post({ text: flagged })).json.error.reportable, undefined, "no report option unless reporting is on");
-    assert.equal((await post({ text: flagged, confirmPii: true, reportFalseAlarm: true })).status, 201);
+    assert.equal((await post({ text: flagged, confirmPii: true, reportFalseAlarm: true })).status, 200);
     await settle();
     assert.equal(fs.existsSync(path.join(dataDir, "business-reports.db")), false, "nothing is stored while reporting is off");
 
@@ -234,12 +231,12 @@ test("sending past a business warning and saying it was wrong queues it for the 
     assert.equal((await post({ text: "My SSN is 452-78-1934." })).json.error.reportable, undefined, "a personal-information warning is never reportable");
 
     // Sent anyway without ticking: nothing is kept.
-    assert.equal((await post({ text: flagged, confirmPii: true })).status, 201, "send anyway still works");
+    assert.equal((await post({ text: flagged, confirmPii: true })).status, 200, "send anyway still works");
     await settle();
     assert.equal(fs.existsSync(path.join(dataDir, "business-reports.db")), false, "not reported unless the person says so");
 
     // Sent anyway and marked wrong: queued, pending.
-    assert.equal((await post({ text: flagged, confirmPii: true, reportFalseAlarm: true })).status, 201, "the send is never delayed or blocked by the report");
+    assert.equal((await post({ text: flagged, confirmPii: true, reportFalseAlarm: true })).status, 200, "the send is never delayed or blocked by the report");
     await settle();
     let rows = queue();
     assert.equal(rows.length, 1);
@@ -263,7 +260,6 @@ test("records preservation: nothing authored is destroyed when it is on, and not
   const file = path.join(dataDir, "config.json");
   const before = fs.readFileSync(file, "utf8");
   const config = recordsPreservation => fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(before), ...(recordsPreservation ? { recordsPreservation } : {}) }));
-  const general = (await api("GET", "/v1/conversations", { token })).json.conversations.find(c => c.name === "general");
   const db = () => new DatabaseSync(path.join(dataDir, "messages.db"));
   const archived = (where, ...args) => { const d = db(); try { return d.prepare(`SELECT * FROM records_archive WHERE ${where} ORDER BY id`).all(...args); } finally { d.close(); } };
   try {
@@ -274,16 +270,8 @@ test("records preservation: nothing authored is destroyed when it is on, and not
     assert.equal((await api("DELETE", `/v1/chats/${plain.id}`, { token })).status, 200);
     const d0 = db(); try { assert.equal(d0.prepare("SELECT name FROM sqlite_master WHERE name = 'records_archive'").get(), undefined, "no archive when it is off"); } finally { d0.close(); }
 
-    // On: a channel message edited then deleted, an agent chat deleted.
+    // On: an agent chat deleted.
     config({ enabled: true });
-    const posted = (await api("POST", `/v1/conversations/${general.id}/messages`, { token, body: { text: "Budget approved at 40,000" } })).json.message;
-    assert.equal((await api("PATCH", `/v1/messages/${posted.id}`, { token, body: { text: "Budget approved at 45,000" } })).status, 200);
-    assert.equal((await api("DELETE", `/v1/messages/${posted.id}`, { token })).status, 200);
-    const edits = archived("event = 'message_edited' AND text = 'Budget approved at 40,000'");
-    assert.equal(edits.length, 1, "the wording before the edit is kept");
-    const dels = archived("event = 'message_deleted' AND text = 'Budget approved at 45,000'");
-    assert.equal(dels.length, 1, "the final wording is kept when it is deleted");
-
     const chat = (await api("POST", "/v1/chats", { token, body: {} })).json.chat;
     const sent = await api("POST", `/v1/chats/${chat.id}/messages`, { token, body: { text: "Draft the award memo for vendor Northgate" } });
     assert.equal(sent.status, 200);
@@ -531,28 +519,6 @@ test("a link says what it is for before anyone joins, only to someone who has it
   assert.deepEqual(await preview("ZZZZZ-ZZZZZ"), [403, "invalid_invite"]);
   const plain = await fetch(`${base}/v1/pair/preview`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }) });
   assert.equal(plain.status, 426, "never outside the encrypted connection");
-});
-
-// config.json is re-read per request; set work hours for one test.
-test("@agent with real work opens a shared agent chat with the request, linked from the thread", async () => {
-  const ana = await pair("owner", "Work Ana");
-  const ch = (await api("POST", "/v1/conversations", { token: ana, body: { name: "work-handoff" } })).json.conversation;
-  const route = `/v1/conversations/${ch.id}`;
-  const ask = (await api("POST", route + "/messages", { token: ana, body: { text: "@agent WORKCHAT update the refund script" } })).json.message;
-  let link;
-  for (let i = 0; i < 150 && !link; i++) {
-    const thread = (await api("GET", `${route}/threads/${ask.id}`, { token: ana })).json;
-    link = (thread.replies || thread.messages || []).map(m => m.text).find(t => /\(\/chat\/cht_/.test(t || ""));
-    if (!link) await new Promise(r => setTimeout(r, 100));
-  }
-  assert.doesNotMatch(link, /servant-chat/);
-  const chatId = link.match(/\/chat\/(cht_[\w-]+)/)[1];
-  const chat = (await api("GET", `/v1/chats/${chatId}`, { token: ana })).json.chat;
-  assert.equal(chat.title, "Refund script update");
-  assert.equal(chat.shared, true, "shared with the server so anyone can follow");
-  const turns = (await api("GET", `/v1/chats/${chatId}/turns`, { token: ana })).json.turns;
-  assert.ok(turns.length >= 1, "the agent was started on it");
-  assert.match(turns.at(-1).text, /asked for this in #work-handoff/);
 });
 
 test("deleting an agent chat removes its prompts, replies and streamed events from the turns database, and only that chat's", async () => {
@@ -1136,66 +1102,6 @@ test("a chat from when there were prototypes still opens; nothing serves its fil
   assert.equal(fs.existsSync(dir), false);
 });
 
-test("full access (default): @agent in a channel answers with the full agent", async () => {
-  const gil = await pair("member", "Gil");
-  const general = (await api("GET", "/v1/conversations", { token: gil })).json.conversations.find((c) => c.name === "general");
-  const ask = await api("POST", `/v1/conversations/${general.id}/messages`, { token: gil, body: { text: "@agent check the source" } });
-  assert.ok(ask.status < 300, ask.text);
-  await waitFor(() => sentTo("owner").some(sent => sent.text.includes("@agent check the source")));
-  assert.equal(sentTo("member").some(sent => sent.text.includes("@agent check the source")), false, "never touched the limited agent");
-});
-
-test("a channel thread started on the limited agent keeps working after switching to full access", async () => {
-  const hal = await pair("member", "Hal");
-  const general = (await api("GET", "/v1/conversations", { token: hal })).json.conversations.find((c) => c.name === "general");
-  const agentReplies = async (rootId) => {
-    const t = (await api("GET", `/v1/conversations/${general.id}/threads/${rootId}`, { token: hal })).json;
-    return (t?.messages || t?.replies || []).filter((m) => m.user?.id === "agent" && !m.pending && m.text);
-  };
-  const poll = async (check, ms = 8000) => {
-    for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 50))) {
-      const v = await check();
-      if (v) return v;
-    }
-    throw new Error("timed out");
-  };
-  let rootId;
-  await withAgentAccess("limited", async () => {
-    const ask = await api("POST", `/v1/conversations/${general.id}/messages`, { token: hal, body: { text: "@agent first question" } });
-    rootId = ask.json.message.id;
-    const first = await poll(async () => (await agentReplies(rootId))[0]);
-    assert.match(first.text, /^member-agent heard:/);
-  });
-  // Full access now: this thread's session only exists on the member agent.
-  await api("POST", `/v1/conversations/${general.id}/messages`, { token: hal, body: { text: "@agent try again", threadRoot: rootId } });
-  const last = await poll(async () => (await agentReplies(rootId)).find((m) => /owner-agent heard|hit a problem/.test(m.text)));
-  assert.doesNotMatch(last.text, /hit a problem/);
-  // It got the whole thread, including the earlier question.
-  assert.match(last.text, /first question/);
-  assert.match(last.text, /try again/);
-});
-
-test("#general notes when someone leaves Servant (last device signed out or removed)", async () => {
-  const owner = await pair("owner", "Owner Ivy");
-  const generalOf = async (token) => (await api("GET", "/v1/conversations", { token })).json.conversations.find((c) => c.name === "general");
-  const general = await generalOf(owner);
-  const notes = async () => ((await api("GET", `/v1/conversations/${general.id}/messages`, { token: owner })).json.messages || [])
-    .filter((m) => m.activity && /left Servant$/.test(m.text)).map((m) => m.text);
-
-  // Signing out of the only device = left.
-  const jo = await pair("member", "Jo Leaves");
-  await api("POST", "/v1/signout", { token: jo });
-  assert.ok((await notes()).includes("Jo Leaves left Servant"));
-
-  // Owner removing someone's only device = left, once.
-  const kim = await pair("member", "Kim Removed");
-  const kimDevice = (await api("GET", "/v1/devices", { token: owner })).json.devices.find((d) => d.user?.name === "Kim Removed");
-  assert.equal((await api("DELETE", `/v1/devices/${kimDevice.id}`, { token: owner })).status, 200);
-  await api("DELETE", `/v1/devices/${kimDevice.id}`, { token: owner });
-  assert.equal((await notes()).filter((t) => t === "Kim Removed left Servant").length, 1);
-  void kim;
-});
-
 test("limited mode: member chat streams from the member agent and hides tool details", async () => {
   await withAgentAccess("limited", async () => {
   const token = await pair("member", "Ben");
@@ -1393,38 +1299,30 @@ test("the owner (admin) can always read every chat, private ones too, but not wr
   assert.equal((await api("PATCH", `/v1/chats/${chat.id}`, { token: admin, body: { shared: true } })).status, 403);
 });
 
-test("leaderboard counts agent tokens in total and by person, across chats and channels", async () => {
+test("leaderboard counts agent tokens in total and by person, across chats", async () => {
   const before = (await api("GET", "/v1/leaderboard?period=all", { token: await pair("member", "Board viewer") })).json;
   const zed = await pair("member", "Zed Tokens");
   const yan = await pair("member", "Yan Tokens");
-  // Zed: two private-chat turns. Yan: one private turn and one channel mention.
+  // Zed: two turns. Yan: one.
   const zchat = (await api("POST", "/v1/chats", { token: zed, body: {} })).json.chat;
   await api("POST", `/v1/chats/${zchat.id}/messages`, { token: zed, body: { text: "first question" } });
   await api("POST", `/v1/chats/${zchat.id}/messages`, { token: zed, body: { text: "a much longer second question for the agent" } });
   const ychat = (await api("POST", "/v1/chats", { token: yan, body: {} })).json.chat;
   await api("POST", `/v1/chats/${ychat.id}/messages`, { token: yan, body: { text: "hi" } });
-  const general = (await api("GET", "/v1/conversations", { token: yan })).json.conversations.find(c => c.name === "general");
-  await api("POST", `/v1/conversations/${general.id}/messages`, { token: yan, body: { text: "@agent summarize the week" } });
-  let board;
-  for (let i = 0; i < 100; i++) {
-    board = (await api("GET", "/v1/leaderboard?period=all", { token: yan })).json;
-    if (board.people.find(p => p.user.name === "Yan Tokens")?.channel > 0) break;
-    await new Promise(r => setTimeout(r, 30));
-  }
+  const board = (await api("GET", "/v1/leaderboard?period=all", { token: yan })).json;
   const z = board.people.find(p => p.user.name === "Zed Tokens");
   const y = board.people.find(p => p.user.name === "Yan Tokens");
   assert.equal(z.turns, 2);
   assert.equal(z.channel, 0);
   assert.equal(z.total, z.input + z.output);
   assert.ok(z.total > y.chat, "longer prompts, more tokens");
-  assert.equal(y.turns, 2);
-  assert.ok(y.chat > 0 && y.channel > 0, "chat and channel both counted");
-  assert.equal(y.total, y.chat + y.channel);
+  assert.equal(y.turns, 1);
+  assert.equal(y.total, y.chat);
   // Sorted by total, ranked, and the org total adds up.
   assert.deepEqual(board.people.map(p => p.rank), board.people.map((_, i) => i + 1));
   assert.ok(board.people.every((p, i, all) => i === 0 || all[i - 1].total >= p.total));
   assert.equal(board.totals.total - before.totals.total, z.total + y.total);
-  assert.equal(board.totals.turns - before.totals.turns, 4);
+  assert.equal(board.totals.turns - before.totals.turns, 3);
   // Periods: default is the last week; unknown values fall back to it.
   assert.equal((await api("GET", "/v1/leaderboard", { token: yan })).json.period, "week");
   assert.equal((await api("GET", "/v1/leaderboard?period=bogus", { token: yan })).json.period, "week");
@@ -1496,8 +1394,6 @@ test("state on disk holds only token hashes", () => {
   assert.equal(mode, 0o600);
   assert.ok(!/[A-Za-z0-9_-]{43}/.test(raw.replace(/"[0-9a-f]{64}"/g, "")), "no raw device tokens on disk");
 });
-
-// ---------- channels, direct messages, threads ----------
 
 test("the invite page offers web continuation and optional native downloads without sign-in", async () => {
   const r = await fetch(base + "/join?code=ZFB5W-UKJ68");
@@ -1599,345 +1495,6 @@ test("profile photos: you set or remove yours, everyone on the server sees it li
   live.close();
 });
 
-test("everyone lands in #general and can make channels, DMs and threads", async () => {
-  const ana = await pair("member", "Ana Ruiz");
-  const ben = await pair("member", "Ben Okafor");
-  const cy = await pair("member", "Cy Park");
-
-  const list = await api("GET", "/v1/conversations", { token: ana });
-  assert.equal(list.status, 200);
-  assert.ok(list.json.conversations.some((c) => c.name === "general"));
-
-  const people = (await api("GET", "/v1/people", { token: ana })).json;
-  const benId = people.people.find((p) => p.name === "Ben Okafor").id;
-  const cyId = people.people.find((p) => p.name === "Cy Park").id;
-  assert.equal(people.agent.agent, true);
-
-  // Public channel; name is normalised; duplicate names are refused.
-  const made = await api("POST", "/v1/conversations", { token: ana, body: { name: "#Refund Backlog!", topic: "Q4 cases" } });
-  assert.equal(made.status, 201, made.text);
-  const ch = made.json.conversation;
-  assert.equal(ch.name, "refund-backlog");
-  assert.equal((await api("POST", "/v1/conversations", { token: ben, body: { name: "refund backlog" } })).status, 409);
-
-  // Everyone starts in a new public channel. After leaving, Ben finds it in browse,
-  // can read but not post until he joins again.
-  await api("POST", `/v1/conversations/${ch.id}/leave`, { token: ben });
-  const browse = await api("GET", "/v1/channels/browse", { token: ben });
-  assert.ok(browse.json.channels.some((c) => c.id === ch.id));
-  assert.equal((await api("POST", `/v1/conversations/${ch.id}/messages`, { token: ben, body: { text: "hi" } })).status, 403);
-  assert.equal((await api("POST", `/v1/conversations/${ch.id}/join`, { token: ben })).status, 200);
-
-  const benLive = await events(ben);
-  await waitFor(() => benLive.got.some((e) => e.event === "ready"));
-
-  const root = await api("POST", `/v1/conversations/${ch.id}/messages`, { token: ana, body: { text: "Who has the Kim file?" } });
-  assert.equal(root.status, 201);
-  const rootId = root.json.message.id;
-  await waitFor(() => benLive.got.find((e) => e.event === "message.created" && e.data.id === rootId));
-
-  // Unread for Ben, not for Ana.
-  const benConv = (await api("GET", "/v1/conversations", { token: ben })).json.conversations.find((c) => c.id === ch.id);
-  assert.equal(benConv.unread, 1);
-  assert.equal((await api("GET", "/v1/conversations", { token: ana })).json.conversations.find((c) => c.id === ch.id).unread, 0);
-  await api("POST", `/v1/conversations/${ch.id}/read`, { token: ben, body: {} });
-  assert.equal((await api("GET", "/v1/conversations", { token: ben })).json.conversations.find((c) => c.id === ch.id).unread, 0);
-
-  // Thread reply: shows on the root as a count, not in the channel list.
-  const reply = await api("POST", `/v1/conversations/${ch.id}/messages`, { token: ben, body: { text: "I do", threadRoot: rootId } });
-  assert.equal(reply.status, 201);
-  // Replying to a reply still lands in the same thread.
-  const nested = await api("POST", `/v1/conversations/${ch.id}/messages`, { token: ana, body: { text: "Thanks", threadRoot: reply.json.message.id } });
-  assert.equal(nested.json.message.threadRoot, rootId);
-  const page = (await api("GET", `/v1/conversations/${ch.id}/messages`, { token: ana })).json.messages;
-  assert.deepEqual(page.filter(m => !m.activity).map((m) => m.text), ["Who has the Kim file?"]);
-  assert.equal(page.find(m => m.id === rootId).replyCount, 2);
-  const thread = (await api("GET", `/v1/conversations/${ch.id}/threads/${rootId}`, { token: cy })).json;
-  assert.deepEqual(thread.replies.map((m) => [m.user.name, m.text]), [["Ben Okafor", "I do"], ["Ana Ruiz", "Thanks"]]);
-
-  // Edit and delete: only your own.
-  assert.equal((await api("PATCH", `/v1/messages/${rootId}`, { token: ben, body: { text: "x" } })).status, 403);
-  assert.equal((await api("PATCH", `/v1/messages/${rootId}`, { token: ana, body: { text: "Who has the Kim case?" } })).json.message.editedAt > 0, true);
-  assert.equal((await api("DELETE", `/v1/messages/${reply.json.message.id}`, { token: ana })).status, 403);
-  assert.equal((await api("DELETE", `/v1/messages/${reply.json.message.id}`, { token: ben })).status, 200);
-
-  // Private channel is invisible to people who weren't added.
-  const priv = (await api("POST", "/v1/conversations", { token: ana, body: { name: "leads", private: true, memberIds: [benId] } })).json.conversation;
-  assert.equal((await api("GET", `/v1/conversations/${priv.id}/messages`, { token: cy })).status, 404);
-  assert.equal((await api("GET", `/v1/conversations/${priv.id}/messages`, { token: ben })).status, 200);
-  assert.ok(!(await api("GET", "/v1/channels/browse", { token: cy })).json.channels.some((c) => c.id === priv.id));
-
-  // DMs: opening the same people twice returns the same conversation; outsiders can't read it.
-  const dm1 = (await api("POST", "/v1/conversations", { token: ana, body: { kind: "dm", userIds: [benId] } })).json.conversation;
-  const dm2 = (await api("POST", "/v1/conversations", { token: ben, body: { kind: "dm", userIds: [people.me] } })).json.conversation;
-  assert.equal(dm1.id, dm2.id);
-  assert.equal(dm1.title, "Ben Okafor");
-  assert.equal(dm2.title, "Ana Ruiz");
-  await api("POST", `/v1/conversations/${dm1.id}/messages`, { token: ana, body: { text: "private note" } });
-  assert.equal((await api("GET", `/v1/conversations/${dm1.id}/messages`, { token: cy })).status, 404);
-  const group = (await api("POST", "/v1/conversations", { token: ana, body: { kind: "dm", userIds: [benId, cyId] } })).json.conversation;
-  assert.notEqual(group.id, dm1.id);
-  assert.equal(group.memberCount, 3);
-
-  benLive.close();
-});
-
-test("typing is relayed live to the others, not the typist, and throttled", async () => {
-  const eve = await pair("member", "Eve Typist");
-  const fay = await pair("member", "Fay Reader");
-  const general = (await api("GET", "/v1/conversations", { token: eve })).json.conversations.find((c) => c.name === "general");
-  const fayLive = await events(fay);
-  const eveLive = await events(eve);
-  await waitFor(() => fayLive.got.some((e) => e.event === "ready") && eveLive.got.some((e) => e.event === "ready"));
-
-  assert.equal((await api("POST", `/v1/conversations/${general.id}/typing`, { token: eve, body: {} })).status, 200);
-  const seen = await waitFor(() => fayLive.got.find((e) => e.event === "typing"));
-  assert.equal(seen.data.conversationId, general.id);
-  assert.equal(seen.data.user.name, "Eve Typist");
-  assert.equal(seen.data.threadRoot, null);
-
-  // A second ping right away is accepted but not relayed again; the typist never hears themself.
-  await api("POST", `/v1/conversations/${general.id}/typing`, { token: eve, body: { threadRoot: "5" } });
-  await new Promise((r) => setTimeout(r, 150));
-  assert.equal(fayLive.got.filter((e) => e.event === "typing").length, 1);
-  assert.equal(eveLive.got.some((e) => e.event === "typing"), false);
-
-  // Nothing is stored: the conversation has no new message.
-  const before = (await api("GET", `/v1/conversations/${general.id}/messages`, { token: fay })).json.messages.length;
-  assert.equal((await api("GET", `/v1/conversations/${general.id}/messages`, { token: fay })).json.messages.length, before);
-  fayLive.close();
-  eveLive.close();
-});
-
-test("limited mode: @agent in a channel replies in a thread, as the member agent, with live updates", async () => {
-  await withAgentAccess("limited", async () => {
-  const ana = await pair("owner", "Owner Ana");
-  const dee = await pair("member", "Dee");
-  const general = (await api("GET", "/v1/conversations", { token: dee })).json.conversations.find((c) => c.name === "general");
-  const live = await events(ana);
-  await waitFor(() => live.got.some((e) => e.event === "ready"));
-
-  const ownerCalls = sentTo("owner").length;
-  await api("POST", `/v1/conversations/${general.id}/messages`, { token: dee, body: { text: "Morning all" } });
-  const ask = await api("POST", `/v1/conversations/${general.id}/messages`, { token: dee, body: { text: "@agent what's the filing deadline?" } });
-  const rootId = ask.json.message.id;
-
-  const done = await waitFor(() =>
-    live.got.find((e) => e.event === "message.updated" && e.data.user.agent && !e.data.pending && e.data.text),
-  );
-  assert.equal(done.data.threadRoot, rootId);
-  assert.match(done.data.text, /^member-agent heard:/);
-  // The agent saw who said what, including the earlier message it missed.
-  assert.match(done.data.text, /Dee: Morning all/);
-  assert.match(done.data.text, /Dee: @agent what's the filing deadline\?/);
-  // Even with the owner in the channel, the owner's agent is never used.
-  assert.equal(sentTo("owner").length, ownerCalls);
-  // Tool details never reach the channel.
-  assert.ok(!JSON.stringify(live.got).includes("id_rsa"));
-
-  const thread = (await api("GET", `/v1/conversations/${general.id}/threads/${rootId}`, { token: ana })).json;
-  assert.equal(thread.replies.length, 1);
-  assert.equal(thread.replies[0].user.agent, true);
-
-  // A follow-up in the thread reuses the same agent session.
-  await api("POST", `/v1/conversations/${general.id}/messages`, { token: ana, body: { text: "@agent and for extensions?", threadRoot: rootId } });
-  await waitFor(() => {
-    const t = live.got.filter((e) => e.event === "message.updated" && e.data.user.agent && !e.data.pending && e.data.threadRoot === rootId);
-    return t.length >= 2 && t.at(-1).data.text.includes("extensions");
-  });
-  const [first, followUp] = ["what's the filing deadline?", "and for extensions?"].map(text => sentTo("member").find(sent => sent.text.includes(text)));
-  assert.ok(first && followUp);
-  assert.equal(followUp.session, first.session);
-  assert.deepEqual(followUp.tools, []);
-  live.close();
-  });
-});
-
-test("channel archive is personal, persistent, reversible, and still receives messages", async () => {
-  const a = await pair("member", "Archive A");
-  const b = await pair("member", "Archive B");
-  const outsider = await pair("member", "Archive outsider");
-  const ch = (await api("POST", "/v1/conversations", { token: a, body: { name: "archive-personal" } })).json.conversation;
-  const route = `/v1/conversations/${ch.id}`;
-  await api("POST", route + "/leave", { token: outsider }); // everyone starts in; this person left
-  await api("POST", route + "/join", { token: b });
-  assert.equal((await api("POST", route + "/archive", { token: outsider })).status, 403);
-  const liveA = await events(a);
-  const liveB = await events(b);
-  try {
-    await waitFor(() => liveA.got.some(e => e.event === "ready") && liveB.got.some(e => e.event === "ready"));
-    assert.equal((await api("POST", route + "/archive", { token: a })).status, 200);
-    await waitFor(() => liveA.got.some(e => e.event === "conversation.updated" && e.data.id === ch.id));
-    assert.equal(liveB.got.filter(e => e.event === "conversation.updated" && e.data.id === ch.id).length, 0);
-    assert.ok(!(await api("GET", "/v1/conversations", { token: a })).json.conversations.some(c => c.id === ch.id));
-    assert.ok((await api("GET", "/v1/conversations", { token: b })).json.conversations.some(c => c.id === ch.id));
-    const archived = (await api("GET", "/v1/conversations?includeArchived=1", { token: a })).json.conversations.find(c => c.id === ch.id);
-    assert.equal(archived.archived, true);
-    assert.equal((await api("GET", route, { token: b })).json.conversation.archived, false);
-    assert.equal((await api("POST", route + "/messages", { token: b, body: { text: "Still here" } })).status, 201);
-    assert.equal((await api("GET", route + "/messages", { token: a })).json.messages.find(m => !m.activity).text, "Still here");
-    assert.equal((await api("GET", route, { token: a })).json.conversation.archived, true);
-    assert.equal((await api("POST", route + "/restore", { token: a })).status, 200);
-    assert.ok((await api("GET", "/v1/conversations", { token: a })).json.conversations.some(c => c.id === ch.id));
-    const general = (await api("GET", "/v1/conversations", { token: a })).json.conversations.find(c => c.name === "general");
-    assert.equal((await api("POST", `/v1/conversations/${general.id}/archive`, { token: a })).status, 200);
-    assert.equal((await api("POST", `/v1/conversations/${general.id}/restore`, { token: a })).status, 200);
-  } finally { liveA.close(); liveB.close(); }
-});
-
-test("channel order is personal, follows the person, and skips channels they aren't in", async () => {
-  const a = await pair("member", "Order A");
-  const b = await pair("member", "Order B");
-  const one = (await api("POST", "/v1/conversations", { token: a, body: { name: "order-one" } })).json.conversation;
-  const two = (await api("POST", "/v1/conversations", { token: a, body: { name: "order-two" } })).json.conversation;
-  const theirs = (await api("POST", "/v1/conversations", { token: b, body: { name: "order-theirs", private: true } })).json.conversation;
-  await api("POST", `/v1/conversations/${two.id}/join`, { token: b });
-  const position = async (token, id) => (await api("GET", "/v1/conversations", { token })).json.conversations.find(c => c.id === id)?.position;
-  assert.equal(await position(a, one.id), null, "no place until they sort by hand");
-  assert.equal((await api("POST", "/v1/conversations/order", { token: a, body: { ids: "nope" } })).status, 400);
-  const live = await events(a);
-  try {
-    await waitFor(() => live.got.some(e => e.event === "ready"));
-    const saved = await api("POST", "/v1/conversations/order", { token: a, body: { ids: [two.id, theirs.id, one.id, two.id] } });
-    assert.equal(saved.status, 200);
-    assert.deepEqual(saved.json.ids, [two.id, one.id], "drops repeats and channels they aren't in");
-    await waitFor(() => live.got.some(e => e.event === "conversation.updated"));
-  } finally { live.close(); }
-  assert.equal(await position(a, two.id), 0);
-  assert.equal(await position(a, one.id), 1);
-  assert.equal(await position(b, two.id), null, "someone else's order never changes yours");
-  assert.equal(await position(b, theirs.id), null);
-});
-
-test("channel deletion enforces permissions, protects general, and removes threads for all members", async () => {
-  const creator = await pair("member", "Delete creator");
-  const other = await pair("member", "Delete member");
-  const ownerToken = await pair("owner", "Delete owner");
-  const ch = (await api("POST", "/v1/conversations", { token: creator, body: { name: "delete-test" } })).json.conversation;
-  const route = `/v1/conversations/${ch.id}`;
-  await api("POST", route + "/join", { token: other });
-  const root = (await api("POST", route + "/messages", { token: creator, body: { text: "Root" } })).json.message;
-  await api("POST", route + "/messages", { token: other, body: { text: "Reply", threadRoot: root.id } });
-  assert.equal((await api("DELETE", route, { token: other })).status, 403);
-  await api("POST", route + "/archive", { token: creator });
-  const live = await events(other);
-  try {
-    await waitFor(() => live.got.some(e => e.event === "ready"));
-    assert.equal((await api("DELETE", route, { token: creator })).status, 200);
-    await waitFor(() => live.got.some(e => e.event === "conversation.updated" && e.data.id === ch.id));
-    assert.equal((await api("GET", route, { token: other })).status, 404);
-    assert.equal((await api("GET", route + `/threads/${root.id}`, { token: other })).status, 404);
-    assert.equal((await api("PATCH", `/v1/messages/${root.id}`, { token: creator, body: { text: "No" } })).status, 404);
-    assert.ok(!(await api("GET", "/v1/conversations?includeArchived=1", { token: other })).json.conversations.some(c => c.id === ch.id));
-  } finally { live.close(); }
-  // Name can be reused after deletion; the server owner can delete a member-created channel.
-  const again = await api("POST", "/v1/conversations", { token: creator, body: { name: "delete-test" } });
-  assert.equal(again.status, 201);
-  assert.equal((await api("DELETE", `/v1/conversations/${again.json.conversation.id}`, { token: ownerToken })).status, 200);
-  const general = (await api("GET", "/v1/conversations", { token: ownerToken })).json.conversations.find(c => c.name === "general");
-  assert.equal((await api("DELETE", `/v1/conversations/${general.id}`, { token: ownerToken })).status, 400);
-  assert.equal((await api("PATCH", `/v1/conversations/${general.id}`, { token: ownerToken, body: { name: "renamed-general" } })).status, 400);
-  const otherId = (await api("GET", "/v1/me", { token: other })).json.user.id;
-  const dm = (await api("POST", "/v1/conversations", { token: creator, body: { kind: "dm", userIds: [otherId] } })).json.conversation;
-  assert.equal((await api("DELETE", `/v1/conversations/${dm.id}`, { token: ownerToken })).status, 404, "people outside a direct conversation can't delete it");
-});
-
-test("direct conversations swipe to archive, come back on a new message, and delete for everyone in them", async () => {
-  const a = await pair("member", "DM swipe A");
-  const b = await pair("member", "DM swipe B");
-  const outsider = await pair("member", "DM swipe outsider");
-  const bid = (await api("GET", "/v1/me", { token: b })).json.user.id;
-  const dm = (await api("POST", "/v1/conversations", { token: a, body: { kind: "dm", userIds: [bid] } })).json.conversation;
-  const route = `/v1/conversations/${dm.id}`;
-  const listed = async (t, all = false) => (await api("GET", `/v1/conversations${all ? "?includeArchived=1" : ""}`, { token: t })).json.conversations.find(c => c.id === dm.id);
-  assert.equal((await api("POST", route + "/archive", { token: outsider })).status, 404);
-  // Archive is personal and reversible.
-  assert.equal((await api("POST", route + "/archive", { token: a })).status, 200);
-  assert.equal(await listed(a), undefined);
-  assert.equal((await listed(a, true)).archived, true);
-  assert.equal((await listed(b)).archived, false);
-  assert.equal((await api("POST", route + "/restore", { token: a })).status, 200);
-  assert.equal((await listed(a)).archived, false);
-  // A new message brings it back; so does opening it again from New message.
-  await api("POST", route + "/archive", { token: a });
-  assert.equal((await api("POST", route + "/messages", { token: b, body: { text: "Are you there?" } })).status, 201);
-  assert.equal((await listed(a)).archived, false);
-  await api("POST", route + "/archive", { token: a });
-  await api("POST", route + "/archive", { token: b });
-  assert.equal((await api("POST", "/v1/conversations", { token: a, body: { kind: "dm", userIds: [bid] } })).json.conversation.archived, false);
-  assert.equal((await listed(b, true)).archived, true, "reopening only restores it for the person who reopened it");
-  // Anyone in it can delete it, for everyone in it.
-  const live = await events(b);
-  try {
-    await waitFor(() => live.got.some(e => e.event === "ready"));
-    assert.equal((await api("DELETE", route, { token: outsider })).status, 404);
-    assert.equal((await api("DELETE", route, { token: a })).status, 200);
-    await waitFor(() => live.got.some(e => e.event === "conversation.updated" && e.data.id === dm.id));
-  } finally { live.close(); }
-  assert.equal((await api("GET", route, { token: b })).status, 404);
-  assert.equal(await listed(b, true), undefined);
-  // Starting a new message afterwards opens a fresh, empty conversation.
-  const fresh = (await api("POST", "/v1/conversations", { token: b, body: { kind: "dm", userIds: [(await api("GET", "/v1/me", { token: a })).json.user.id] } })).json.conversation;
-  assert.notEqual(fresh.id, dm.id);
-  assert.equal(fresh.lastMessage, null);
-});
-
-test("legacy membership migration preserves history and personal archive survives reopen", () => {
-  const file = path.join(dataDir, "legacy.db");
-  const legacy = new DatabaseSync(file);
-  legacy.exec("CREATE TABLE members (conversation_id TEXT NOT NULL, user_id TEXT NOT NULL, joined_at INTEGER NOT NULL, last_read_seq INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (conversation_id, user_id))");
-  legacy.close();
-  const options = { file, users: () => ({ a: { id: "a", name: "A" } }), agentName: () => "Agent", askAgent: async () => "Done" };
-  let m = createMessaging(options);
-  const ch = m.createChannel({ id: "a" }, { name: "persist" });
-  m.post(ch, "a", "Keep this history");
-  m.joinDefaults("a");
-  const before = m.db.prepare("SELECT COUNT(*) AS n FROM messages WHERE activity IS NOT NULL").get().n;
-  m.joinDefaults("a");
-  assert.equal(m.db.prepare("SELECT COUNT(*) AS n FROM messages WHERE activity IS NOT NULL").get().n, before, "startup and second-device pairing must not repeat joins");
-  m.db.prepare("UPDATE members SET archived_at = 123 WHERE user_id = 'a'").run();
-  m.close();
-  m = createMessaging(options);
-  assert.equal(m.db.prepare("SELECT archived_at FROM members WHERE user_id = 'a'").get().archived_at, 123);
-  assert.equal(m.db.prepare("SELECT text FROM messages WHERE activity IS NULL").get().text, "Keep this history");
-  m.close();
-});
-
-test("channel membership activity is durable, quiet, immutable and emitted once per change", async () => {
-  const a = await pair("member", "Activity Creator"), b = await pair("member", "Activity Member");
-  const bid = (await api("GET", "/v1/me", { token: b })).json.user.id;
-  const ch = (await api("POST", "/v1/conversations", { token: a, body: { name: "activity-check" } })).json.conversation;
-  const route = `/v1/conversations/${ch.id}`;
-  // Everyone starts in a public channel, quietly (no note). b leaves first, then the test runs.
-  await api("POST", route + "/leave", { token: b });
-  const live = await events(a);
-  try {
-    await waitFor(() => live.got.some(e => e.event === "ready"));
-    await api("POST", route + "/join", { token: b });
-    await api("POST", route + "/join", { token: b });
-    await api("POST", route + "/leave", { token: b });
-    await api("POST", route + "/leave", { token: b });
-    assert.equal((await api("POST", route + "/members", { token: a, body: { userIds: [bid, bid] } })).json.added, 1);
-    assert.equal((await api("POST", route + "/members", { token: a, body: { userIds: [bid] } })).json.added, 0);
-    await api("POST", route + "/archive", { token: b });
-    await api("POST", route + "/restore", { token: b });
-    const messages = (await api("GET", route + "/messages", { token: a })).json.messages;
-    assert.deepEqual(messages.map(m => [m.activity, m.text]), [
-      ["joined", "Activity Creator joined the channel"],
-      ["left", "Activity Member left the channel"],
-      ["joined", "Activity Member joined the channel"],
-      ["left", "Activity Member left the channel"],
-      ["joined", "Activity Member joined the channel"],
-    ]);
-    await waitFor(() => live.got.filter(e => e.event === "message.created" && e.data.activity).length === 3);
-    assert.equal((await api("GET", "/v1/conversations", { token: a })).json.conversations.find(c => c.id === ch.id).unread, 0);
-    const activity = messages[0].id;
-    assert.equal((await api("PATCH", `/v1/messages/${activity}`, { token: a, body: { text: "forged" } })).status, 403);
-    assert.equal((await api("DELETE", `/v1/messages/${activity}`, { token: a })).status, 403);
-    assert.equal((await api("POST", route + "/messages", { token: a, body: { text: "reply", threadRoot: activity } })).status, 400);
-  } finally { live.close(); }
-});
-
 test("a Live Activity can follow only your own chat, with a real token, and a null token stops it", async () => {
   const mine = await pair("member", "Live Activity owner"), other = await pair("member", "Live Activity other");
   const chat = await api("POST", "/v1/chats", { token: mine, body: {} });
@@ -1969,144 +1526,42 @@ test("notification settings and push registration are scoped to the authenticate
   assert.equal(Object.values(saved.devices).find(d => d.id === registration.json.deviceId).push, undefined);
 });
 
-test("build notes: one #whats-new post per build, everyone notified, tap opens its thread", () => {
-  const people = { o: { id: "o", name: "Owner", role: "owner" }, t: { id: "t", name: "Tester", role: "member" } };
-  const m = createMessaging({ file: path.join(dataDir, "releases.db"), users: () => people, agentName: () => "Agent", askAgent: async () => "" });
-  assert.equal(m.latestRelease(), null);
-  assert.throws(() => m.postRelease({ build: "5", notes: " ", authorId: "o" }), /notes/);
-  const first = m.postRelease({ build: "5", notes: "Keyboard no longer covers the composer", authorId: "o" });
-  assert.equal(first.updated, false);
-  assert.match(first.text, /^Build 5 is out\n\nKeyboard no longer covers the composer/);
-  // Android and iOS scripts both post the same build: it updates, never duplicates.
-  const again = m.postRelease({ build: "5", notes: "Keyboard fix. Try typing in a thread", authorId: "o" });
-  assert.equal(again.updated, true);
-  assert.equal(again.messageId, first.messageId);
-  assert.equal(m.latestRelease().messageId, first.messageId);
-  const ch = m.db.prepare("SELECT * FROM conversations WHERE name = 'whats-new'").get();
-  assert.ok(m.db.prepare("SELECT 1 FROM members WHERE conversation_id = ? AND user_id = 't'").get(ch.id), "everyone is in #whats-new");
-  const n = m.notificationFor(first.messageId, people.t);
-  assert.equal(n.title, "Build 5 is out");
-  assert.equal(n.mentioned, true, "reaches people on mentions-only");
-  assert.equal(String(n.threadRoot), first.messageId, "tapping opens the discussion thread");
-  const reply = m.post(ch, "t", "Works on my phone", Number(first.messageId));
-  assert.equal(m.notificationFor(String(reply.seq), people.o).title, "Tester in #whats-new");
-  assert.equal(m.postRelease({ build: "6", notes: "Next", authorId: "o" }).build, "6");
-  // Two builds can be recorded in the same millisecond; latest must be stable.
-  m.db.prepare("UPDATE releases SET created_at = ?").run(first.createdAt);
-  assert.equal(m.latestRelease().build, "6");
-  m.close();
-});
-
-test("release notes can only be posted from this Mac with the admin key", async () => {
-  const r = await fetch(`${base}/admin/releases`, { method: "POST", headers: { "Content-Type": "application/json", "cf-connecting-ip": "1.2.3.4", "X-Servant-Admin": "x" }, body: JSON.stringify({ build: "1", notes: "n" }) });
-  assert.equal(r.status, 403);
-  const r2 = await fetch(`${base}/admin/releases`, { method: "POST", headers: { "Content-Type": "application/json", "X-Servant-Admin": "" }, body: JSON.stringify({ build: "1", notes: "n" }) });
-  assert.equal(r2.status, 403);
-});
-
-test("agent notices can only be posted from this Mac with the admin key", async () => {
-  const r = await fetch(`${base}/admin/notify`, { method: "POST", headers: { "Content-Type": "application/json", "cf-connecting-ip": "1.2.3.4", "X-Servant-Admin": "x" }, body: JSON.stringify({ text: "n" }) });
-  assert.equal(r.status, 403);
-  const r2 = await fetch(`${base}/admin/notify`, { method: "POST", headers: { "Content-Type": "application/json", "X-Servant-Admin": "" }, body: JSON.stringify({ text: "n" }) });
-  assert.equal(r2.status, 403);
-});
-
-test("channel discovery pages without duplicates or skipping after a join, excluding private and joined channels", async () => {
-  const author = await pair("member", "Discovery author");
-  const reader = await pair("member", "Discovery reader");
-  const created = [];
-  for (let i = 0; i < 45; i++) {
-    const r = await api("POST", "/v1/conversations", { token: author, body: { name: `discovery-${String(i).padStart(2, "0")}` } });
-    assert.equal(r.status, 201); created.push(r.json.conversation.id);
-  }
-  const privateChannel = await api("POST", "/v1/conversations", { token: author, body: { name: "discovery-private", private: true } });
-  // Everyone starts in public channels; discovery lists the ones this person left.
-  for (const id of created) await api("POST", `/v1/conversations/${id}/leave`, { token: reader });
-  const seen = []; let cursor = null; let pages = 0;
-  do {
-    const r = await api("GET", `/v1/channels/browse?limit=20${cursor ? `&after=${encodeURIComponent(cursor)}` : ""}`, { token: reader });
-    assert.equal(r.status, 200); assert.ok(r.json.channels.length <= 20);
-    seen.push(...r.json.channels.map(c => c.id)); cursor = r.json.nextCursor; pages++;
-    if (pages === 1) await api("POST", `/v1/conversations/${created[0]}/join`, { token: reader });
-    assert.ok(pages < 10);
-  } while (cursor);
-  assert.equal(new Set(seen).size, seen.length);
-  assert.ok(created.every(id => seen.includes(id)));
-  assert.ok(!seen.includes(privateChannel.json.conversation.id));
-  const fresh = await api("GET", "/v1/channels/browse?limit=100", { token: reader });
-  assert.ok(!fresh.json.channels.some(c => c.id === created[0]));
-  assert.equal((await api("GET", "/v1/channels/browse?limit=-1", { token: reader })).status, 400);
-  assert.equal((await api("GET", "/v1/channels/browse?limit=20&after=invalid", { token: reader })).status, 400);
-});
-
-test("attachments round trip privately, survive edits, render metadata in threads, and disappear on deletion", async () => {
-  const sender = await pair("member", "Attachment sender");
-  const outsider = await pair("member", "Attachment outsider");
-  const ch = (await api("POST", "/v1/conversations", { token: sender, body: { name: "attachment-private", private: true } })).json.conversation;
-  const route = `/v1/conversations/${ch.id}/messages`;
-  const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aD1sAAAAASUVORK5CYII=";
-  const sent = await api("POST", route, { token: sender, body: { attachments: [{ name: "image.png", data: png }] } });
-  assert.equal(sent.status, 201, sent.text);
-  const post = sent.json.message;
-  const file = post.attachments[0];
-  assert.equal(file.mime, "image/png");
-  assert.equal(file.size, Buffer.from(png, "base64").length);
-  assert.equal(file.data, undefined, "history and live events contain only metadata");
-  const download = `/v1/attachments/${file.id}`;
-  assert.equal((await api("GET", download)).status, 401);
-  assert.equal((await api("GET", download, { token: outsider })).status, 404);
-  assert.equal((await api("GET", download, { token: sender })).json.data, png);
-  const edited = await api("PATCH", `/v1/messages/${post.id}`, { token: sender, body: { text: "Caption" } });
-  assert.deepEqual(edited.json.message.attachments, post.attachments);
-  const reply = await api("POST", route, { token: sender, body: { threadRoot: post.id, attachments: [{ name: "../note.txt", data: Buffer.from("hello").toString("base64") }] } });
-  assert.equal(reply.status, 201);
-  assert.equal(reply.json.message.attachments[0].name, ".._note.txt");
-  assert.equal(reply.json.message.attachments[0].mime, "application/octet-stream");
-  const thread = await api("GET", `/v1/conversations/${ch.id}/threads/${post.id}`, { token: sender });
-  assert.equal(thread.json.replies[0].attachments.length, 1);
-  assert.equal((await api("POST", route, { token: sender, body: { attachments: [{ name: "bad", data: "%%%=" }] } })).status, 400);
-  assert.equal((await api("POST", route, { token: sender, body: { attachments: Array(5).fill({ name: "x", data: png }) } })).status, 400);
-  assert.equal((await api("POST", route, { token: sender, body: { attachments: [{ name: "big", data: Buffer.alloc(25 * 1024 * 1024 + 1).toString("base64") }] } })).status, 413);
-  assert.equal((await api("POST", route, { token: sender, body: {} })).status, 400);
-  await api("DELETE", `/v1/messages/${post.id}`, { token: sender });
-  assert.equal((await api("GET", download, { token: sender })).status, 404);
-  const history = await api("GET", route, { token: sender });
-  assert.deepEqual(history.json.messages.find(m => m.id === post.id).attachments, []);
-});
-
-test("reactions persist, sync live, are idempotent and require membership", async () => {
-  const a = await pair("member", "Reaction author");
-  const b = await pair("member", "Reaction reader");
-  const ch = (await api("POST", "/v1/conversations", { token: a, body: { name: "reaction-check" } })).json.conversation;
-  const route = `/v1/conversations/${ch.id}`;
-  await api("POST", route + "/leave", { token: b }); // everyone starts in; b left
-  const root = (await api("POST", route + "/messages", { token: a, body: { text: "React here" } })).json.message;
-  const endpoint = `/v1/messages/${root.id}/reactions`;
-  const react = (token, emoji, active) => api("POST", endpoint, { token, body: { emoji, active } });
-  assert.equal((await react(b, "👍", true)).status, 403);
-  await api("POST", route + "/join", { token: b });
-  const live = await events(b);
+test("servant notify: only from this computer with the admin key, kept in one chat of theirs that the agent can talk about", async () => {
+  const token = await pair("member", "Nora Notice"), other = await pair("member", "Not Nora");
+  const nora = (await api("GET", "/v1/people", { token })).json.me;
+  const file = path.join(dataDir, "config.json"), before = fs.readFileSync(file, "utf8");
+  const tell = (body, headers = {}) => fetch(`${base}/admin/notify`, { method: "POST", headers: { "Content-Type": "application/json", "X-Servant-Admin": "notice-key", ...headers }, body: JSON.stringify({ userId: nora, ...body }) });
   try {
-    await waitFor(() => live.got.some(e => e.event === "ready"));
-    assert.equal((await react(a, "👍", true)).status, 200);
-    assert.equal((await react(a, "👍", true)).json.message.reactions[0].userIds.length, 1);
-    assert.equal((await react(b, "👍", true)).json.message.reactions[0].userIds.length, 2);
-    await waitFor(() => live.got.some(e => e.event === "message.updated" && e.data.id === root.id && e.data.reactions[0]?.userIds.length === 2));
-    const saved = (await api("GET", route + "/messages", { token: b })).json.messages.find(p => p.id === root.id);
-    assert.equal(saved.reactions[0].userIds.length, 2);
-    assert.equal((await react(a, "👍", false)).json.message.reactions[0].userIds.length, 1);
-    assert.equal((await react(a, "👍", false)).json.message.reactions[0].userIds.length, 1);
-    assert.equal((await react(a, "invalid", true)).status, 400);
-    assert.equal((await react(a, "❤️", "yes")).status, 400);
-    const reply = (await api("POST", route + "/messages", { token: b, body: { text: "Reply", threadRoot: root.id } })).json.message;
-    assert.equal((await api("POST", `/v1/messages/${reply.id}/reactions`, { token: a, body: { emoji: "❤️", active: true } })).status, 200);
-    const thread = (await api("GET", route + `/threads/${root.id}`, { token: a })).json;
-    assert.equal(thread.replies[0].reactions[0].emoji, "❤️");
-    await api("DELETE", `/v1/messages/${root.id}`, { token: a });
-    assert.equal((await react(b, "👍", true)).status, 404);
-    const gone = (await api("GET", route + `/threads/${root.id}`, { token: a })).json.root;
-    assert.deepEqual(gone.reactions, []);
-  } finally { live.close(); }
+    fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(before), adminKey: "" }));
+    assert.equal((await tell({ text: "n" }, { "X-Servant-Admin": "" })).status, 403, "no key set: nobody can");
+    fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(before), adminKey: "notice-key" }));
+    assert.equal((await tell({ text: "n" }, { "X-Servant-Admin": "x" })).status, 403);
+    assert.equal((await tell({ text: "n" }, { "cf-connecting-ip": "1.2.3.4" })).status, 403, "not through the tunnel, even with the key");
+    assert.equal((await tell({ text: "  " })).status, 400);
+    assert.equal((await tell({ text: "n", userId: "usr_nobody" })).status, 404);
+    const png = "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAFElEQVR4nGPkqjjBAAZMEIqBgQEAFrIBTmrNSIkAAAAASUVORK5CYII=";
+    const first = await (await tell({ text: " 3,212 installs ", attachments: [{ name: "chart.png", data: png }] })).json();
+    const again = await (await tell({ text: "Two new issues" })).json();
+    assert.equal(again.chatId, first.chatId, "one chat, reused");
+    const chats = (await api("GET", "/v1/chats", { token })).json.chats;
+    assert.deepEqual(chats.map(c => [c.id, c.title, !!c.shared]), [[first.chatId, "Notices", false]]);
+    const read = async () => (await api("GET", `/v1/chats/${first.chatId}/messages`, { token })).json.messages;
+    assert.deepEqual((await read()).map(m => [m.role, m.text, m.attachments.length]), [["assistant", "3,212 installs", 1], ["assistant", "Two new issues", 0]]);
+    assert.equal((await api("GET", `/v1/chats/${first.chatId}/messages`, { token: other })).status, 404, "theirs alone");
+    const push = new DatabaseSync(path.join(dataDir, "push.db"));
+    try { for (const { messageId } of [first, again]) assert.ok(push.prepare("SELECT 1 FROM enqueued_events WHERE id = ?").get(`note:${messageId}`), "each one alerts them"); } finally { push.close(); }
+    // They answer, and the agent knows what it was about: from the start, and when another notice comes later.
+    assert.equal((await api("POST", `/v1/chats/${first.chatId}/messages`, { token, body: { text: "Which issues?" } })).status, 200);
+    assert.match(agent.sent().at(-1).text, /3,212 installs[\s\S]*Two new issues[\s\S]*Which issues\?/);
+    await tell({ text: "The build is red" });
+    assert.equal((await api("POST", `/v1/chats/${first.chatId}/messages`, { token, body: { text: "Since when?" } })).status, 200);
+    const sent = agent.sent().at(-1).text;
+    assert.match(sent, /The build is red[\s\S]*Since when\?/);
+    assert.doesNotMatch(sent, /3,212 installs/, "what it already heard is not repeated");
+    // Deleted, the next one starts a new chat.
+    assert.equal((await api("DELETE", `/v1/chats/${first.chatId}`, { token })).status, 200);
+    assert.notEqual((await (await tell({ text: "Green again" })).json()).chatId, first.chatId);
+  } finally { fs.writeFileSync(file, before); }
 });
 
 test("the owner removes someone who left the team: signed out everywhere, gone from the server, history kept", async () => {
@@ -2120,11 +1575,9 @@ test("the owner removes someone who left the team: signed out everywhere, gone f
   assert.equal((await api("GET", "/v1/chats", { token: second })).status, 200);
   const staleInvite = mod.createInvite({ userId: lee.id });   // a link nobody used yet
   const sam = (await people(owner)).find(p => p.name === "Staying Sam");
-  // Lee has history: a channel post, a DM with Sam, an agent chat.
-  const general = (await api("GET", "/v1/conversations", { token: leaver })).json.conversations.find(c => c.name === "general");
-  assert.equal((await api("POST", `/v1/conversations/${general.id}/messages`, { token: leaver, body: { text: "Before I go" } })).status, 201);
-  const dm = (await api("POST", "/v1/conversations", { token: stay, body: { kind: "dm", userIds: [lee.id] } })).json.conversation;
-  assert.equal((await api("POST", "/v1/chats", { token: leaver, body: {} })).status, 201);
+  // Lee has history: a chat shared with Sam.
+  const chat = (await api("POST", "/v1/chats", { token: leaver, body: { memberIds: [sam.id] } })).json.chat;
+  assert.equal((await api("POST", `/v1/chats/${chat.id}/messages`, { token: leaver, body: { text: "Before I go", agent: false } })).status, 200);
 
   // Only the owner can do it, never to the owner or themselves.
   assert.equal((await api("DELETE", `/v1/people/${lee.id}`, { token: stay })).status, 403);
@@ -2140,19 +1593,15 @@ test("the owner removes someone who left the team: signed out everywhere, gone f
   // Every device is signed out at once.
   for (const token of [leaver, second]) {
     assert.equal((await api("GET", "/v1/chats", { token })).status, 401);
-    assert.equal((await api("GET", "/v1/conversations", { token })).status, 401);
     assert.equal((await api("GET", "/v1/people", { token })).status, 401);
   }
-  // Gone from the people list, from search, and from new conversations; nobody else is affected.
+  // Gone from the people list; nobody else is affected.
   assert.ok(!(await people(stay)).some(p => p.id === lee.id));
-  assert.ok(!(await api("GET", "/v1/search?q=Leaving", { token: stay })).json.people.some(p => p.id === lee.id));
   assert.equal((await api("GET", "/v1/chats", { token: stay })).status, 200);
   assert.ok((await people(stay)).some(p => p.id === sam.id));
-  // Their old words stay, and #general says they left.
-  const history = (await api("GET", `/v1/conversations/${general.id}/messages`, { token: stay })).json.messages;
+  // Their old words stay for the people they shared them with.
+  const history = (await api("GET", `/v1/chats/${chat.id}/messages`, { token: stay })).json.messages;
   assert.ok(history.some(m => m.text === "Before I go"), "history kept");
-  assert.ok(history.some(m => m.activity === "left" && /Leaving Lee left Servant/.test(m.text)), "#general says they left");
-  assert.equal((await api("GET", `/v1/conversations/${dm.id}`, { token: stay })).status, 200, "Sam keeps the DM history");
   // A link made for them before they left can't bring them back, and a project can't take them.
   assert.equal((await api("POST", "/v1/pair", { body: { terms: ACCEPT, code: staleInvite, device: "New phone" } })).status, 403);
   const project = (await api("POST", "/v1/projects", { token: owner, body: { name: "Team" } })).json.project;
@@ -2166,6 +1615,7 @@ test("agent tiers: new people have no agent; 1 tester, 2 business owner, 3 softw
   try {
     const boss = await pair("owner", "Tier Owner");
     const token = await pair("member", "Tess Tier");
+    const earlier = (() => { const db = new DatabaseSync(path.join(dataDir, "push.db")); try { return db.prepare("SELECT COUNT(*) AS n FROM enqueued_events WHERE id LIKE 'note:limit_%'").get().n; } finally { db.close(); } })();
     const me = (await api("GET", "/v1/people", { token: boss })).json.people.find((p) => p.name === "Tess Tier");
     assert.equal(me.agentTier, 0);
     const none = await api("POST", "/v1/chats", { token, body: {} });
@@ -2187,16 +1637,15 @@ test("agent tiers: new people have no agent; 1 tester, 2 business owner, 3 softw
     assert.deepEqual([lim.status, lim.json.person.tokenLimit, lim.json.person.agentTier], [200, 20000000, 5]);
     assert.equal((await api("GET", "/v1/people", { token: boss })).json.people.find((p) => p.id === me.id).tokenLimit, 20000000);
     assert.equal((await api("PATCH", `/v1/people/${me.id}`, { token: boss, body: { tokenLimit: null } })).json.person.tokenLimit, null);
-    // Only a raise gets a note from the agent, in their own conversation with it: 20M was a raise; back to the tier's (5M) is not.
-    const agentNotes = async () => { const dm = (await api("GET", "/v1/conversations", { token })).json.conversations.find((c) => c.agentDm); return dm ? (await api("GET", `/v1/conversations/${dm.id}/messages`, { token })).json.messages.filter((x) => /^Congratulations/.test(x.text)) : []; };
+    // Only a raise alerts them: 20M was a raise; back to the tier's (5M) is not.
+    const raises = () => { const db = new DatabaseSync(path.join(dataDir, "push.db")); try { return db.prepare("SELECT COUNT(*) AS n FROM enqueued_events WHERE id LIKE 'note:limit_%'").get().n - earlier; } finally { db.close(); } };
     // Earlier raises counted too: no agent to tester (one million), tester to business owner (five million).
-    const notes = await agentNotes();
-    assert.deepEqual(notes.map((x) => x.text.match(/up to (.+?) tokens/)[1]), ["one million", "five million", "20 million"]);
+    assert.equal(raises(), 3);
     await api("PATCH", `/v1/people/${me.id}`, { token: boss, body: { tokenLimit: 5000000 } });
     await api("PATCH", `/v1/people/${me.id}`, { token: boss, body: { tokenLimit: 1000000 } });
-    assert.equal((await agentNotes()).length, 3, "the same or lower: nothing");
+    assert.equal(raises(), 3, "the same or lower: nothing");
     await api("PATCH", `/v1/people/${me.id}`, { token: boss, body: { tokenLimit: null } });
-    assert.equal((await agentNotes()).length, 4, "back up to the tier's five million");
+    assert.equal(raises(), 4, "back up to the tier's five million");
     // The app offers "no limit" and the steps as one choice, so one request turns no limit off and sets the step.
     const lifted = await api("PATCH", `/v1/people/${me.id}`, { token: boss, body: { unlimitedTokens: true } });
     assert.deepEqual([lifted.json.person.unlimitedTokens, lifted.json.person.tokenLimit], [true, null]);

@@ -269,7 +269,7 @@ export default function PersonPage() {
       </View>
     </ScrollView>
     <ConfirmDialog visible={removing} title={`Remove ${person.name}?`}
-      description={`They're signed out of every device right away and can't use ${account.serverName} again unless you invite them back. Their messages stay, and #general notes that they left.`}
+      description={`They're signed out of every device right away and can't use ${account.serverName} again unless you invite them back. Their messages stay.`}
       confirmLabel="Remove" busy={removeBusy} error={removeError}
       onCancel={() => { setRemoving(false); setRemoveError(null); }} onConfirm={() => void remove()} />
   </View>;

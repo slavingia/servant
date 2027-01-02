@@ -199,7 +199,7 @@ npx wrangler@4 deploy
 npx wrangler@4 secret put ORIGIN_KEY < origin-key
 ORIGIN="https://servant-team.<your-subdomain>.workers.dev/$(cat origin-key)"
 curl -s "$ORIGIN/health"                              # {"ok":true,...}
-curl -s -o /dev/null -w '%{http_code}\n' "$ORIGIN/admin/releases"     # 404
+curl -s -o /dev/null -w '%{http_code}\n' "$ORIGIN/admin/notify"     # 404
 ```
 
 The Worker forwards only the routes a phone or a visitor needs, and only under the key, so the address of the Worker alone reaches nothing.

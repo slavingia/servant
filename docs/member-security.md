@@ -1,6 +1,6 @@
 # Member agent security
 
-> **Current setting (owner, October 31, 2026): full access for everyone.** By default the agent in private chats, DMs and channels is the full agent: files, terminal, memory, skills and connected services, as the user the server runs as. Anyone who can message the agent, including anyone who joins with the team link, can make it read or change files and run commands on the server's computer, unless the built-in entitlements are checked ([entitlements.md](entitlements.md)). Set `"agentAccess": "limited"` in `server/data/config.json` to give members the limited agent described below; the server re-reads the setting on every request, so no restart is needed.
+> **Current setting (owner, October 31, 2026): full access for everyone.** By default the agent in every chat is the full agent: files, terminal, memory, skills and connected services, as the user the server runs as. Anyone who can message the agent, including anyone who joins with the team link, can make it read or change files and run commands on the server's computer, unless the built-in entitlements are checked ([entitlements.md](entitlements.md)). Set `"agentAccess": "limited"` in `server/data/config.json` to give members the limited agent described below; the server re-reads the setting on every request, so no restart is needed.
 
 The agent is mote ([agent.md](agent.md)), and what an agent can do is what its home says. Servant keeps three homes:
 
@@ -43,5 +43,5 @@ This is a control in the application, on the server's computer; it is not an OS 
 
 ## Removing a person
 
-`DELETE /v1/people/<id>` (owner only; `servant remove-person "Name"` on the Mac) sets `removedAt` on the person and revokes every device they have. From that moment `authenticate` refuses their tokens (401), live event streams end, and they drop out of the people list, search, mentions, new channels and DMs, project access and pairing (an invite made for them before they left returns 403). Their record stays so old messages keep their name and the chats and projects they made are not orphaned. The owner can't be removed and nobody can remove themselves. Removing twice is harmless. Reversal is a new invite, which makes a new person.
+`DELETE /v1/people/<id>` (owner only; `servant remove-person "Name"` on the Mac) sets `removedAt` on the person and revokes every device they have. From that moment `authenticate` refuses their tokens (401), live event streams end, and they drop out of the people list, mentions, chats they were added to, project access and pairing (an invite made for them before they left returns 403). Their record stays so old messages keep their name and the chats and projects they made are not orphaned. The owner can't be removed and nobody can remove themselves. Removing twice is harmless. Reversal is a new invite, which makes a new person.
 

@@ -20,7 +20,7 @@ Saved, the form becomes one line: "GitHub token saved · ••••a1b2". The 
 
 **Settings → Connections** lists every tool: not connected, or connected with the last four characters, the account name when the tool gave one ("Connected as @pat"), when it was saved and when it was last used. From there a person can **Connect**, **Replace** or **Remove**. Removing takes it out of Servant; it does not revoke the token where it was made.
 
-A token typed or pasted into any chat (an agent chat, a channel, a direct message, an edit) is refused before it is stored: "That looks like a GitHub token. Use Connections so it stays out of chat."
+A token typed or pasted into any chat (to the agent or to the people in it) is refused before it is stored: "That looks like a GitHub token. Use Connections so it stays out of chat."
 
 Someone on a restricted agent (a researcher, or a member on a server with `"agentAccess": "limited"`) has no terminal, so nothing could use a connection. The form and the screen say so: "Your agent can't run commands, so it can't use this yet. Ask an owner to give you the full agent first."
 
@@ -75,9 +75,9 @@ When a GitHub token is saved the server asks GitHub whose it is (`GET https://ap
 
 Each variable is there twice, as `NAME` and as `SERVANT_OWN_NAME`. The agent's home may hold a team credential under the same name, and mote puts the home's values over the environment of each command. The shell guard (`server/agent-guard.mjs`) reads the second copy before every command and puts the person's own value back, so a person's own token is the one their commands use. Someone with no connection gets the home's value, as before. A replaced or removed connection applies from the person's next reply. If the values can't be read, the reply starts without them and the server's log says so, without a value.
 
-**What the agent is told.** Each turn's instructions say what its commands have ("Your commands have this person's own GitHub token in GH_TOKEN and GITHUB_TOKEN (connected as @pat). Use it; don't use any other GitHub login.") and how to ask for what is missing: by writing `[[connect:github]]` on its own line. The server turns that line into the form and takes the marker out of the text; a type nobody defined is dropped. In a channel there is no form, so the agent is only told what it has.
+**What the agent is told.** Each turn's instructions say what its commands have ("Your commands have this person's own GitHub token in GH_TOKEN and GITHUB_TOKEN (connected as @pat). Use it; don't use any other GitHub login.") and how to ask for what is missing: by writing `[[connect:github]]` on its own line. The server turns that line into the form and takes the marker out of the text; a type nobody defined is dropped.
 
-**Hiding.** Before anything the agent writes is stored or sent (reply text as it streams and when it ends, progress steps, an approval's command, a reply in a channel), the person's saved values and anything shaped like a known token are replaced with `[hidden]`. The same is done when a chat's history is read back from the agent.
+**Hiding.** Before anything the agent writes is stored or sent (reply text as it streams and when it ends, progress steps, an approval's command), the person's saved values and anything shaped like a known token are replaced with `[hidden]`. The same is done when a chat's history is read back from the agent.
 
 **Entitlements still apply.** A person's own GitHub token is the access; the entitlement is the permission. With `agentCapabilities` on, GitHub read and write are still asked for and granted as before, and with the network gate on, a host is still reached only through an entitlement that person holds.
 
@@ -90,7 +90,7 @@ What they give:
 - The tool sees the person, not the server. What the agent does on GitHub for Pat is done as Pat, limited to what Pat's token allows, and shows up under Pat's name in GitHub's own history.
 - A reply in an agent chat other people can open gets nobody's connections, and can't ask for one: what it found would be there for everyone in the chat.
 - Nobody's agent needs a shared login that reaches more than they do, so the shared login can be scoped down or removed.
-- A token never sits in a conversation, a notification, the search index, the usage records or a records snapshot. An owner reading someone's chat does not see it.
+- A token never sits in a conversation, a notification, the usage records or a records snapshot. An owner reading someone's chat does not see it.
 - The server's own records say who saved, replaced, removed and used what, and when.
 
 What they do not give:

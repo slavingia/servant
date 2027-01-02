@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { inlineMessage, messageBlocks, safeUrl } from './message-format.ts';
+import { inlineMessage, linkParts, messageBlocks, safeUrl } from './message-format.ts';
 
 test('agent lists, emphasis and fenced code retain useful structure', () => {
   assert.deepEqual(messageBlocks('# Plan\n\n- **First** step\n2. Next\n\n```ts\nconst x = 1;\n```'), [
@@ -77,9 +77,7 @@ test('in-app chat link tolerates a stray space before the parenthesis', () => {
   assert.equal(inlineMessage('[a](/chat/cht_FWKLlgGGBFxV)').some(p => p.url), true);
 });
 
-test("a person's message is formatted as people type, and an ordinary line stays an ordinary line", async () => {
-  const fs = await import("node:fs");
-  const path = await import("node:path");
+test("a person's message is formatted as people type, and an ordinary line stays an ordinary line", () => {
   const kinds = (text: string) => messageBlocks(text, { chat: true }).map(block => block.kind);
   // What people type by hand works.
   assert.deepEqual(inlineMessage("*now* or **now**, _maybe_, ~~never~~ and `code`").filter(p => p.strong || p.em || p.strike || p.code).map(p => p.text), ["now", "now", "maybe", "never", "code"]);
@@ -93,9 +91,13 @@ test("a person's message is formatted as people type, and an ordinary line stays
   assert.deepEqual(messageBlocks("# 1 priority this week").map(b => b.kind), ["heading"], "an agent's reply keeps its headings");
   // Names with underscores, sums and paths are left alone.
   for (const text of ["update the intake_form_v2 file", "2*3*4 is 24", "see /docs/read_me_first.md", "a_b and c_d"]) assert.deepEqual(inlineMessage(text), [{ text }]);
-  // Mentions stand out.
-  const read = (file: string) => fs.readFileSync(path.join(import.meta.dirname, "..", file), "utf8");
-  assert.match(read("components/MessageText.tsx"), /messageBlocks\(text, \{ chat \}\)/);
-  assert.match(read("components/MessageText.tsx"), /piece\.startsWith\('@'\) \? <Text key=\{i\} style=\{styles\.mention\}>/);
 });
 
+
+test('a web address in what a person typed is a link, and everything else stays as typed', () => {
+  const links = (text: string) => linkParts(text).filter(part => part.link).map(part => part.text);
+  assert.deepEqual(linkParts('See https://example.gov/a?b=1, then **wait**.'), [{ text: 'See ', link: false }, { text: 'https://example.gov/a?b=1', link: true }, { text: ', then **wait**.', link: false }]);
+  assert.deepEqual(links('(HTTPS://example.gov) http://example.gov/x!'), ['HTTPS://example.gov', 'http://example.gov/x']);
+  assert.deepEqual(links('javascript:alert(1) example.gov ftp://example.gov'), []);
+  assert.deepEqual(linkParts(''), []);
+});

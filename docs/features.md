@@ -48,17 +48,6 @@ People shows **Online** while someone is using the app, then roughly when they w
 
 Search (the field at the top of the sidebar, ⌘K or Ctrl+K, or the search icon on a phone) finds your chats and the ones shared with you by name or by who started them, your projects, people, and every page. It looks through what the app already has, so it answers as you type and what you type is not sent to the server. What is inside a chat is not searched. Before you type anything it lists your newest chats.
 
-### The agent can search too
-
-Owner's decision, 11/15: when someone asks `@agent` something it cannot answer from the message in front of it ("when is the budget review?"), the agent can look up what was said before. It asks the server with a hidden line, once per answer; the server runs the search and sends back up to 10 matching messages (who, where, the date, and up to 600 characters each), and the agent answers from them. The request is never shown.
-
-The search runs as the person who asked and is narrowed by who will read the answer:
-
-- **In a channel or a group message**, only that conversation and public channels are searched. The person asking may be in private channels the other readers are not; nothing from those can reach the answer.
-- **In your own chat with the agent**, which only you read, everything you can read is searched.
-
-Nothing outside what the asker can read is ever searched, the agent's own earlier replies are left out, and a server with channels or direct messages turned off does not search them. This adds no tool to the agent and changes nothing about where it runs: the server does the search and passes text, as it already does with earlier messages. What the agent is sent goes to the model provider like the rest of the prompt.
-
 ## Playing a link in place
 
 A link to an Apple Podcasts show or episode, an Apple Music album, playlist or song, a Spotify track, album, playlist, episode or show, a YouTube video or a Vimeo video gets a **Play here** button under the message. Pressing it loads that service's own player in place. The first two such links in a message get a button; the link itself stays in the text.
@@ -108,7 +97,7 @@ The protocol uses per-request ephemeral P-256 ECDH, HKDF-SHA-256, and separate A
 
 ## When someone leaves the team
 
-The owner removes them from **People**: tap **Remove** next to their name (or touch and hold the row), then confirm. They are signed out of every phone and Mac straight away, disappear from People, search, @mentions and new messages, and can't use an old invite to come back. Their past messages stay, and #general notes that they left. Other people's shared chats, the owner's view of every chat, and the folders they made are untouched. To let them back, send a new invite.
+The owner removes them from **People**: tap **Remove** next to their name (or touch and hold the row), then confirm. They are signed out of every phone and Mac straight away, disappear from People and @mentions, and can't use an old invite to come back. Their past messages stay. Other people's shared chats, the owner's view of every chat, and the folders they made are untouched. To let them back, send a new invite.
 
 On the Mac: `servant people` lists everyone, and `servant remove-person "Name"` does the same thing (use the id from the list if two people share a name). `servant revoke <deviceId>` still signs out one device without removing the person.
 
@@ -120,15 +109,13 @@ It only runs when codes can be delivered: `emailVerification` must be on with a 
 
 Older app builds have no re-entry screen, so they get a 403 with "Update Servant" instead of a 401 they would treat as a sign-out. The server tells the difference by a header every current build sends. Turn it on only after the app that has the screen is out, or every phone on an old build shows that message until it updates.
 
-## Features an instance doesn't use
+## Parts that were removed
 
-An instance can turn off channels and direct messages and keep only the agent, people, projects and the rest. In the server's `config.json`:
+Channels, direct messages, threads, message search and build notes are gone, as are Social, Cases, Documents, Notetaker, the Log, Saved, file drop, feedback and code requests. What they stored stays in the data folder, unchanged, and nothing opens it ([records-management.md](records-management.md#for-the-records-officer)). `features` in `config.json` is no longer read.
 
-```json
-"features": { "channels": false, "directMessages": false }
-```
+An app from before then still works for chats. The server tells it those parts are off, answers its list of conversations with an empty one, and answers their other addresses with `404 feature_off` ("This server doesn't use channels or direct messages").
 
-Each flag is on unless it is exactly `false`, so a `config.json` without `features` enables both. The server reads it per request (no restart) and tells signed-in apps in `GET /v1/me`, `POST /v1/pair` and the computer sign-in poll, so the app hides the matching sidebar entries, phone rows and buttons. Turning a flag off doesn't delete anything: the routes answer `404 feature_off` ("This server doesn't use channels"), the conversations drop out of lists, search, live events and notifications, calls can't start or ring, guest links stop working, and all of it comes back when the flag is on again. Older app builds that don't know the flag still show the tabs and get those clear errors instead of lists. Channels off gates `/v1/channels/*`, `ch_` conversations and channel creation; direct messages off gates `dm_` conversations (including the agent's private welcome conversation) and DM creation; meetings off gates `/v1/meetings*`, `/v1/recordings*` and `/m/`, `/g/` guest routes. The agent's chats (`/v1/chats`), people, profiles, sign-in, invites, projects, feedback, notifications and the leaderboard are never gated.
+`servant notify --to <person> "text"` used to write in a direct message from the agent. It now keeps one chat called **Notices** for each person, private like any new chat, and alerts them. The agent reads the notices when the person writes there.
 
 ## A banner for everyone
 
@@ -142,7 +129,7 @@ Remove the key, or set `enabled` to `false`, to turn it off. Plain text only, up
 
 ## A warning before personal information
 
-Servant has not been reviewed for personal or sensitive information. An operator can have the server check each chat message before it is saved and warn the sender when it looks like it holds something personal. It checks messages in channels, direct messages, threads and agent chats, and the text sent to the agent from the share sheet. It does not check uploaded files, meeting transcripts or voice.
+Servant has not been reviewed for personal or sensitive information. An operator can have the server check each chat message before it is saved and warn the sender when it looks like it holds something personal. It checks messages in chats and the text sent to the agent from the share sheet. It does not check uploaded files, meeting transcripts or voice.
 
 The check is [Rampart Edge](https://github.com/nationaldesignstudio/rampart-edge) from National Design Studio (CC0): a 1.45 MB model plus checksummed rules for SSNs, cards, bank and routing numbers, phone numbers, personal email, home addresses, dates of birth and case numbers. It runs on the same Mac as the server; nothing is sent anywhere. The model files check against their published SHA-256 before use.
 

@@ -16,16 +16,13 @@ destroys content. It is off by default. Turn it on in `config.json` (read per re
 
 ## What it does
 
-When on, the content a person authored is **copied into an append-only archive before** it is edited, deleted or dropped. The
+When on, the content a person authored is **copied into an append-only archive before** it is deleted or dropped. The
 copy is made in the same database transaction as the change, so they succeed or fail together: if the archive cannot be written,
-**the edit or delete does not happen** and the person is told ("This can't be changed or deleted right now because its record
-could not be saved"). People see no difference otherwise: an edited message shows the edit, a deleted one disappears.
+**the delete does not happen** and the person is told ("This can't be changed or deleted right now because its record
+could not be saved"). People see no difference otherwise: a deleted chat disappears.
 
 | What happens | What is kept |
 |---|---|
-| A message is **edited** | the wording before the edit, who wrote it, who edited it, when |
-| A message is **deleted** (by its author or the owner) | its text, author, time, thread, attachments (the bytes), and who deleted it |
-| A **DM or channel is deleted** (by a participant, the creator or the owner) | every message in it, with authors and times, its name and topic, whether it was private, and who was in it |
 | An **agent chat is deleted** | its messages and attachments, every prompt and reply, and the chat's title, owner and share state |
 | A chat message **disappears from the agent's own history** (the mirror used to delete its copy) | the message, archived first; if archiving fails the copy is left alone |
 | A message **waiting for the agent is taken back** | its text stays in the turn, with the names, types and sizes of what was attached |
@@ -40,6 +37,8 @@ by someone with direct access to the file is **detectable**.
 ## For the records officer
 
 Cases, the public inbox, was removed. What it kept stays in `inbox.db`, unchanged: visitors' conversations, team notes, files, tasks and activity, with SQL triggers that still refuse changing or removing them. Nothing in the app opens it any more, so keep `inbox.db` and `inbox-key` in backups and read them with a SQLite tool when a request needs them.
+
+Channels, direct messages and threads were removed. Everything in them stays in `messages.db` (`conversations`, `members`, `messages`, `attachments` and the tables beside them), unchanged, and what was archived from them while they were in use stays in the archive. To read a channel: `sqlite3 messages.db "SELECT created_at, user_id, text FROM messages WHERE conversation_id = '<id>' ORDER BY seq"`.
 
 Documents and its abbreviations were removed. Every page stays in `messages.db` in `wiki_pages`, including private ones, and abbreviations in `text_shortcuts` and `project_glossary`. Shared project pages were also copied into the project's files ([projects.md](projects.md#documents-before-they-were-removed)). To read a page: `sqlite3 messages.db "SELECT title, body FROM wiki_pages"`.
 
@@ -70,8 +69,7 @@ Read this part before relying on it.
 - **Someone with the database file can still alter it.** The hash chain makes a change detectable by `records verify`; it does
   not prevent it. For real tamper resistance, export regularly and keep the exports somewhere write-once.
 - **Copies elsewhere are not reached.** A deletion here does not reach, and preservation does not capture: the agent's own
-  session files in its home (mote's copy of the conversation, for the model's context: for channel and DM `@agent` threads it
-  is never deleted, and for agent chats the delete is best-effort), forwarded copies, push notification previews on devices, the GitHub issue a feedback report becomes, or your own
+  session files in its home (mote's copy of the conversation, for the model's context, deleted with the chat where it can be), push notification previews on devices, or your own
   backups. If those matter for a record, they are outside this feature.
 - **It is not retroactive.** Anything destroyed before you turned it on is gone.
 - **What the agent was told beside the person's words.** Servant's copy of an agent chat is what the person sent and what the

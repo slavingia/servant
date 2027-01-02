@@ -148,30 +148,6 @@ test("a rejected upload is never acknowledged; a message and its picture are kep
   } finally { setMode("normal"); }
 });
 
-test("gallery includes all threaded files in order and excludes deleted messages and unauthorized viewers", async () => {
-  const token = await pair("Channel author"), outsider = await pair("Channel outsider");
-  const c = (await api("POST", "/v1/conversations", token, { name: "media-gallery", private: true })).json.conversation;
-  const route = `/v1/conversations/${c.id}`;
-  const root = (await api("POST", route + "/messages", token, { text: "Root", attachments: [upload] })).json.message;
-  const threaded = (await api("POST", route + "/messages", token, { threadRoot: root.id, attachments: [{ name: "notes.txt", data: "aGVsbG8=" }] })).json.message;
-  const last = (await api("POST", route + "/messages", token, { text: "Last", attachments: [upload] })).json.message;
-  const ids = [], messageIds = []; let after;
-  do {
-    const page = await api("GET", route + `/media?limit=1${after ? `&after=${after}` : ""}`, token);
-    assert.equal(page.status, 200, page.text);
-    ids.push(...page.json.items.map(a => a.id));
-    messageIds.push(...page.json.items.map(a => a.messageId));
-    after = page.json.nextCursor;
-  } while (after);
-  assert.deepEqual(messageIds, [root.id, threaded.id, last.id]);
-  assert.equal(new Set(ids).size, 3);
-  assert.equal((await api("GET", route + "/media", outsider)).status, 404);
-  await api("DELETE", `/v1/messages/${threaded.id}`, token);
-  const remaining = (await api("GET", route + "/media", token)).json.items;
-  assert.deepEqual(remaining.map(a => a.messageId), [root.id, last.id]);
-  assert.equal((await api("GET", `/v1/attachments/${threaded.attachments[0].id}`, token)).status, 404);
-});
-
 test("truncated assistant streams never become completed messages or expose partial image payloads", async () => {
   const token = await pair("Interrupted image"), c = await chat(token), route = `/v1/chats/${c.id}`;
   try {
@@ -223,42 +199,19 @@ test("private video-only sends and inline agent videos retain bytes, ownership, 
   } finally { setMode("normal"); }
 });
 
-test("pictures come with their width and height: a channel message, its gallery and an agent chat", async () => {
+test("pictures come with their width and height: in the message sent, the agent's answer and the gallery", async () => {
   // Three pixels wide and two tall.
   const wide = { name: "wide.png", data: "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAFElEQVR4nGPkqjjBAAZMEIqBgQEAFrIBTmrNSIkAAAAASUVORK5CYII=" };
   const shapes = files => files.map(file => [file.width, file.height]);
   const token = await pair("Picture sizes author");
-  const c = (await api("POST", "/v1/conversations", token, { name: "picture-sizes", private: true })).json.conversation;
-  const route = `/v1/conversations/${c.id}`;
-  // The picture's size is read from its bytes; a video's is what the sender's app measured.
-  const sent = await api("POST", route + "/messages", token, { attachments: [wide, { ...videoUpload, width: 1920, height: 1080 }, { name: "notes.txt", data: "aGVsbG8=" }] });
-  assert.equal(sent.status, 201, sent.text);
-  const post = sent.json.message;
-  assert.deepEqual(shapes(post.attachments), [[3, 2], [1920, 1080], [undefined, undefined]]);
-  assert.deepEqual((await api("GET", route + "/messages", token)).json.messages.find(message => message.id === post.id).attachments, post.attachments);
-  assert.deepEqual(shapes((await api("GET", route + "/media", token)).json.items), [[3, 2], [1920, 1080], [undefined, undefined]]);
   setMode("normal");
   const chatRoute = `/v1/chats/${(await chat(token)).id}`;
-  const streamed = events((await api("POST", chatRoute + "/messages", token, { attachments: [wide] })).text);
-  assert.deepEqual(shapes(streamed.find(e => e.event === "sent").data.message.attachments), [[3, 2]], "the picture just sent");
+  const streamed = events((await api("POST", chatRoute + "/messages", token, { attachments: [wide, { ...videoUpload, width: 1920, height: 1080 }] })).text);
+  // The picture's size is read from its bytes; a video's is what the sender's app measured.
+  assert.deepEqual(shapes(streamed.find(e => e.event === "sent").data.message.attachments), [[3, 2], [1920, 1080]], "what was just sent");
   assert.deepEqual(shapes(streamed.find(e => e.event === "message").data.attachments), [[1, 1]], "the picture the agent answered with");
-  assert.deepEqual((await api("GET", chatRoute + "/messages", token)).json.messages.map(message => shapes(message.attachments)), [[[3, 2]], [[1, 1]]]);
-  assert.deepEqual(shapes((await api("GET", chatRoute + "/media", token)).json.items), [[3, 2], [1, 1]]);
-});
-
-test("mixed photo/video channel and thread media keeps authenticated downloads and deletion behavior", async () => {
-  const token = await pair("Mixed media author"), outsider = await pair("Mixed media outsider");
-  const c = (await api("POST", "/v1/conversations", token, { name: "mixed-gallery", private: true })).json.conversation;
-  const route = `/v1/conversations/${c.id}`;
-  const root = (await api("POST", route + "/messages", token, { attachments: [upload, videoUpload] })).json.message;
-  const reply = (await api("POST", route + "/messages", token, { threadRoot: root.id, attachments: [videoUpload] })).json.message;
-  const media = (await api("GET", route + "/media", token)).json.items;
-  assert.deepEqual(media.map(file => file.mime), ["image/png", "video/mp4", "video/mp4"]);
-  assert.equal((await api("GET", `/v1/attachments/${reply.attachments[0].id}`, token)).json.data, mp4);
-  assert.equal((await api("GET", `/v1/attachments/${reply.attachments[0].id}`, outsider)).status, 404);
-  await api("DELETE", `/v1/messages/${reply.id}`, token);
-  assert.equal((await api("GET", route + "/media", token)).json.items.length, 2);
-  assert.equal((await api("GET", `/v1/attachments/${reply.attachments[0].id}`, token)).status, 404);
+  assert.deepEqual((await api("GET", chatRoute + "/messages", token)).json.messages.map(message => shapes(message.attachments)), [[[3, 2], [1920, 1080]], [[1, 1]]]);
+  assert.deepEqual(shapes((await api("GET", chatRoute + "/media", token)).json.items), [[3, 2], [1920, 1080], [1, 1]]);
 });
 
 test("the full agent sends a document it names on a MEDIA line: a file in the reply, downloadable by the chat only", async () => {

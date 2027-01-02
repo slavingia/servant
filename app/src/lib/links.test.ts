@@ -19,7 +19,6 @@ const NOT_LINKS: Record<string, string> = {
   "components/ChatList.tsx:turnLiveText": "what the agent is doing now",
   "components/ChatList.tsx:turnLabel": "what the agent is doing now",
   "components/ChatList.tsx:unreadWhen": "the time on an unread row",
-  "components/MessageText.tsx:mention": "a name in a message",
 };
 
 test("the rule is one line in the theme, and the shared Button's link uses it", () => {

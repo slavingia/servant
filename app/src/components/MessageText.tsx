@@ -12,14 +12,13 @@ function open(url: string) {
   void Linking.openURL(url).catch(() => {});
 }
 
-// "@Jo-Park" in a person's message stands out, as it did before their messages were formatted.
-const MENTION = /(@[\p{L}\p{M}\p{N}_’'.-]+)/gu;
-function plain(text: string, styles: Styles, mentions: boolean): ReactNode {
-  if (!mentions || !text.includes('@')) return text;
-  return text.split(MENTION).map((piece, i) => piece.startsWith('@') ? <Text key={i} style={styles.mention}>{piece}</Text> : <Text key={i}>{piece}</Text>);
+/** A web address in the words a person typed. */
+export function MessageLink({ url }: { url: string }) {
+  const styles = useStyles();
+  return <Text style={styles.link} accessibilityRole="link" onPress={() => open(url)}>{url}</Text>;
 }
 
-function Inlines({ text, styles, mentions = false }: { text: string; styles: Styles; mentions?: boolean }): ReactNode {
+function Inlines({ text, styles }: { text: string; styles: Styles }): ReactNode {
   return inlineMessage(text).map((part: Inline, i) => {
     const style = [
       part.strong && styles.strong, part.em && styles.em, part.strike && styles.strike,
@@ -27,18 +26,17 @@ function Inlines({ text, styles, mentions = false }: { text: string; styles: Sty
     ];
     return part.url
       ? <Text key={i} style={style} accessibilityRole="link" onPress={() => open(part.url!)}>{part.text}</Text>
-      : <Text key={i} style={style}>{part.code ? part.text : plain(part.text, styles, mentions)}</Text>;
+      : <Text key={i} style={style}>{part.text}</Text>;
   });
 }
 
-/** `chat`: a person's message. It is formatted as people type (message-format.ts) and its @mentions stand out. */
 /** `inMenuBubble`: the text sits in a message with a long-press menu. On a phone, selectable text there would show
  * the system Copy menu on top of ours, so it is selected from the menu's Select text instead. */
-export const MessageText = memo(function MessageText({ text, failed = false, chat = false, inMenuBubble = false }: { text: string; failed?: boolean; chat?: boolean; inMenuBubble?: boolean }) {
+export const MessageText = memo(function MessageText({ text, failed = false, inMenuBubble = false }: { text: string; failed?: boolean; inMenuBubble?: boolean }) {
   const selectable = !inMenuBubble || Platform.OS === 'web';
   const styles = useStyles();
   const body = [styles.body, failed && styles.failed];
-  return <View style={styles.blocks}>{messageBlocks(text, { chat }).map((block, index) => {
+  return <View style={styles.blocks}>{messageBlocks(text).map((block, index) => {
     switch (block.kind) {
       case 'code':
         return <View key={index} style={styles.codeBlock}>
@@ -66,17 +64,17 @@ export const MessageText = memo(function MessageText({ text, failed = false, cha
           : <Text accessibilityLabel={block.checked ? 'Done' : 'Not done'} style={[styles.marker, styles.box, block.checked && styles.boxDone]}>{block.checked ? '☑' : '☐'}</Text>;
         return <View key={index} style={[styles.list, { paddingLeft: block.depth * 18 }]}>
           {marker}
-          <View style={styles.copy}><Text selectable={selectable} style={[body, block.checked && styles.done]}><Inlines text={block.text} styles={styles} mentions={chat} /></Text></View>
+          <View style={styles.copy}><Text selectable={selectable} style={[body, block.checked && styles.done]}><Inlines text={block.text} styles={styles} /></Text></View>
         </View>;
       }
       case 'heading':
         return <View key={index} style={index > 0 && styles.headingGap}>
-          <Text selectable={selectable} accessibilityRole="header" style={[body, block.level <= 1 ? styles.h1 : block.level === 2 ? styles.h2 : styles.h3]}><Inlines text={block.text} styles={styles} mentions={chat} /></Text>
+          <Text selectable={selectable} accessibilityRole="header" style={[body, block.level <= 1 ? styles.h1 : block.level === 2 ? styles.h2 : styles.h3]}><Inlines text={block.text} styles={styles} /></Text>
         </View>;
       case 'quote':
-        return <View key={index} style={styles.quote}><Text selectable={selectable} style={[body, styles.quoteText]}><Inlines text={block.text} styles={styles} mentions={chat} /></Text></View>;
+        return <View key={index} style={styles.quote}><Text selectable={selectable} style={[body, styles.quoteText]}><Inlines text={block.text} styles={styles} /></Text></View>;
       default:
-        return <View key={index}><Text selectable={selectable} style={body}><Inlines text={block.text} styles={styles} mentions={chat} /></Text></View>;
+        return <View key={index}><Text selectable={selectable} style={body}><Inlines text={block.text} styles={styles} /></Text></View>;
     }
   })}</View>;
 });
@@ -88,7 +86,7 @@ const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   h1: { ...typography.heading }, h2: { ...typography.bodyStrong, fontWeight: '700' }, h3: { ...typography.bodyStrong },
   headingGap: { marginTop: space.xxs },
   strong: { fontWeight: '700' }, em: { fontStyle: 'italic' }, strike: { textDecorationLine: 'line-through' },
-  link: { color: colors.blue, textDecorationLine: 'underline' }, mention: { color: colors.blue, fontWeight: typography.bodyStrong.fontWeight },
+  link: { color: colors.blue, textDecorationLine: 'underline' },
   inlineCode: { fontFamily: mono, backgroundColor: colors.subtle, fontSize: 14 },
   codeBlock: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line, borderRadius: radius.sm, padding: space.sm, gap: space.xs },
   language: { ...typography.meta, color: colors.muted }, code: { ...typography.caption, fontFamily: mono, color: colors.ink },

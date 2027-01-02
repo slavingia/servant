@@ -120,14 +120,14 @@ test('someone with no email keeps working through the grace period, then is held
   assert.equal(me.status, 200, me.text);
   assert.equal(me.body.emailRequired, true);
   assert.deepEqual(me.body.session, { expiresAt: since + 72 * HOUR, maxHours: 12, emailNeeded: true, email: null });
-  assert.equal((await api('GET', '/v1/conversations', undefined, early.token, { ip })).status, 200, 'twenty hours in, five-day-old device: still working');
+  assert.equal((await api('GET', '/v1/chats', undefined, early.token, { ip })).status, 200, 'twenty hours in, five-day-old device: still working');
   // No email means no code to send.
   const noCode = await api('POST', '/v1/session/email', {}, early.token, { ip });
   assert.equal(noCode.status, 409, noCode.text);
   assert.equal(noCode.body.error.code, 'email_needed');
   advance(53 * HOUR);
   expiredError(await api('GET', '/v1/me', undefined, early.token, { ip }));
-  expiredError(await api('GET', '/v1/conversations', undefined, early.token, { ip }));
+  expiredError(await api('GET', '/v1/chats', undefined, early.token, { ip }));
   assert.equal((await api('POST', '/v1/session/email', {}, early.token, { ip })).body.error?.code, 'email_needed');
   // Held, but adding the first work email is still allowed, and confirming it is the re-entry.
   const start = await api('POST', '/v1/people/me/email', { email: 'early.bird@example.gov' }, early.token, { ip });
@@ -156,8 +156,6 @@ test('twelve hours after the email step every door closes with session_expired, 
   assert.equal(me.status, 200, me.text);
   assert.deepEqual(me.body.session, { expiresAt: me.body.session.expiresAt, maxHours: 12, emailNeeded: false, email: 'p***@example.gov' });
   assert.ok(Math.abs(me.body.session.expiresAt - (Date.now() + 12 * HOUR)) < 5000, 'ends twelve hours after pairing');
-  const general = (await api('GET', '/v1/conversations', undefined, pat.token)).body.conversations.find(c => c.name === 'general');
-  assert.ok(general, 'in #general while fresh');
   await api('PUT', '/v1/notifications', { platform: 'ios', token: 'a'.repeat(64), environment: 'production' }, pat.token);
   const link = await api('POST', '/v1/device-links', { device: 'Mac' });
   assert.equal(link.status, 201, link.text);
@@ -181,8 +179,8 @@ test('twelve hours after the email step every door closes with session_expired, 
 
   // Every path that takes a device token, REST and streams alike.
   const paths = [
-    ['GET', '/v1/me'], ['GET', '/v1/conversations'], ['GET', `/v1/conversations/${general.id}/messages`], ['POST', `/v1/conversations/${general.id}/messages`, { text: 'hi' }],
-    ['POST', '/v1/events', {}], ['GET', '/v1/events'], ['GET', '/v1/attachments/att_nothing'], ['GET', '/v1/people'], ['GET', '/v1/search?q=hi'],
+    ['GET', '/v1/me'], ['GET', '/v1/conversations'], ['POST', '/v1/presence', { active: true, sessionId: 'session-one' }], ['POST', '/v1/chats/cht_nothing/messages', { text: 'hi' }],
+    ['POST', '/v1/events', {}], ['GET', '/v1/events'], ['GET', '/v1/attachments/att_nothing'], ['GET', '/v1/people'],
     ['GET', '/v1/notifications'], ['PUT', '/v1/notifications', { platform: 'ios', token: 'a'.repeat(64), environment: 'production' }],
     ['GET', '/v1/chats'], ['GET', '/v1/chats/cht_nothing/messages'], ['POST', '/v1/chats', { title: 'x' }], ['GET', '/v1/projects'], ['GET', '/v1/leaderboard'],
     ['POST', '/v1/sign-in-links', {}], ['GET', '/v1/sign-in-links'], ['GET', `/v1/device-links/${link.body.id}`], ['POST', `/v1/device-links/${link.body.id}/approve`, {}],
@@ -195,7 +193,7 @@ test('twelve hours after the email step every door closes with session_expired, 
     assert.equal(r.body.error.maxHours, 12, route);
   }
   // A build without the re-entry screen: never a 401 it would read as "signed out, wipe the account".
-  const old = await api('GET', '/v1/conversations', undefined, pat.token, { reverify: false });
+  const old = await api('GET', '/v1/chats', undefined, pat.token, { reverify: false });
   expiredError(old, 403);
   assert.match(old.body.error.message, /Update Servant/);
   // Public doors stay open; signing out always works.
@@ -300,15 +298,15 @@ test('push: a device whose session ended gets no message text', async () => {
   const delivered = [];
   let stale = false;
   const push = createPushService({ file, autoDrain: false, state: () => state, mutate: fn => fn(state), stale: () => stale,
-    resolve: () => ({ kind: 'dm', conversationId: 'dm_1', title: 'Sam', body: 'the secret budget numbers' }),
+    resolve: () => ({ kind: 'agent', chatId: 'cht_1', title: 'Sam', body: 'the secret budget numbers' }),
     send: async (target, payload) => { delivered.push({ target, payload }); return { ok: true }; } });
   try {
-    push.enqueue({ kind: 'message', messageId: 'm1' });
+    push.enqueue({ kind: 'agent', eventId: 'm1' });
     await push.drain();
     assert.equal(delivered.length, 1);
     assert.equal(delivered[0].payload.body, 'the secret budget numbers', 'fresh: the text comes through');
     stale = true;
-    push.enqueue({ kind: 'message', messageId: 'm2' });
+    push.enqueue({ kind: 'agent', eventId: 'm2' });
     await push.drain();
     assert.equal(delivered.length, 2);
     assert.equal(delivered[1].payload.title, 'Servant');

@@ -79,11 +79,11 @@ try {
   const ana = await pair('Ana Ruiz', 'owner');
   const pat = await pair('Pat Tester');
   const jo = await pair('Jo Park');
-  const created = await testFetch(data, `${apiUrl}/v1/conversations`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ana.token}` },
-    body: JSON.stringify({ kind: 'dm', userIds: [pat.user.id, jo.user.id] }) });
-  assert.ok(created.ok, 'group DM created');
-  const group = (await created.json()).conversation;
-  const account = { token: ana.token, user: ana.user, features: ana.features, theme: ana.theme, serverUrl: apiUrl, serverKey: serverIdentity(data).publicKey, serverName: config.name };
+  const created = await testFetch(data, `${apiUrl}/v1/chats`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ana.token}` },
+    body: JSON.stringify({ title: 'Mention typing', memberIds: [pat.user.id, jo.user.id] }) });
+  assert.ok(created.ok, 'shared chat created');
+  const group = (await created.json()).chat;
+  const account = { token: ana.token, user: ana.user, theme: ana.theme, serverUrl: apiUrl, serverKey: serverIdentity(data).publicKey, serverName: config.name };
   const webUrl = process.env.SERVANT_MENTION_WEB_URL || `http://127.0.0.1:${await freePort()}`;
   if (!process.env.SERVANT_MENTION_WEB_URL) {
     webServer = spawn(process.execPath, [path.join(repository, 'app/node_modules/expo/bin/cli'), 'start', '--web', '--localhost', '--port', new URL(webUrl).port],
@@ -101,7 +101,7 @@ try {
   page = await context.newPage();
   page.setDefaultTimeout(60000);
   page.on('pageerror', error => pageErrors.push(error.message));
-  await page.goto(`${webUrl}/c/${group.id}`);
+  await page.goto(`${webUrl}/chat/${group.id}`);
   const box = page.locator('[data-testid="composer-input"]:visible').first();
   await box.click();
   await page.keyboard.type('@Pa', { delay: 40 });
@@ -141,8 +141,9 @@ try {
   await page.keyboard.press('End');
   // The report's last line: the name was still in the box on coming back to the chat. The draft is there, the box
   // has the keyboard and the caret is after the draft, so the next words follow it. The caret used to be before it.
-  await page.getByRole('button', { name: 'Home', exact: true }).first().click();
-  await page.getByRole('button', { name: /^(Pat Tester, Jo Park|Jo Park, Pat Tester)/ }).first().click();
+  await page.getByText('New chat', { exact: true }).first().click();
+  await page.waitForURL(url => !url.pathname.includes(group.id));
+  await page.getByText('Mention typing', { exact: true }).first().click();
   const again = page.locator('[data-testid="composer-input"]:visible').first();
   await again.waitFor();
   await delay(500);

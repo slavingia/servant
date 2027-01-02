@@ -5,7 +5,6 @@ import os from "node:os";
 import path from "node:path";
 import { normalizeMediaContent, validateUploads, agentInput, createMediaDeltaFilter, mediaMime, MAX_VIDEO, MAX_FILE, MAX_UPLOAD_TOTAL, MAX_UPLOAD_BODY } from "./media.mjs";
 import { createChatMediaStore } from "./chat-media.mjs";
-import { createMessaging } from "./messaging.mjs";
 
 const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aD1sAAAAASUVORK5CYII=";
 const uri = `data:image/png;base64,${png}`;
@@ -166,25 +165,6 @@ test("a path the agent names that was never made a picture shows as unavailable,
   assert.equal(result.text, "Past image\n[Image unavailable]");
   assert.deepEqual(result.attachments, []);
   assert.ok(!JSON.stringify(result).includes("/private"));
-});
-
-test("channel agent workers receive human image bytes and persist returned images with their threaded reply", async t => {
-  let received;
-  const people = { a: { id: "a", name: "Alice" } };
-  const messages = createMessaging({ file: path.join(directory(t), "messages.db"), users: () => people,
-    agentName: () => "Agent", externalWorker: true,
-    askAgent: async args => { received = args; return { text: "", attachments: [attachment] }; } });
-  try {
-    const channel = messages.createChannel(people.a, { name: "images" });
-    const root = messages.post(channel, "a", "@agent make a picture", null, { attachments: [attachment] });
-    await messages.processAgentJob("media-test");
-    assert.equal(received.attachments.length, 1);
-    assert.deepEqual(Buffer.from(received.attachments[0].data), attachment.data);
-    const reply = messages.db.prepare("SELECT * FROM messages WHERE user_id='agent' AND thread_root=?").get(root.seq);
-    assert.equal(reply.pending, 0);
-    assert.equal(reply.text, "");
-    assert.equal(messages.db.prepare("SELECT COUNT(*) AS n FROM attachments WHERE message_seq=?").get(reply.seq).n, 1);
-  } finally { messages.close(); }
 });
 
 

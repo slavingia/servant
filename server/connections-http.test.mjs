@@ -275,18 +275,6 @@ test("a token typed into a chat is refused, not stored and not sent to the agent
   assert.equal((await say("pat", chat.id, `export JIRA_API_TOKEN=${JIRA_TOKEN}`)).body.error.message, "That looks like a Jira token. Use Connections so it stays out of chat.");
   assert.equal((await say("pat", chat.id, "use tax_abcdef123456 please")).body.error.message, "That looks like a Tax data API token. Use Connections so it stays out of chat.");
   assert.deepEqual((await api("pat", "GET", `chats/${chat.id}/messages`)).body.messages, []);
-  // The same in a channel, and when editing a message that was fine before.
-  const general = (await api("pat", "POST", "conversations", { name: "token-talk", private: true })).body.conversation;
-  const posted = await api("pat", "POST", `conversations/${general.id}/messages`, { text: `the token is ${PAT_NEW}` });
-  assert.equal(posted.status, 400);
-  assert.equal(posted.body.error.message, "That looks like a GitHub token. Use Connections so it stays out of chat.");
-  const fine = await api("pat", "POST", `conversations/${general.id}/messages`, { text: "A classic token starts with ghp_ and a fine-grained one with github_pat_" });
-  assert.equal(fine.status, 201);
-  const edited = await api("pat", "PATCH", `messages/${fine.body.message.id}`, { text: `oops ${PAT_NEW}` });
-  assert.equal(edited.status, 400);
-  assert.equal(edited.body.error.code, "secret_in_chat");
-  const kept = (await api("pat", "GET", `conversations/${general.id}/messages`)).body.messages;
-  holdsNoSecret(kept, "the channel");
 });
 
 test("a saved value the agent writes back is hidden before it is stored, streamed, notified or read again", async () => {

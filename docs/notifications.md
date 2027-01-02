@@ -45,22 +45,21 @@ Store a private JSON file at `~/.config/servant/push.json`, or set `SERVANT_PUSH
 
 Use directory mode 0700 and file mode 0600. Never commit credentials. The FCM service account needs `cloudmessaging.messages.create` on the Firebase project. `apnsTopic` is the iOS app's bundle id, which APNs uses as the topic. Without it the server uses the `SERVANT_BUNDLE_ID` environment variable, then `com.example.servant`; set it to the bundle id you build the app with. The APNs key is restricted to production notifications for that bundle id; release provisioning must include the production `aps-environment` entitlement. The release script uses the `Servant Push App Store` provisioning profile.
 
-Device tokens live in private server state. Jobs are persisted in `server/data/push.db` for up to one hour and re-check membership, preferences, archive status, device revocation, and message visibility before sending. Transient delivery failures retry with backoff; invalid tokens are removed without deleting a newly rotated token. Signing out removes the device registration. Ordinary channel jobs store message references. Legacy private-agent jobs may still contain reply text in this private on-Mac database; queue storage is not encrypted at rest. Agent replies are also stored as plain text in the job queue (previously only some legacy jobs were).
+Device tokens live in private server state. Jobs are persisted in `server/data/push.db` for up to one hour and re-check membership, preferences, archive status, device revocation, and message visibility before sending. Transient delivery failures retry with backoff; invalid tokens are removed without deleting a newly rotated token. Signing out removes the device registration. Jobs hold the alert's text as plain text in this private database; queue storage is not encrypted at rest.
 
 Alerts show who sent the message and what they said (owner's decision, 11/2):
 
-- Channel: **Jordan Lee in #general** / the message
-- Direct message: **Jordan Lee** / the message
 - Agent chat: **Agent · <chat title>** / the reply
 - Someone added you to an agent chat: **<chat title>** / Pat Tester added you to this chat. Someone @mentioned you in one: **Pat Tester in <chat title>** / the message. Only to the people named, and only while they can open the chat; the routing value is its `chatId`
-- Build notes: **Build N is out** / the notes
+- A notice from `servant notify`: **Agent** / the notice. Its `chatId` is the person's Notices chat
+- A higher daily limit: **Your daily agent limit went up** / the new number. Its only routing value is `page: "usage"`, so a tap opens Agent usage
 - Entitlements ([entitlements.md](entitlements.md)), only to the people named: a request to the person's manager (**Entitlement request** / Pat Tester asked for Tax data API), or, for a built-in entitlement the agent asked for by trying, **Entitlement request** / Pat Tester's agent needs GitHub write (what the agent was about to do is shown in the app only, never in the alert), the decision to the person (**Entitlements** / You now have Tax data API), a new report to their manager (**Entitlements** / You now decide Pat Tester's entitlement requests), and a refused host to the person or the owners (**Agent · access needed** / The agent couldn't reach api.example.gov. Ask for Tax data API in Entitlements). These carry a person's name, an entitlement's name and a host name, never the request's note. Their only routing value is `page: "entitlements"`, so a tap opens the Entitlements screen
 
 Text is flattened to one line (markdown markers removed), titles are capped at 80 characters and bodies at 240. A message with no text but an attachment says "Sent an attachment" (agent: "Sent an image" / "Sent a video").
 
 Settings → Notifications → **Show sender and message** (on by default) turns this off per person; then alerts say **Servant — You have a new message**. The preference is `contentPreviews`. The old `previews` flag was forced to false for every account before this change, so the server ignores incoming `previews` values and mirrors `contentPreviews` into it for older app builds; an old build therefore cannot switch content off.
 
-**Privacy trade-off:** with previews on, Apple (APNs) or Google (FCM) receives the sender name, channel or chat title, and up to 240 characters of the message in plain text, and the text appears on the lock screen. That is outside the app's encrypted connection. Provider serialization still allowlists fields: only the title, body and opaque routing references (user/device/conversation/message IDs) leave the server. Encrypted previews (Notification Service Extension + Android decrypt) remain unimplemented and would remove the provider exposure.
+**Privacy trade-off:** with previews on, Apple (APNs) or Google (FCM) receives the sender name, chat title, and up to 240 characters of the message in plain text, and the text appears on the lock screen. That is outside the app's encrypted connection. Provider serialization still allowlists fields: only the title, body and opaque routing references (user, device and chat ids, or the name of a page) leave the server. Encrypted previews (Notification Service Extension + Android decrypt) remain unimplemented and would remove the provider exposure.
 
 The server must be running and connected for delivery. Existing APNs/FCM credentials are still required; no shared relay credential service or keyless Apple enrollment was added. The optional [stable relay](relay-transport.md) carries app traffic only. Production iOS delivery needs a signed device build; simulator injection alone does not verify APNs delivery. Previously sent previews cannot be withdrawn retroactively.
 
@@ -85,7 +84,7 @@ The Agent home screen widget (4 × 2) shows the same headline and up to four of 
 
 ## Verification
 
-Run `node --test --test-timeout=20000 server/`, then in `app/` run `npm test`, `npx tsc --noEmit`, and `npx expo lint`. On release builds, allow notifications, background the app, send a DM from a separate QA account, and verify the alert and tap destination. Verify generic text even for a legacy account with previews enabled, then repeat with pause enabled and an archived channel. Verify both warm and cold notification taps; never send QA messages to real shared channels.
+Run `node --test --test-timeout=20000 server/`, then in `app/` run `npm test`, `npx tsc --noEmit`, and `npx expo lint`. On release builds, allow notifications, background the app, mention the account in a shared chat from a separate QA account, and verify the alert and tap destination. Verify generic text even for a legacy account with previews enabled, then repeat with pause enabled and an archived chat. Verify both warm and cold notification taps; never send QA messages to real shared channels.
 
 ## Multiple servers
 
@@ -95,8 +94,8 @@ other server. Notification taps match the saved user and device, activate that
 server, and then open its conversation. An ambiguous match is ignored. Signing
 out revokes only the selected server's device; other server registrations remain.
 
-While the phone app is active, its badge is the sum of unread conversations and
-agent chats across all saved servers. It refreshes on resume, notification
+While the phone app is active, its badge is the sum of unread chats
+across all saved servers. It refreshes on resume, notification
 receipt, navigation and a short timer. An unreachable server never counts as an
 empty inbox. With multiple servers, updated servers omit per-server badge values
 from push payloads, so they cannot overwrite the last complete aggregate. iOS
@@ -107,8 +106,7 @@ repair continues to preserve existing notification cards.
 
 The updated Mac app encrypts each server's credentials separately with Keychain
 protection, monitors every saved server, and totals the Dock badge. Its alerts
-respect each server's notification mode, pauses, mentions, thread participation
-and archived conversations. It keeps monitoring when the window is closed; Quit
+respect each server's notification setting, pauses and archived chats. It keeps monitoring when the window is closed; Quit
 stops it. Notification clicks switch to the originating server. Older Mac app
 binaries continue to support their existing single account and need an app
 update before adding more servers. These native bridge changes require a new

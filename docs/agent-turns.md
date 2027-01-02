@@ -1,6 +1,6 @@
 # Agent replies
 
-Private Agent chats use the independent worker already used by channels. The
+Replies are made by an independent worker. The
 phone submits a turn to SQLite and observes a persisted event journal. The worker
 starts mote for the reply ([agent.md](agent.md)), one process for each, and
 writes what it says into the journal. Locking the phone, losing its network

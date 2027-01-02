@@ -1,6 +1,6 @@
 # Servant MCP server
 
-Build your own Servant client, or let any MCP-capable tool (Claude, Codex, Cursor, a vibe-coded app) read and post in your team's Servant, and run agent chats, as you.
+Build your own Servant client, or let any MCP-capable tool (Claude, Codex, Cursor, a vibe-coded app) ask your team's agent and write in the chats you share, as you.
 
 It signs in like the Mac app: you approve it on your phone. After that it talks to the owner's server over the same end-to-end encrypted channel as the app (see [encryption.md](encryption.md)). It uses the same API, with your permissions, and the owner can sign it out like any other device.
 
@@ -41,19 +41,11 @@ Any MCP client (stdio):
 |---|---|
 | `whoami` | The signed-in person and server |
 | `list_people` | Everyone on the server |
-| `list_conversations` | Your channels and DMs, with unread counts |
-| `read_messages` | Recent messages in a channel or DM (`before` pages back) |
-| `read_thread` | A message and its replies |
-| `send_message` | Post, or reply in a thread. `@agent` calls the agent |
-| `open_dm` | Start a DM with people by id |
-| `create_channel` | Make a channel (public channels include everyone) |
-| `search` | Channels, people and messages you can see |
 | `list_agent_chats` | Your agent chats |
 | `new_agent_chat` | Start one; `shared: true` lets everyone follow it |
 | `ask_agent` | Send a message in an agent chat and wait for the reply |
-| `read_agent_chat` | The messages in an agent chat |
-
-There is also one resource, `servant://conversations`.
+| `send_message` | Write to the people in a shared chat. The agent doesn't answer it. `alert` takes the user ids of people to alert |
+| `read_agent_chat` | The messages in an agent chat, and who wrote each |
 
 ## Telling the team the agent is back
 
@@ -61,17 +53,17 @@ Where the agent uses a person's Google sign-in for Claude on Vertex ([agent.md](
 
 Run it every minute or two on the server's computer, from launchd, systemd or cron. Each run asks Google for a token with the same credentials file the agent uses (`GOOGLE_APPLICATION_CREDENTIALS`, else gcloud's application default credentials). When Google refuses the sign-in it notes the time; when Google accepts it again it posts once, as the linked device:
 
-> @channel The agent is back. It was away for about 12.4 hours (Monday 9:13 PM to 9:37 AM) because the Google sign-in it runs on expired. If you asked it something in that time and got an error, ask again.
+> The agent is back. It was away for about 12.4 hours (Monday 9:13 PM to 9:37 AM) because the Google sign-in it runs on expired. If you asked it something in that time and got an error, ask again.
 
 A lost connection, an error from Google or a file it cannot read changes nothing, and a post that fails is tried again on the next run. It never signs in for anyone and never prints or stores a token. A sign-in that is renewed within minutes still posts, because a reply started in that time would have failed.
 
-Settings are in `~/.config/servant-mcp/signin-watch.json`; only `conversation` is required:
+Settings are in `~/.config/servant-mcp/signin-watch.json`; only `chat` is required:
 
 ```json
-{ "conversation": "<conversation id>", "mention": "@channel", "reason": "my sign-in expired", "timeZone": "America/New_York", "testConversation": "<your own direct message>" }
+{ "chat": "<id of a shared chat>", "alert": ["<user id>"], "reason": "my sign-in expired", "timeZone": "America/New_York", "testChat": "<a chat of your own>" }
 ```
 
-A message in a channel alerts everyone only with `@channel` or `@here` ([notifications.md](notifications.md)), which is what `mention` is for. `node mcp/src/signin-watch.ts status` shows what a check sees now and posts nothing; `test` posts a sample to `testConversation`.
+Make one chat for it and share it with everyone: the message waits there for whoever opens it. A chat alerts only the people a message names, so list in `alert` the ids of those who should hear at once (`list_people` shows them). Settings from before channels were removed say `conversation`; change it to `chat`. `node mcp/src/signin-watch.ts status` shows what a check sees now and posts nothing; `test` posts a sample to `testChat`.
 
 ## What it can't do
 

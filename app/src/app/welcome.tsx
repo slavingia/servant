@@ -40,7 +40,7 @@ export default function Welcome() {
     <View style={[styles.root, { paddingTop: insets.top }]}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
         <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
-          <PageTitle description={reconnect ? "Ask your admin for a new invite for your existing account to enable encryption and keep your conversations." : undefined}>{reconnect ? "Reconnect securely" : "Join your team"}</PageTitle>
+          <PageTitle description={reconnect ? "Ask your admin for a new invite for your existing account to enable encryption and keep your chats." : undefined}>{reconnect ? "Reconnect securely" : "Join your team"}</PageTitle>
           <View style={styles.form}>
             <JoinLink link={params.link} focus={params.new === "1"} />
             {desktopWorkspace || webWorkspace ? <Button label="Sign in with your phone" kind="link" onPress={() => setUseLink(false)} style={styles.phone} /> : null}

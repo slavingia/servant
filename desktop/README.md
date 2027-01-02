@@ -88,14 +88,14 @@ create a duplicate account or copy the phone’s device token.
 Each person can have any number of devices. Pair another computer using the
 signed-in phone, or issue an existing-user invite for another phone. Each device
 has its own credential; signing out or revoking one leaves the others signed in.
-Presence combines active sessions, while read receipts belong to the person.
+Presence combines active sessions.
 
 Starting with Mac 1.0.1 and phone build 27, the owner sees **Mobile**, **Computer**,
 or **Browser** beside messages with a known sending-device category. The server
 records the authenticated session's category when the message is sent and omits
 it from member responses. These are client categories, not hardware attestation;
 older messages and unrecognized sessions remain unlabeled. This preview applies
-only to conversations the owner can already access.
+only to chats the owner can already access.
 
 The QR contains an approval handle, not the desktop’s polling secret or an account
 token. Requests use the pinned encrypted transport. The phone verifies the server
@@ -108,10 +108,7 @@ This flow needs a server release containing desktop pairing and a phone build
 containing the approval screen (**build 25 or later** for the initial rollout).
 Existing build 24 phones do not gain the screen automatically. Publish the phone
 update through the established TestFlight, Firebase, and Google Play testing
-channels. The repository’s `testflight.sh` and `firebase.sh` upload modes also
-post release notes into Servant; use their `--no-upload` modes when building and
-upload separately if no chat announcement has been authorized.
-
+channels. 
 ## Isolated QA
 
 Follow the repository’s isolated-test instructions. Start a dedicated test
@@ -131,14 +128,12 @@ SERVANT_DESKTOP_TEST_PROFILE=/absolute/path/isolated-desktop-profile \
 The test workspace may use loopback HTTP. Rebuild with the production public
 workspace configuration before packaging or distributing. Verify approval,
 rejection, expiry, repeat redemption, restart persistence, and the existing
-account’s conversations using isolated fixtures.
+account’s chats using isolated fixtures.
 
 After exporting the web bundle, `npm run test:smoke --prefix desktop` performs
 an isolated end-to-end test using fresh temporary server data and desktop profiles.
 It decodes the displayed QR image with macOS Vision, approves it in a second
-profile, sends a channel message, restarts the Mac app, and checks sign-out.
-It also checks owner-only device labels on live and consecutive messages and
-confirms that a member receives and displays no device metadata.
+profile, writes in a chat, restarts the Mac app, and checks sign-out.
 It needs macOS and Xcode command-line tools. It does not exercise a physical
 phone camera or native deep-link delivery.
 

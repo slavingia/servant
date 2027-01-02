@@ -7,6 +7,7 @@ const base = { userId: 'u', deviceId: 'd' };
 test('an alert opens the chat or the page it is about', () => {
   assert.deepEqual(notificationRoute({ ...base, chatId: 'cht_abc' }, 'u', 'd'), { pathname: '/chat/[id]', params: { id: 'cht_abc' } });
   assert.deepEqual(notificationRoute({ ...base, page: 'entitlements' }, 'u', 'd'), { pathname: '/entitlements' });
+  assert.deepEqual(notificationRoute({ ...base, page: 'usage' }, 'u', 'd'), { pathname: '/usage' });
 });
 
 test('an alert for someone else, for another device or with a made-up id opens nothing', () => {

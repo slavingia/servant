@@ -6,15 +6,14 @@ script installs it and later upgrades it.
 
 Tested on Ubuntu 24.04 (arm64) on 11/2/2026: the installer, an upgrade with no
 downtime, a reboot, the full server test suite (205 of 205), and an end-to-end
-run from another machine over HTTPS (pairing, #general, @agent in a channel,
-and a private agent chat).
+run from another machine over HTTPS (pairing, messages and an agent chat).
 
 ## What runs
 
 | systemd unit | Mac (launchd) equivalent | Job |
 | --- | --- | --- |
 | `servant-supervisor` | `com.example.servant.supervisor` | Stable ingress on `127.0.0.1:8787`, API releases behind it |
-| `servant-worker` | `com.example.servant.worker` | Channel @agent jobs and notifications |
+| `servant-worker` | `com.example.servant.worker` | Agent replies and notifications |
 | `servant-tunnel` (optional) | `com.example.servant.tunnel` | Cloudflare quick tunnel, for hosts with no public address |
 | `caddy` | none | HTTPS on the public port, forwarding to 8787 |
 
