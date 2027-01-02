@@ -6,7 +6,6 @@ import { ChatRow } from "../components/ChatRow";
 import { Documents } from "../components/Documents";
 import { IssueBoard } from "../components/IssueBoard";
 import { LivePreview } from "../components/LivePreview";
-import { LogView } from "../components/LogView";
 import { StartChat } from "../components/NewChat";
 import { ServeLoader } from "../components/ServeLoader";
 import { openingChat } from "../lib/chat-cache";
@@ -21,8 +20,8 @@ import { createThemedStyles, space, typography } from "../lib/theme";
 
 // One project: a box that starts a chat in it, and its chats. Its app, running from the server's own checkout of main
 // (docs/live-prototyping.md#preview-of-local-main), is one press away. ?tab= and ?page= open the app, or what links
-// from before open: the project's documents, issues and log.
-const PARTS = ["preview", "documents", "issues", "log"] as const;
+// from before open: the project's documents and issues.
+const PARTS = ["preview", "documents", "issues"] as const;
 type Part = typeof PARTS[number];
 
 export default function ProjectScreen() {
@@ -72,7 +71,6 @@ export default function ProjectScreen() {
     <Stack.Screen options={{ title: project.name, headerRight: header ? () => <View style={styles.headerRight}>{header}</View> : undefined }} />
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
     {part === "documents" ? <Documents key={project.id} account={account} projectId={project.id} />
-      : part === "log" ? <LogView key={project.id} account={account} params={{ project: project.id }} fixed />
       : part === "issues" ? <IssueBoard key={project.id} account={account} project={project} />
       : part === "preview" ? (project.live
         // Something said about the app becomes a new chat in this project, written out and waiting to be sent.

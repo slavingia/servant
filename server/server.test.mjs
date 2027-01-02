@@ -800,15 +800,13 @@ test("each agent chat is its own session: a separate agent session per chat, con
   assert.notEqual(sa.session, sb.session, "different agent sessions");
   assert.equal(again.session, sa.session, "the next message in a chat continues its session");
   assert.equal(notes(again), "", "what Servant says beside the person's words is said once, not with every message");
-  // No project: the only instructions are how to ask this person for a connection of their own (docs/connections.md)
-  // and how to change their log for them (docs/log.md).
+  // No project: the only instructions are how to ask this person for a connection of their own (docs/connections.md).
   // First of all, whose account the message is from, and the agent is started as that account (docs/agent.md).
-  const [account, connections, log] = notes(sa).split("\n\n");
+  const [account, connections] = notes(sa).split("\n\n");
   assert.match(account, /^This message is from Sol Sessions, Servant account usr_\S+, not an owner of this server \(member\); their manager here is Sam\./);
   assert.equal(sa.user, account.match(/account (usr_[^,]+),/)[1]);
   assert.deepEqual(connections.split("\n").map(line => line.slice(0, 20)), ["Only when a task nee", "Only when a task nee"], "no project, no project instructions");
-  assert.match(log, /^Servant keeps a log of this person's work/);
-  assert.equal(notes(sa).split("\n\n").length, 3);
+  assert.equal(notes(sa).split("\n\n").length, 2);
   // Deleting a chat deletes what the agent kept of it, and nothing of the other chat.
   const kept = sent => fs.existsSync(path.join(sent.home, "sessions", `${sent.session}.jsonl`));
   assert.deepEqual([kept(sa), kept(sb)], [true, true]);
@@ -2427,9 +2425,8 @@ test("prototype security: no indexing, no framing tricks, rate limit per visitor
   _resetLimits();
 });
 
-test("security: the email-code endpoint counts every request per visitor, and the MCP/ffmpeg inputs are constrained", async () => {
+test("security: the email-code endpoint counts every request per visitor, and the join page keeps its address to itself", async () => {
   const src = fs.readFileSync(new URL("./server.mjs", import.meta.url), "utf8");
   assert.match(src, /emailStartAllowed\(ip\)/, "every code request is counted");
-  assert.match(fs.readFileSync(new URL("./transcription.mjs", import.meta.url), "utf8"), /"-protocol_whitelist", "file", "-i"/, "ffmpeg reads local files only");
   assert.match(fs.readFileSync(new URL("./join-page.mjs", import.meta.url), "utf8"), /name="referrer" content="no-referrer"/);
 });

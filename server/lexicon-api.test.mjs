@@ -94,35 +94,26 @@ test("HTTP shortcut changes fail closed when records cannot be archived", async 
   } finally { db.close(); delete config.recordsPreservation; saveConfig(); }
 });
 
-// The sender is not asked about an abbreviation nobody has defined: the server adds Agent's guess and a to-do.
-test("an undefined abbreviation gets Agent's guess and a to-do for the sender, finished when someone keeps or fixes it", async () => {
+// The sender is not asked about an abbreviation nobody has defined: the server adds Agent's guess.
+test("an undefined abbreviation gets Agent's guess, which someone keeps or fixes", async () => {
   const asked = [];
   globalThis.__servantLexiconAsk = async (system, text) => { asked.push(text); return JSON.stringify({ PTO: "Paid time off" }); };
   try {
     const learned = await api("POST", "/v1/lexicon/learn", other, { terms: ["PTO", "XYZ"], text: "PTO starts Monday, see XYZ" });
     assert.equal(learned.status, 200, JSON.stringify(learned.body));
     assert.deepEqual(learned.body.entries.map(value => [value.abbreviation, value.fullName, value.guessed, value.canEdit]), [["PTO", "Paid time off", true, true]]);
-    assert.equal(learned.body.todos, 2);
     assert.match(asked[0], /PTO starts Monday, see XYZ[\s\S]*Abbreviations: PTO, XYZ$/);
     const guess = learned.body.entries[0];
     // In everyone's list, marked as a guess, and anyone may correct it.
     const listed = (await api("GET", "/v1/lexicon", owner)).body.entries.find(value => value.id === guess.id);
     assert.deepEqual([listed.guessed, listed.canEdit], [true, true]);
-    const open = async person => (await api("GET", "/v1/todos", person)).body.todos.map(todo => todo.text);
-    assert.deepEqual((await open(other)).filter(text => /PTO|XYZ/.test(text)).sort(), [
-      "Add what XYZ stands for in Wiki, Abbreviations.",
-      'Check what PTO stands for. Agent guessed "Paid time off". Keep it or fix it in Wiki, Abbreviations.',
-    ]);
     // Sending the same message again raises nothing new.
     const again = await api("POST", "/v1/lexicon/learn", other, { terms: ["PTO", "XYZ"], text: "PTO starts Monday, see XYZ" });
-    assert.deepEqual([again.body.entries, again.body.todos], [[], 0]);
-    // The sender keeps the guess: it is theirs now, no longer a guess, and their to-do is done.
+    assert.deepEqual(again.body.entries, []);
+    // The sender keeps the guess: it is theirs now, no longer a guess.
     const kept = await api("PATCH", `/v1/lexicon/${guess.id}`, other, { fullName: "Paid time off" });
     assert.deepEqual([kept.status, kept.body.entry.guessed], [200, undefined]);
-    assert.deepEqual((await open(other)).filter(text => /PTO/.test(text)), []);
-    // Adding the one Agent could not guess finishes that to-do too.
     assert.equal((await api("POST", "/v1/lexicon", other, { abbreviation: "XYZ", fullName: "Example zone" })).status, 201);
-    assert.deepEqual((await open(other)).filter(text => /XYZ/.test(text)), []);
     assert.equal((await api("POST", "/v1/lexicon/learn", null, { terms: ["ABC"], text: "ABC" })).status, 401);
     assert.equal((await api("POST", "/v1/lexicon/learn", other, { terms: [], text: "ABC" })).status, 400);
   } finally { delete globalThis.__servantLexiconAsk; }

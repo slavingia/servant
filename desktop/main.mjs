@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, Menu, Notification, nativeTheme, net, protocol, safeStorage, session, shell, ShareMenu, systemPreferences } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, Notification, nativeTheme, net, protocol, safeStorage, session, shell, ShareMenu, systemPreferences } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -73,28 +73,17 @@ else {
       }
       return new Response(result.body, { status: result.status, headers });
     });
-    // Copy actions may write plain text, and voice memos may use the microphone
-    // and audio the person shares. Display video is stopped immediately; no clipboard reading or other device access.
+    // Copy actions may write plain text, and dictation may use the microphone; no clipboard reading or other device access.
     session.defaultSession.setPermissionCheckHandler((contents, permission, origin, details) => contents === window?.webContents && isAppUrl(origin) && allowedPermission(permission, details));
     session.defaultSession.setPermissionRequestHandler(async (contents, permission, callback, details) => {
       if (!(contents === window?.webContents && isAppUrl(details.requestingUrl) && allowedPermission(permission, details))) return callback(false);
-      // macOS keeps its own microphone permission. Without asking it here, recording fails quietly.
+      // macOS keeps its own microphone permission. Without asking it here, dictation fails quietly.
       if (permission === 'media' && process.platform === 'darwin') {
         const types = details.mediaTypes || (details.mediaType ? [details.mediaType] : []);
         if (types.includes('audio') && systemPreferences.getMediaAccessStatus('microphone') !== 'granted' && !(await systemPreferences.askForMediaAccess('microphone').catch(() => false))) return callback(false);
       }
       callback(true);
     });
-    // "Include audio from this computer" in a voice memo: macOS shows its own picker, and nothing is
-    // captured until the person chooses. If the system picker isn't available, offer the main screen.
-    // On macOS 15+ the system picker handles the request itself (this handler is not called) and
-    // decides what audio comes back. Electron's loopback system audio is Windows only, so it is
-    // added there; elsewhere the page sees whether an audio track arrived and says so.
-    session.defaultSession.setDisplayMediaRequestHandler((request, callback) => {
-      if (request.frame?.top?.url && !isAppUrl(request.frame.top.url)) return callback({});
-      const audio = request.audioRequested && process.platform === 'win32' ? { audio: 'loopback' } : {};
-      desktopCapturer.getSources({ types: ['screen'] }).then(sources => callback(sources[0] ? { video: sources[0], ...audio } : {}), () => callback({}));
-    }, { useSystemPicker: true });
     ipcMain.on('servant:config', event => { event.returnValue = validSender(event) ? { workspace } : {}; });
     ipcMain.on('servant:pending-invite', event => {
       event.returnValue = validSender(event) ? pendingInvite : null;

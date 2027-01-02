@@ -30,7 +30,6 @@ import { shouldEditLastMessage } from "../lib/edit-last-message";
 import { Attachments, DraftAttachments, attachmentsFromFiles, pickAttachments, pickDocuments, type DraftAttachment } from "./Attachments";
 import { SendBall } from "./SendBall";
 import { AppIcon } from "./AppIcon";
-import { SaveMessageAction } from "./SaveMessageAction";
 import { useContextMenu, type ContextMenuItem } from "./ContextMenu";
 import { MessageText } from "./MessageText";
 import { plainText } from "../lib/plain-text";
@@ -301,7 +300,6 @@ export const PostRow = memo(function PostRow({ post, me, receipt, compact, onOpe
       ...(onOpenThread ? [{ label: "Reply in thread", onPress: onOpenThread }] : []),
       ...(onQuote ? [{ label: "Quote", onPress: onQuote }] : []),
       ...(post.text ? [{ label: "Copy text", onPress: () => { void Clipboard.setStringAsync(post.text!); } }] : []),
-      ...(account ? [{ label: "Save for later", onPress: () => { void api.saveMessage(account, post.id).catch(() => {}); } }] : []),
       ...(onAskAgent ? [{ label: "Ask the agent", onPress: onAskAgent }] : []),
       ...(mine && (onEdit || onDelete) ? [{ separator: true as const }] : []),
       ...(mine && onEdit ? [{ label: "Edit", onPress: onEdit }] : []),
@@ -398,8 +396,6 @@ export const PostRow = memo(function PostRow({ post, me, receipt, compact, onOpe
                 ? <SelectableText key="full-text" testID="message-selectable-text" style={styles.selectableText}>{post.text}</SelectableText>
                 : <Text key="preview" testID="message-selectable-text" numberOfLines={4} style={styles.menuPreview}>{post.text}</Text>}
             </> : null}
-            {account && !selecting ? <SaveMessageAction key={`${accountId(account)}:${account.token}:${account.serverKey}:${post.id}`} account={account} messageId={post.id}
-              onOpenSaved={() => { setMenu(false); router.push("/saved"); }} /> : null}
             {reactions.length > 0 && !selecting ? <>
               <Text style={styles.menuTitle}>Who reacted</Text>
               {reactions.map(r => (

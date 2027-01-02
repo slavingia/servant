@@ -156,8 +156,6 @@ function SessionNavigation() {
         <Stack.Screen name="chat/[id]" options={{ title: "", ...sidebarScreen }} />
         {/* Where a share from another app lands (share.tsx); the share waits natively through sign-in. */}
         <Stack.Screen name="share" options={{ title: "Send to agent", ...childScreen }} />
-        <Stack.Screen name="saved" options={{ title: "Saved", ...sidebarScreen }} />
-        <Stack.Screen name="todos" options={{ title: "Log", ...sidebarScreen }} />
         <Stack.Screen name="documents" options={{ title: "Documents", ...sidebarScreen }} />
         <Stack.Screen name="wiki" options={{ title: "Documents", ...sidebarScreen }} />
         {/* Where Text shortcuts used to be; it redirects to the wiki's Abbreviations page. */}
@@ -168,8 +166,6 @@ function SessionNavigation() {
         <Stack.Screen name="access-tokens" options={{ title: "Access tokens", ...childScreen }} />
         <Stack.Screen name="usage" options={{ title: "Agent usage", ...childScreen }} />
         <Stack.Screen name="invite" options={{ title: "Invite someone", ...childScreen }} />
-        <Stack.Screen name="recordings/index" options={{ title: "Notetaker", ...sidebarScreen }} />
-        <Stack.Screen name="recordings/[id]" options={{ title: "Note", ...childScreen }} />
       </Stack.Protected>
     </Stack>
     {paired ? <SessionExpiryGate /> : null}

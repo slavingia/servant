@@ -87,12 +87,6 @@ Settings are in `~/.config/servant-mcp/signin-watch.json`; only `conversation` i
 
 A message in a channel alerts everyone only with `@channel` or `@here` ([notifications.md](notifications.md)), which is what `mention` is for. `node mcp/src/signin-watch.ts status` shows what a check sees now and posts nothing; `test` posts a sample to `testConversation`.
 
-## The log as files, and Jira
-
-`node src/index.ts log-sync <repository folder> [project id]` writes your team's [log](log.md) into that repository
-as `servant-log/`, ready to commit. `node src/index.ts jira-export` and `jira-keys` are the one-time CSV route into
-Jira ([jira.md](jira.md)). Each runs once and ends; none of them starts the MCP server.
-
 ## What it can't do
 
 It has exactly your access, no more: no admin routes, no other people's private chats, and no reaching the agent outside Servant. Everything it posts shows as you, labelled with the device name you gave it.

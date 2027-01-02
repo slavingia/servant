@@ -35,7 +35,7 @@ test("every text field is the shared input", () => {
       if (!/controls\.input\b/.test(definition)) own.push(`${file}:${name}`);
     }
   }
-  assert.ok(fields >= 40, "found the fields");
+  assert.ok(fields >= 20, "found the fields");
   assert.deepEqual(own, [], "base the style on controls.input, or list the field above with its reason");
   for (const key of Object.keys(INNER)) { const [file, name] = key.split(":"); assert.match(read(file!), new RegExp(`styles\\.${name}\\b`), `${key} is still there`); }
 });

@@ -18,7 +18,7 @@ test("every pull to refresh is the ball", () => {
     if (!/BallRefreshControl/.test(source)) assert.doesNotMatch(source, /\bonRefresh=\{/, `${file}: use BallRefreshControl`);
     if (/<BallRefreshControl\b/.test(source)) found++;
   }
-  assert.ok(found >= 10, "the lists that refresh use it");
+  assert.ok(found >= 4, "the lists that refresh use it");
 });
 
 test("Android draws the ball over an invisible system spinner; iOS keeps the system spinner, with no view beside it", () => {

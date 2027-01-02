@@ -14,7 +14,6 @@ const files = fs.readdirSync(root, { recursive: true, encoding: "utf8" }).filter
 // Small marks with nothing on top of them: a paler color in dark mode is right for these.
 const MARKS: Record<string, string> = {
   "app/notifications.tsx:radioDot": "the dot of a chosen radio",
-  "components/VoiceRecorder.tsx:dot": "the recording dot",
   "app/usage.tsx:bar": "a usage bar",
   "components/ChatMark.tsx:runningDot": "three dots while the agent works",
   "components/ReplyBar.tsx:fill": "how far a reply is through its usual time",

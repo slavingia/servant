@@ -39,7 +39,7 @@ test("every blue word that can be pressed is underlined on the web", () => {
       if (!/\.\.\.linkUnderline\b/.test(body!) && !/textDecorationLine: ["']underline["']/.test(body!)) plain.push(`${file}:${name}`);
     }
   }
-  assert.ok(found >= 30, "found the blue text styles");
+  assert.ok(found >= 12, "found the blue text styles");
   assert.deepEqual(plain, []);
   for (const key of Object.keys(NOT_LINKS)) { const [file, name] = key.split(":"); assert.match(read(file!), new RegExp(`\\b${name}: \\{[^{}]*color: colors\\.blue`), `${key} is still there`); }
 });
