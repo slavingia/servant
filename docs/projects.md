@@ -1,8 +1,8 @@
 # Projects
 
-A project is a body of work the team shares: a name and a line of description, notes and reference files that every agent chat in it sees, usually a GitHub repo and the path on the owner's Mac where the agent works on it, the rules both people and the agent follow, who can read, write or merge, and its releases: what ships when, and who owns each step of each item.
+A project is a body of work the team shares: a name and a line of description, notes and reference files that every agent chat in it sees, usually a GitHub repo and the path on the owner's Mac where the agent works on it, the rules both people and the agent follow, and who can read, write or merge.
 
-Projects replaced folders (November 2026). Agent chats belong to a project instead of a folder, and sharing a chat with the project replaces sharing it with a folder. In the app, projects sit in the sidebar above your chats (on phones, above your chats on the first screen), and the New chat page's picker offers them. A project's page is a message box that starts a chat in it, and its chats below: yours, and the ones other people shared with the project, with everyone or with you. **See the app** opens the app running live from the server's own checkout of main ([live-prototyping.md](live-prototyping.md#preview-of-local-main)); it is there for a project with a `live` block or an exported app preview. The project's log, issues and documents have no tab any more; links to them still open (`/project?id=<id>&tab=log`, `&tab=issues`, `&tab=documents`). Its settings (description, workflow, repo, rules, stages, releases, people, notes, files, shortcuts, outside reviewers) have no screen of their own any more (December 2026): ask Agent, or edit `projects.json`. The sections below that describe the old **Releases** and **About** tabs describe the data, which is unchanged.
+Projects replaced folders (November 2026). Agent chats belong to a project instead of a folder, and sharing a chat with the project replaces sharing it with a folder. In the app, projects sit in the sidebar above your chats (on phones, above your chats on the first screen), and the New chat page's picker offers them. A project's page is a message box that starts a chat in it, and its chats below: yours, and the ones other people shared with the project, with everyone or with you. **See the app** opens the app running live from the server's own checkout of main ([live-prototyping.md](live-prototyping.md#preview-of-local-main)); it is there for a project with a `live` block or an exported app preview. Its settings (description, workflow, repo, rules, people, notes, files, outside reviewers) have no screen of their own (December 2026): edit `projects.json`.
 
 ## Where projects live
 
@@ -26,12 +26,6 @@ Reference files added in the app are stored under `project-files/<project id>/` 
       "pages": "",
       "workflow": "main",
       "rules": ["Iterate on main with small follow-up commits. Never rewrite pushed history."],
-      "stages": ["Build", "Design", "QA", "Accessibility", "Content"],
-      "releases": [
-        { "id": "rel_november-17", "name": "November 17", "date": "2026-11-17", "items": [
-          { "id": "itm_guest-mode", "title": "Guest mode", "stages": { "QA": { "status": "blocked", "owner": "usr_abc123", "note": "Waiting on test accounts" } } }
-        ] }
-      ],
       "owners": ["pat-example"],
       "access": { "merge": ["pat-example"], "write": ["jo-park"], "read": [] }
     }
@@ -44,17 +38,14 @@ Reference files added in the app are stored under `project-files/<project id>/` 
 - `repo` is `owner/name` on GitHub. `path` is where the agent works, on the Mac that runs the server. `pages` is an optional published site; prototyping no longer needs it (see below).
 - `workflow` is `"main"` (straight to main: commit and push to main, no branches or pull requests) or `"pr"` (pull requests: branch, open a PR, merge after checks and review).
 - `rules` are free-text lines everyone in the project sees and the agent follows in every chat in the project.
-- `stages` are the steps every release item goes through, in order (up to 10, each up to 30 characters, no duplicates). New projects have none; the example app uses the five above. Owners set them in About.
-- `reviewers` (optional) says who signs off each stage on every feature: stage name to a list of GitHub usernames (up to five per stage, an `@` is fine), for example `{ "Copy": ["annie-content"], "Design": ["jo-park"], "Eng": ["slavingia"], "QA": ["sam-qa"], "UT": ["pat-tester", "ana-ruiz"] }`. Stages not in `stages` are dropped. A username is matched to a Servant account through `people` (or the account's own GitHub username); one that matches nobody still shows as `@name` but can't tick anything until it does. Owners set them in About, under **Reviewers**.
-- `outsideReviewers` (optional) names business owners and subject matter experts who are not on the server: `[{ "email": "jo.park@example.gov", "label": "Product owner" }]`, up to ten. Owners set them in About. Naming someone sends nothing; sharing a prototype offers the ones on the Prototypes project with one press ([prototype-reviews.md](prototype-reviews.md#outside-reviewers)).
+- `outsideReviewers` (optional) names business owners and subject matter experts who are not on the server: `[{ "email": "jo.park@example.gov", "label": "Product owner" }]`, up to ten. Naming someone sends nothing; sharing a prototype offers the ones on the Prototypes project with one press ([prototype-reviews.md](prototype-reviews.md#outside-reviewers)).
 - `live` (optional) says how to run the project's app from its checkout, which is what makes **Prototype the app** available in the project: `{ "app", "install", "command", "env", "checks" }`. See [live-prototyping.md](live-prototyping.md#setting-a-project-up).
-- `releases` are the project's dated drops (up to 50). Each has an `id`, a `name`, a `date` (`YYYY-MM-DD`) and `items` (up to 50), and each item has an `id`, a `title`, optional `parts` (up to 30, each `{ "id", "title", "done" }`), an optional `done` (used only when the project has no stages and the item has no parts) and `stages`: one cell per stage name, `{ "status", "owner", "note"? }`. `status` is `todo`, `doing`, `done` or `blocked`; `owner` is a Servant user id or `null`; `note` is up to 200 characters. A stage with no cell reads as to do, nobody yet. A release may carry `shipped`, `{ "at", "by" }`, once its final box is ticked. Ids are any strings; the app makes `rel_…` and `itm_…` ones.
 - `owners` can edit everything about the project and can merge. Servant admins (the owner role) can also see and edit every project, listed or not.
 - `access` lists who can `read`, `write` or `merge`. Each level includes the ones before it. Entries are GitHub logins, Servant user ids or Servant display names; `"*"` is everyone on the server, now and later. Nobody else sees the project.
 
 What the levels mean inside Servant: anyone listed sees the project, can start chats in it and can read chats others shared with it; `write` also edits the notes and files; the rest (name, description, repo, path, workflow, rules, people) is for owners. For the repo, the levels tell the agent what it may do on that person's behalf, below.
 
-The full example for our three projects is [projects.example.json](projects.example.json). Copy it to `server/data/projects.json` and fix the `people` names to match the names people use on your server. The `example-app` project in it carries the five stages and the November 17 release (Guest mode, Dark mode, Payments v2, Accessibility pass, every stage to do and unowned). Nothing copies that into a live file on its own: paste the `stages` and `releases` keys into your own project by hand, or add the release in the app.
+The full example for our three projects is [projects.example.json](projects.example.json). Copy it to `server/data/projects.json` and fix the `people` names to match the names people use on your server.
 
 The file may also carry an optional `legacy` map at the top level, beside `people` and `projects`:
 
@@ -63,38 +54,6 @@ The file may also carry an optional `legacy` map at the top level, beside `peopl
 ```
 
 It is read once, when old chats that still carry a hard-coded project id are moved into projects (see Moving from folders): a chat whose old id is a key moves into the project named by its value. Leave it out if your server never had such chats.
-
-## Releases
-
-A release is a date and the items shipping in it; an item is a feature ("Guest mode"). Every item moves through the project's stages, and each stage of each item is one cell: a status (**To do**, **Doing**, **Done**, **Blocked**), an owner and an optional note. Those cells are the per-person to-dos.
-
-In the app's **Releases** tab, upcoming releases come first (soonest first, today counts), then past ones. On phones each item is a card with a chip per stage (a short stage name, the status word and the owner's initials); on wide screens each release is a table of items by stages. Tapping a cell opens its editor: status, owner (anyone in the project) and note. A cell with no owner belongs to its stage's reviewers (see `reviewers` above): the chip shows the first reviewer's initials (and `+1` for each other), the editor says "Reviewer: …", and the cell is on each reviewer's **My to-dos**. Setting an owner on one cell overrides the reviewers for that cell only. The **My to-dos** strip at the top lists every cell assigned to you that isn't done, across the project's releases ("Guest mode · QA · Nov 17"). Status colors are done green, doing brand blue, blocked red, to do neutral, always with the word beside the color.
-
-Every release is also a checklist. Each feature has a checkbox, and under it its **parts**, each with its own checkbox ("Copy", "Spanish", "VoiceOver"; up to 30 per feature, added with **Add part**). A feature counts as checked once every stage is done and every part is checked; ticking the feature's own box sets every stage to done and checks every part (unticking puts done stages back to to do and unchecks the parts). A feature with no stages and no parts is just its box. The release head shows how many features are checked ("1 of 3 checked") over a progress bar.
-
-The last row of every release is **Shipped**, the final box. It stays locked, with a lock and how many features are left ("Check the other 2 features first"), until every feature in the release is checked; then anyone who can write ticks it, and it records who and when ("Checked by Jordan Lee"). The server enforces the lock too (`409 not_ready`). Unticking it is always allowed.
-
-Who can do what: anyone who can read sees releases; anyone who can write adds, renames and removes releases and items and changes any cell; the person a cell is assigned to, or one of its stage's reviewers when it has no owner, can change that cell (status, owner, note) even with read access only; stages are the owners' call, like the rules. The page re-reads the project every few seconds while open, so teammates' changes show up without a pull.
-
-## Issues
-
-A project with a `repo` has a board of its issues at `/project?id=<id>&tab=issues`, one column per release. It reads the issues from Markdown files in the repo's `issues/` folder on the default branch (not GitHub Issues, which a repo may have turned off), one file per issue named `<number>-<slug>.md`. Each file opens with a frontmatter block, one field per line, values as JSON where they need quoting:
-
-```
----
-number: 101
-title: "Sign-in screen loses the email after an error"
-blocker: ""
-author: pat-tester
-assignees: ["pat-tester"]
-labels: ["bug"]
-milestone: ""
----
-```
-
-`milestone` names the issue's release. The columns are **No release** first, then the project's releases that haven't shipped (soonest first), then any other milestone an issue names, so no issue is hidden; names match in any case. Within a column, blocked issues (a non-empty `blocker`) come first with the blocker in a red box, then by number. Above the board, as in Notion: the issue count, then **Filter**, a search button and a GitHub link. Search narrows by title, number, label, assignee or Jira key. Filter adds pills such as `Release: 6.1` or `Label: bug`; each pill lists its values with counts to tick (an issue stays when it has any ticked value, and pills combine), a Release pill shows only those columns, **Remove filter** drops a pill and **Reset** drops them all. Tapping a card opens its file on GitHub. There's no Closed column: an issue is done when its file is deleted. Releases whose date has passed fold into one slim **N past releases** column after No release, hidden by default; **Show**/**Hide** flips it and the app remembers the choice per project, and picking a past release in a Release filter always shows it.
-
-Anyone who can write holds a card, then drags it to another column (the row scrolls when the card nears an edge; screen readers get a "Move to …" action per column). The move shows at once and goes back if the save fails. The server rewrites only that file's `milestone` line and commits it straight to the default branch with its own `gh` login, as "Issues: #101 to 6.1" plus who moved it. The board re-reads the folder every 15 seconds while open; the server keeps the folder for 30 seconds and falls back to its last copy (`stale: true`) when GitHub can't be reached.
 
 ## What the agent is told
 
@@ -110,13 +69,7 @@ Every turn of a chat in a project starts with the project's instructions (they a
    - write: `Ana can write but not merge: push following the workflow above, but never merge on their behalf; leave merging to someone who can.`
    - read: `Ana can read only: don't push or merge on their behalf; propose changes or open a PR for someone with write.`
    - not listed (an admin who isn't in the project): `Ana has no access to this project's repository: don't push, merge or change it on their behalf; propose changes instead.`
-5. The next releases (up to five whose date is today or later), one line each with every item's unfinished stages and their owners; finished stages are left out, a finished item says `all done`, an empty release says `no items yet`:
-   ```
-   Upcoming releases (today is 2026-11-04), with what isn't done yet and who owns it:
-   - November 17 (2026-11-17): Guest mode: Design doing (Pat Tester), QA blocked (Jo Park: Waiting on test accounts), Accessibility to do (nobody yet), Content to do (nobody yet); Dark mode: all done
-   ```
-   A stage with no owner names its reviewers instead of `nobody yet` (`Design to do (jo-park)`), and a project with reviewers adds one line listing them (`Reviewers: Copy annie-content; Design jo-park; …`). A project with no upcoming releases gets no such block; prototyping chats never do.
-6. The project notes, then the reference files: paths for the full agent; small text files inline, and only the names of the rest, for the restricted member agent (which never gets local paths).
+5. The project notes, then the reference files: paths for the full agent; small text files inline, and only the names of the rest, for the restricted member agent (which never gets local paths).
 
 A project without a repo or path (notes and files only) skips the workflow and access lines. If the person who started a chat is no longer in its project, the chat carries no project context.
 
@@ -128,6 +81,10 @@ The first time a server with folders starts on this version, each folder becomes
 
 For one release the old `/v1/folders` routes answer as projects under the old names (`folder`, `folders`, `members`, `role`, `owner`), and chats report `folderId` / `folderShared` beside `projectId` / `projectShared`, so phones on the previous build keep working.
 
+## Releases and issues, before they were removed
+
+A project could plan releases (dated drops, whose items moved through the project's stages) and showed a board of the issues in its repo's `issues/` folder. Both were removed. `stages`, `reviewers` and `releases` in a `projects.json` that has them stay there as written; Servant no longer reads them. The issues are files in the repo, where they always were.
+
 ## Documents, before they were removed
 
 Servant had a Documents section (earlier Wiki): written pages for the workspace and for each project. It was removed. The first time a server without it starts, each project's shared pages are copied into the project's files as Markdown, so the project's agent still has them. Private pages, and pages that were not in a project, are not copied. Every page stays in `messages.db` ([records-management.md](records-management.md)).
@@ -136,13 +93,10 @@ Servant had a Documents section (earlier Wiki): written pages for the workspace 
 
 - Agent tiers: 0 no agent (where new people start; `defaultAgentTier` in config.json), 1 tester (files GitHub issues only), 2 business owner (prototypes only), 3 software engineer (everything; owners), 4 researcher (web and skills, no GitHub), 5 product manager (GitHub issues, specs and research; never changes code). Owners set one with `PATCH /v1/people/<id>` `{ agentTier }`. Daily token limits scale with the tier (`TIER_TOKEN_LIMITS` in usage.mjs). An owner's `GET /v1/people` also carries `tierTokenLimits` and `tierCosts`: for each tier, the model the agent runs when `agent.model` names it, its prices (`usdPerMillion`, a built-in list price for a model usage-cost.mjs knows, or Claude Sonnet 5.5's when nothing is set) and a blended dollars per million tokens, which the person sheet turns into "about $… a day" (usage-cost.mjs). People who joined before tiers keep what they had: vibe coders are tier 2, everyone else tier 1.
 - `GET /v1/projects` lists the projects you can see, plus `vibeCoder` and `vibe` (whether prototyping is set up).
-- `POST /v1/projects` `{ name, description?, notes?, repo?, path?, workflow?, rules?, stages? }` makes one you own.
-- `GET /v1/projects/<id>` returns the project (with `stages` and `releases`, soonest first; every item carries a cell for every stage, `{ status, owner, ownerName, note? }`) and `sharedChats` (teammates' chats shared with it).
-- `PATCH /v1/projects/<id>`: `notes` with write access; the rest (including `stages` and `reviewers`) as an owner. `reviewers` must be an object of stage name to GitHub usernames (up to five each); anything else is a 400.
+- `POST /v1/projects` `{ name, description?, notes?, repo?, path?, workflow?, rules? }` makes one you own.
+- `GET /v1/projects/<id>` returns the project and `sharedChats` (teammates' chats shared with it).
+- `PATCH /v1/projects/<id>`: `notes` with write access; the rest as an owner.
 - `DELETE /v1/projects/<id>` (owner): chats stay, they just leave the project.
 - `POST /v1/projects/<id>/people` `{ userId | github | key, level, owner? }` (owner) sets one person's level; `DELETE /v1/projects/<id>/people/<key or me>` removes them, or you leave (the only owner can't).
 - `POST /v1/projects/<id>/files` `{ name, data }` and `DELETE /v1/projects/<id>/files/<fileId>` with write access.
-- Releases, all with write access and all answering with the whole project again: `POST /v1/projects/<id>/releases` `{ name, date }`, `PATCH /v1/projects/<id>/releases/<rid>` `{ name?, date? }`, `DELETE /v1/projects/<id>/releases/<rid>`; items: `POST …/releases/<rid>/items` `{ title }`, `PATCH …/items/<iid>` `{ title?, done? }` (`done` ticks or unticks the whole feature), `DELETE …/items/<iid>`; parts: `POST …/items/<iid>/parts` `{ title }`, `PATCH …/parts/<pid>` `{ title?, done? }`, `DELETE …/parts/<pid>`. The final box is `PATCH …/releases/<rid>` `{ shipped: true | false }`; `true` answers `409 not_ready` until every feature is checked.
-- `PATCH /v1/projects/<id>/releases/<rid>/items/<iid>/stages` `{ stage, status?, owner?, note? }` sets one cell (the stage goes in the body because stage names can contain slashes, like `QA/508`). Allowed for the cell's current owner or anyone with write access; `owner` must be someone in the project (or `null`), `status` one of the four words, unknown stages are rejected.
-- `GET /v1/projects/<id>/issues` (read access) returns `{ board }`: `{ repo, branch, folder, issues, fetchedAt, stale }`, each issue `{ number, file, title, milestone, blocker, labels, assignees, author, jira, updated, url }`, or `null` when the project has no repo; 502 `github_unreachable` when the folder can't be read. `PATCH /v1/projects/<id>/issues/<number>` `{ milestone }` (write access; a release name up to 100 characters, or `""` for none) commits the change and returns `{ issue }`; 404 `not_found` for an issue with no file.
 - `POST /v1/chats` `{ projectId }` starts a chat in a project; `PATCH /v1/chats/<id>` `{ projectId }` moves one (null takes it out), `{ projectShared: true }` opens it, read only, to everyone in the project.

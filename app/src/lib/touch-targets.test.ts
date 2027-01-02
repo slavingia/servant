@@ -88,8 +88,6 @@ test("an icon alone is pressed in a 44-point square", () => {
 });
 
 test("a small shape sits inside a 44-point control", () => {
-  assert.match(style(read("components/IssueBoard.tsx"), "pillHit"), /minHeight: 44/, "a filter pill on the Issues board");
-  assert.match(style(read("components/IssueBoard.tsx"), "tool"), /minHeight: 44/, "Filter and Search on the Issues board");
   const chat = read("app/chat/[id].tsx");
   assert.match(style(chat, "aboutTarget"), /minHeight: 44/);
   assert.match(style(chat, "takeBack"), /minHeight: 44/, "Take back under a waiting message");

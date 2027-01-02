@@ -69,11 +69,9 @@ import { reviewPage, reviewPageHeaders } from "./prototype-review-page.mjs";
 import { commandNeeds, targets as commandTargets, describe as describeCommand } from "./agent-capabilities.mjs";
 import { guardFile } from "./agent-guard.mjs";
 import { createMote } from "./mote.mjs";
-import { createReadmeCache } from "./project-readme.mjs";
-import { createIssueBoard } from "./project-issues.mjs";
 import { accessTokenSettings, createAccessTokens, DEFAULT_DAYS } from "./access-tokens.mjs";
 import { apiGuide, setupEmail } from "./access-token-guide.mjs";
-import { cleanOutsideReviewers, outsideReviewers, MAX_ITEMS, MAX_PARTS, MAX_PEOPLE, MAX_PROJECTS, MAX_RELEASES, VIBE_PROJECT, accessOf, rank, configureProjects, accessibleProjects, cleanDate, cleanDescription, cleanLevel, cleanLogin, cleanName, cleanNotes, cleanPath, cleanReleaseName, cleanRepo, cleanRules, cleanReviewers, cleanStage, cleanStages, cleanTitle, ownsCell, cleanUrl, cleanWorkflow, createProjectFiles, createProjectStore, expandPath, migrateFolders, needsMigration, newItem, newPart, newProject, newRelease, patchCell, cleanPartTitle, releaseReady, setItemDone, projectInstructions, projectPeople, projectSharedWith, projectView, removeAccess, setAccess, validProjectId, vibeFolder, vibePreview } from "./projects.mjs";
+import { cleanOutsideReviewers, outsideReviewers, MAX_PEOPLE, MAX_PROJECTS, VIBE_PROJECT, accessOf, rank, configureProjects, accessibleProjects, cleanDescription, cleanLevel, cleanLogin, cleanName, cleanNotes, cleanPath, cleanRepo, cleanRules, cleanUrl, cleanWorkflow, createProjectFiles, createProjectStore, expandPath, migrateFolders, needsMigration, newProject, projectInstructions, projectPeople, projectSharedWith, projectView, removeAccess, setAccess, validProjectId, vibeFolder, vibePreview } from "./projects.mjs";
 import { moveDocuments } from "./moved-documents.mjs";
 import { validTermsAcceptance } from "./terms.mjs";
 import { autoTitle, cleanChatTitle } from "./chat-title.mjs";
@@ -732,9 +730,6 @@ let projectFileStore;
 const projectFiles = () => projectFileStore ??= createProjectFiles(path.join(DATA_DIR, "project-files"), { keep: () => recordsPreservationEnabled(loadConfig().recordsPreservation) });
 let projectStore;
 let fixedConfig;
-let readmeCache;
-const projectReadme = repo => (readmeCache ??= createReadmeCache(path.join(DATA_DIR, "readme-cache")))(repo);
-const issueBoard = createIssueBoard();
 const projects = () => projectStore ??= createProjectStore(loadConfig().projectsFile);
 const vibeProject = () => projects().byId(VIBE_PROJECT);
 // Where a prototype is served: this server, through its public address. Chats from before Prototyping moved onto the
@@ -866,7 +861,7 @@ function chatContextBase(chat, asker, at = file => file) {
   const access = accessOf(project, users[asker], users, data.people);
   // The person asking must still be in the project; otherwise the chat carries no project context.
   if (chat.mode !== "vibe" && !access.visible) return "";
-  return projectInstructions(project, { chat, asker: users[asker], level: access.level, files: { ...projectFiles(), pathOf: (...file) => at(projectFiles().pathOf(...file)) }, full: agentRole(users[asker] ? turnRole(chat, users[asker]) : chat.role, loadConfig()) === "owner", users, people: data.people, prototypes: { dir: PROTOTYPES_DIR, url: prototypePreview(chat), kit: expandPath(project.path), backup: agentRole(users[asker] ? turnRole(chat, users[asker]) : chat.role, loadConfig()) === "owner" } });
+  return projectInstructions(project, { chat, asker: users[asker], level: access.level, files: { ...projectFiles(), pathOf: (...file) => at(projectFiles().pathOf(...file)) }, full: agentRole(users[asker] ? turnRole(chat, users[asker]) : chat.role, loadConfig()) === "owner", prototypes: { dir: PROTOTYPES_DIR, url: prototypePreview(chat), kit: expandPath(project.path), backup: agentRole(users[asker] ? turnRole(chat, users[asker]) : chat.role, loadConfig()) === "owner" } });
 }
 const documents = () => documentStore ??= createDocumentStore(path.join(DATA_DIR, "chat-files"), { keep: () => recordsPreservationEnabled(loadConfig().recordsPreservation) });
 let usageDb;
@@ -2288,38 +2283,6 @@ async function handle(req, res, cfg) {
         return send(res, 200, { live: { ...live(cfg).status(key), branch: head?.code === 0 ? head.out.trim() : "", workflow: project.workflow || "main", projectName: project.name, ...liveFrameOf(project), canMerge: false, canDiscard: false,
           ...(grant ? { path: grant.path, url: `${publicOrigin(cfg)}${grant.path}`, expiresAt: grant.expiresAt } : {}) } });
       }
-      // The repo's README from GitHub (cached; stale copy while GitHub is unreachable). Anyone who can see the project.
-      if (method === "GET" && parts.length === 4 && parts[3] === "readme") {
-        const { project } = found(projects().read(), pid);
-        if (!project.repo) return send(res, 200, { readme: null });
-        return send(res, 200, { readme: await projectReadme(project.repo) });
-      }
-      // The repo's issues (one Markdown file each in its issues/ folder), for the Issues board (docs/projects.md).
-      // Anyone who can see the project reads them; a writer moves one to another release, which rewrites the file's
-      // milestone field in a commit to the default branch made with the server's gh login, naming who moved it.
-      if (parts[3] === "issues") {
-        const { project } = found(projects().read(), pid);
-        if (method === "GET" && parts.length === 4) {
-          if (!project.repo) return send(res, 200, { board: null });
-          try { return send(res, 200, { board: await issueBoard.read(project.repo) }); }
-          catch { return fail(res, 502, "github_unreachable", "Couldn't read the issues folder from GitHub. Check the server's gh login, then try again."); }
-        }
-        if (method === "PATCH" && parts.length === 5) {
-          const body = await readAuthorizedBody(req);
-          may(found(projects().read(), pid).access, "write");
-          if (!project.repo) return fail(res, 409, "no_repo", "This project has no GitHub repo");
-          const number = Number(parts[4]);
-          if (!Number.isInteger(number) || number < 1) return fail(res, 400, "bad_request", "An issue number is a whole number");
-          if (typeof body.milestone !== "string" || body.milestone.length > 100 || /[\r\n]/.test(body.milestone)) return fail(res, 400, "bad_request", "milestone is a release name, or empty for none");
-          const milestone = body.milestone.trim();
-          const message = `Issues: #${number} ${milestone ? `to ${milestone}` : "out of any release"}\n\nMoved by ${user.name} on the Servant issues board.`;
-          try { return send(res, 200, { issue: await issueBoard.move(project.repo, number, milestone, message) }); }
-          catch (e) {
-            if (e.status === 404) return fail(res, 404, "not_found", `No issue #${number} in ${project.repo}`);
-            return fail(res, 502, "github_unreachable", "GitHub didn't take the move. Someone may have changed that issue just now: reload and try again.");
-          }
-        }
-      }
       // Share the project's app preview with an outside reviewer (docs/app-preview.md): the same emailed link and
       // code as a prototype. Anyone who can see the project can share it; each person sees and ends their own shares.
       // The person who shared the preview has dealt with one of its comments: it leaves their waiting list.
@@ -2358,7 +2321,7 @@ async function handle(req, res, cfg) {
       if (method === "PATCH" && parts.length === 3) {
         const body = await readAuthorizedBody(req);
         // Notes are for anyone who can write; the rest is the owners' call.
-        const settings = { name: cleanName, description: cleanDescription, repo: cleanRepo, path: cleanPath, pages: cleanUrl, workflow: cleanWorkflow, rules: cleanRules, stages: cleanStages, reviewers: cleanReviewers,
+        const settings = { name: cleanName, description: cleanDescription, repo: cleanRepo, path: cleanPath, pages: cleanUrl, workflow: cleanWorkflow, rules: cleanRules,
           // Outside reviewers must be at addresses a prototype could be shared to (prototype-reviews.mjs).
           outsideReviewers: value => cleanOutsideReviewers(value, reviewDomains(emailSettings(cfg))) };
         const changing = Object.keys(settings).filter(k => body[k] !== undefined);
@@ -2418,75 +2381,6 @@ async function handle(req, res, cfg) {
         // project's code, so it stays in the project: its agent stops answering them, and an owner can still discard it.
         if (users()[target]) mutateAuthenticated(req, state => { for (const c of Object.values(state.chats)) if (c.userId === target && c.projectId === pid && !liveOpen(c)) { delete c.projectId; delete c.projectShared; } });
         return send(res, 200, leaving ? { ok: true } : wrap(true, view(pid)));
-      }
-      // Releases: the project's dated drops, each a list of items that move through the project's
-      // stages (docs/projects.md). Writers add, rename and remove; a stage cell (status, owner, note)
-      // is also the business of whoever it is assigned to.
-      if (parts[3] === "releases") {
-        const body = method === "DELETE" ? {} : await readAuthorizedBody(req);
-        const inRelease = p => { const r = p.releases.find(x => x.id === parts[4]); if (!r) throw requestError(404, "not_found", "No such release"); r.updatedAt = now(); return r; };
-        const inItem = r => { const i = r.items.find(x => x.id === parts[6]); if (!i) throw requestError(404, "not_found", "No such item"); return i; };
-        const items = parts[5] === "items";
-        if (method === "POST" && parts.length === 4) projects().mutate(data => {
-          const p = within(data, pid, "write");
-          if (p.releases.length >= MAX_RELEASES) throw requestError(409, "limit", `A project holds up to ${MAX_RELEASES} releases`);
-          p.releases.push(newRelease(body, now()));
-        });
-        else if (method === "PATCH" && parts.length === 5) projects().mutate(data => {
-          const r = inRelease(within(data, pid, "write"));
-          if (body.name !== undefined) r.name = cleanReleaseName(body.name);
-          if (body.date !== undefined) r.date = cleanDate(body.date);
-          // The final box: it stays locked until every feature is checked. Unticking it is always allowed.
-          if (body.shipped !== undefined) {
-            if (typeof body.shipped !== "boolean") throw requestError(400, "bad_request", "shipped is true or false");
-            if (body.shipped && !releaseReady(r, within(data, pid, "write").stages)) throw requestError(409, "not_ready", "Check off every feature first");
-            if (body.shipped) r.shipped = r.shipped || { at: now(), by: user.id }; else delete r.shipped;
-          }
-        });
-        else if (method === "DELETE" && parts.length === 5) projects().mutate(data => { const p = within(data, pid, "write"); inRelease(p); p.releases = p.releases.filter(r => r.id !== parts[4]); });
-        else if (method === "POST" && items && parts.length === 6) projects().mutate(data => {
-          const r = inRelease(within(data, pid, "write"));
-          if (r.items.length >= MAX_ITEMS) throw requestError(409, "limit", `A release holds up to ${MAX_ITEMS} items`);
-          r.items.push(newItem(body));
-        });
-        else if (method === "PATCH" && items && parts.length === 7) projects().mutate(data => {
-          const p = within(data, pid, "write");
-          const item = inItem(inRelease(p));
-          if (body.title !== undefined) item.title = cleanTitle(body.title);
-          if (body.done !== undefined) {
-            if (typeof body.done !== "boolean") throw requestError(400, "bad_request", "done is true or false");
-            setItemDone(p, item, body.done);
-          }
-        });
-        // A feature's parts: its sub-checkboxes.
-        else if (items && parts[7] === "parts" && (parts.length === 8 || parts.length === 9)) projects().mutate(data => {
-          const item = inItem(inRelease(within(data, pid, "write")));
-          if (!Array.isArray(item.parts)) item.parts = [];
-          if (method === "POST" && parts.length === 8) {
-            if (item.parts.length >= MAX_PARTS) throw requestError(409, "limit", `A feature holds up to ${MAX_PARTS} parts`);
-            item.parts.push(newPart(body));
-            return;
-          }
-          const part = parts.length === 9 ? item.parts.find(x => x.id === parts[8]) : null;
-          if (!part) throw requestError(404, "not_found", "No such part");
-          if (method === "PATCH") {
-            if (body.title !== undefined) part.title = cleanPartTitle(body.title);
-            if (body.done !== undefined) { if (typeof body.done !== "boolean") throw requestError(400, "bad_request", "done is true or false"); part.done = body.done; }
-          } else if (method === "DELETE") item.parts = item.parts.filter(x => x.id !== part.id);
-          else throw requestError(404, "not_found", "Not found");
-        });
-        else if (method === "DELETE" && items && parts.length === 7) projects().mutate(data => { const r = inRelease(within(data, pid, "write")); inItem(r); r.items = r.items.filter(i => i.id !== parts[6]); });
-        else if (method === "PATCH" && items && parts[7] === "stages" && parts.length === 8) projects().mutate(data => {
-          const { project: p, access } = found(data, pid);
-          const stage = cleanStage(p, body.stage);
-          const item = inItem(inRelease(p));
-          // A stage's reviewers own its cells until someone is assigned; they can tick their own.
-          if (!access.canWrite && !ownsCell(p, item, stage, user, users(), data.people)) throw requestError(403, "forbidden", "Only the person this is assigned to, or someone who can write, can change it");
-          patchCell(p, item, stage, body, users(), data.people);
-          p.updatedAt = now();
-        });
-        else return fail(res, 404, "not_found", "Not found");
-        return send(res, 200, wrap(true, view(pid)));
       }
       if (method === "POST" && parts[3] === "files" && parts.length === 4) {
         const body = await readAuthorizedBody(req, MAX_UPLOAD_BODY);

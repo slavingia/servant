@@ -122,7 +122,7 @@ const ChannelRows = memo(function ChannelRows({ archived, conversations, error, 
     rows.push(...archivedChannels.map(c => ({ kind: "channel" as const, id: c.id, conversation: c })));
     rows.push(...archivedDms.map(c => ({ kind: "dm" as const, id: c.id, conversation: c })));
   } else if (ready) {
-    // Projects first: they hold the team's releases, chats, notes and files. Hidden with the Unread filter (nothing to count).
+    // Projects first: they hold the team's chats, notes and files. Hidden with the Unread filter (nothing to count).
     // The project Prototyping builds in is left out: new agent chats offer it as Prototyping.
     const listed = pickable(projects);
     if (!unreadOnly && (account.user.role === "owner" || listed.length > 0)) {

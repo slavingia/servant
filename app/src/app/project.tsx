@@ -3,7 +3,6 @@ import { AppState, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router, Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { Button } from "../components/Button";
 import { ChatRow } from "../components/ChatRow";
-import { IssueBoard } from "../components/IssueBoard";
 import { LivePreview } from "../components/LivePreview";
 import { StartChat } from "../components/NewChat";
 import { ServeLoader } from "../components/ServeLoader";
@@ -18,10 +17,7 @@ import { projectChats } from "../lib/sidebar-chats";
 import { createThemedStyles, space, typography } from "../lib/theme";
 
 // One project: a box that starts a chat in it, and its chats. Its app, running from the server's own checkout of main
-// (docs/live-prototyping.md#preview-of-local-main), is one press away. ?tab= opens the app, or what links
-// from before open: the project's issues.
-const PARTS = ["preview", "issues"] as const;
-type Part = typeof PARTS[number];
+// (docs/live-prototyping.md#preview-of-local-main), is one press away (?tab=preview).
 
 export default function ProjectScreen() {
   const styles = useStyles();
@@ -56,10 +52,10 @@ export default function ProjectScreen() {
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : <ServeLoader style={{ marginTop: space.xxl }} />}
   </View>;
 
-  const part: Part | null = PARTS.find(p => p === tab) ?? null;
+  const preview = tab === "preview";
   const hasApp = !!project.live || !!loaded?.hasPreview;
   const seeApp = () => project.live ? router.setParams({ tab: "preview" }) : router.push({ pathname: "/app-preview", params: { id: project.id } });
-  const header = part ? <Button testID="project-chats" label="Show chats" kind="secondary" compact onPress={() => router.setParams({ tab: undefined })} />
+  const header = preview ? <Button testID="project-chats" label="Show chats" kind="secondary" compact onPress={() => router.setParams({ tab: undefined })} />
     : hasApp ? <Button testID="project-app" label="See the app" kind="secondary" compact onPress={seeApp} /> : null;
   const chats = lists && projectChats(lists.mine, lists.others, project.id);
   const open = (chat: Chat) => {
@@ -69,8 +65,7 @@ export default function ProjectScreen() {
   return <View style={styles.root}>
     <Stack.Screen options={{ title: project.name, headerRight: header ? () => <View style={styles.headerRight}>{header}</View> : undefined }} />
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-    {part === "issues" ? <IssueBoard key={project.id} account={account} project={project} />
-      : part === "preview" ? (project.live
+    {preview ? (project.live
         // Something said about the app becomes a new chat in this project, written out and waiting to be sent.
         ? <LivePreview key={project.id} account={account} projectId={project.id} stacked={!wide} readOnly={false} onAsk={text => openNewChat(account, { projectId: project.id }, {}, text)} />
         : <Text style={styles.nothing}>This project doesn't say how to run its app.</Text>)

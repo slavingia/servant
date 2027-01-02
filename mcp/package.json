@@ -13,7 +13,6 @@
   "scripts": {
     "start": "node src/index.ts",
     "link": "node src/index.ts link",
-    "handoff": "node src/handoff.ts",
     "signin-watch": "node src/signin-watch.ts",
     "test": "node --test src/*.test.ts"
   },
