@@ -6,7 +6,6 @@ import { openingChat } from "../lib/chat-cache";
 import { loadChats, useChatLists } from "../lib/chats-store";
 import { useFeatures } from "../lib/features";
 import { useLiveUnread } from "../lib/live";
-import { pickable } from "../lib/new-chat-choice";
 import { refreshProjects, useProjects, useProjectsAnswered } from "../lib/projects-store";
 import type { Chat } from "../lib/server";
 import { useSession } from "../lib/session";
@@ -55,8 +54,8 @@ export function PhoneHome() {
     <ScrollView style={styles.scroll} contentContainerStyle={{ paddingBottom: insets.bottom + NEW_CHAT_ROOM }} refreshControl={<BallRefreshControl refreshing={refreshing} onRefresh={() => void refresh()} />}>
       <EmailNudge />
       <Section title="Projects" action={<IconButton icon="plus" label="New project" size={20} onPress={() => setNaming(true)} />}>
-        {pickable(projects).map(p => <Place key={p.id} icon="project" label={p.name} href={{ pathname: "/project", params: { id: p.id } }} />)}
-        {projectsAnswered && !pickable(projects).length ? <Text style={styles.nothing}>Your projects will be here</Text> : null}
+        {projects?.list.map(p => <Place key={p.id} icon="project" label={p.name} href={{ pathname: "/project", params: { id: p.id } }} />)}
+        {projectsAnswered && !projects?.list.length ? <Text style={styles.nothing}>Your projects will be here</Text> : null}
       </Section>
       {/* Where a server still has them. */}
       {features.channels || features.directMessages ? <Section title="Conversations">

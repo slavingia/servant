@@ -18,7 +18,7 @@ test("the Agent tab's five-second read keeps the chats that did not change", () 
 
 test("reading the projects again tells the screens only when they changed", () => {
   const store = read("lib/projects-store.ts");
-  assert.match(store, /const loaded = reuseEqual<Projects \| null>\(cache\.get\(who\) \?\? null, \{ list: r\.projects,/);
+  assert.match(store, /const loaded = reuseEqual<Projects \| null>\(cache\.get\(who\) \?\? null, \{ list: r\.projects \}/);
   assert.match(store, /const show = \(who: string, loaded: Projects \| null\) => \{ if \(state\.who !== who \|\| state\.loaded !== loaded\) emit\(\{ who, loaded \}\); \};/);
   // A screen that mounts and reads the projects does not redraw the other screens that show them.
   assert.doesNotMatch(store, /emit\(\{ who: activeWho, loaded: cache\.get\(activeWho\) \?\? null \}\)/);

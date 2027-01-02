@@ -1,49 +1,6 @@
-// App previews: a project's app, exported for the web (`expo export --platform web`), served by this server at
-// /a/<project id>/ so a team can use it in the browser, change words and styles right on the screen, and right-click
-// anything to ask the agent about it (docs/app-preview.md). The export lives in <data>/app-previews/<project id>/
-// and must be built with that base path (scripts/app-preview-export.sh does both).
-//
-// Like prototypes (prototypes.mjs), pages run in a sandbox with no access to this server's origin, so the app
-// can't reach the API or anyone's session. A sandboxed page has no storage of its own, so a small shim gives it
-// in-memory localStorage, sessionStorage and cookies before the app's scripts run. A second script is the bridge:
-// it talks only to the Servant screen around it (postMessage, or ReactNativeWebView on phones), never to the server.
-import fs from "node:fs";
-import path from "node:path";
-import { mimeFor } from "./ota.mjs";
-import { REVIEW } from "./prototypes.mjs";
-
-export const PREVIEW_ID = /^[a-z0-9][a-z0-9-]{1,40}$/;
-const TYPES = { html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", json: "application/json", svg: "image/svg+xml", txt: "text/plain; charset=utf-8", ico: "image/x-icon", wasm: "application/wasm" };
-const typeFor = file => { const ext = path.extname(file).slice(1).toLowerCase(); return TYPES[ext] || mimeFor(ext); };
-const MAX_FILE = 40 * 1024 * 1024;
-
-// An app is a few hundred requests on first load (scripts, fonts, images), so allow plenty per visitor.
-const LIMIT = 3000, WINDOW = 60_000;
-const hits = new Map();
-function allowed(ip, at = Date.now()) {
-  if (hits.size > 5000) for (const [k, v] of hits) if (at - v.start > WINDOW) hits.delete(k);
-  const h = hits.get(ip);
-  if (!h || at - h.start > WINDOW) { hits.set(ip, { start: at, n: 1 }); return true; }
-  return ++h.n <= LIMIT;
-}
-export const _resetPreviewLimits = () => hits.clear();
-
-/** The folder a project's preview is served from, or null when it has none yet. */
-export function previewRoot(dir, projectId) {
-  if (!PREVIEW_ID.test(projectId || "")) return null;
-  const root = path.join(dir, projectId);
-  try { return fs.statSync(path.join(root, "index.html")).isFile() ? root : null; } catch { return null; }
-}
-
-/** What the app needs to show a project's preview: its path on this server and when it was built. */
-export function previewInfo(dir, projectId) {
-  const root = previewRoot(dir, projectId);
-  if (!root) return null;
-  let builtAt = null, commit = null;
-  try { const d = JSON.parse(fs.readFileSync(path.join(root, "deployment-environment.json"), "utf8")); builtAt = d.builtAt || null; commit = d.commit ? String(d.commit).slice(0, 9) : null; } catch { /* not every export has it */ }
-  if (!builtAt) try { builtAt = fs.statSync(path.join(root, "index.html")).mtime.toISOString(); } catch { /* gone */ }
-  return { path: `/a/${projectId}/`, builtAt, commit };
-}
+// What a live preview's pages carry (live-proxy.mjs, docs/live-prototyping.md): storage a sandboxed page is otherwise
+// refused, and the bridge that lets someone point at the app or change its words. The bridge talks only to the
+// Servant screen around it (postMessage, or ReactNativeWebView on phones), never to the server.
 
 // Runs before anything else on the page: storage a sandboxed page is otherwise refused.
 export const SHIM = `<script data-servant-shim>(function(){function S(){var m=new Map();return{get length(){return m.size},key:function(i){return Array.from(m.keys())[i]||null},getItem:function(k){k=String(k);return m.has(k)?m.get(k):null},setItem:function(k,v){m.set(String(k),String(v))},removeItem:function(k){m.delete(String(k))},clear:function(){m.clear()}}}
@@ -110,54 +67,3 @@ addEventListener("popstate",moved);
 function ready(){attach();moved();post({type:"ready"})}
 if(document.readyState==="loading")addEventListener("DOMContentLoaded",ready);else ready();
 })()</script>`;
-
-const send = (req, res, status, body, headers = {}) => { res.writeHead(status, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", ...headers }); res.end(req.method === "HEAD" ? undefined : body); return true; };
-
-/** Serve GET/HEAD /a/<project id>/<file…>. Returns false when the URL isn't ours. */
-export function serveAppPreview(req, res, url, { dir, ip = "" }) {
-  if (!url.pathname.startsWith("/a/")) return false;
-  if (!allowed(ip)) return send(req, res, 429, "Too many requests. Try again in a minute.", { "Retry-After": "60" });
-  if (req.method !== "GET" && req.method !== "HEAD") return send(req, res, 405, "Method not allowed", { Allow: "GET, HEAD" });
-  let parts;
-  try { parts = url.pathname.slice(3).split("/").map(decodeURIComponent); } catch { return send(req, res, 404, "Not found"); }
-  const [pid, ...rest] = parts;
-  const root = previewRoot(dir, pid);
-  if (!root) return send(req, res, 404, "This project has no app preview yet");
-  if (rest.length === 0) { res.writeHead(301, { Location: `/a/${pid}/${url.search}`, "Cache-Control": "no-store" }); res.end(); return true; }
-  if (rest.some(p => p === ".." || p.includes("\0") || p.startsWith("."))) return send(req, res, 404, "Not found");
-  const rel = rest.filter(Boolean).join("/");
-  // Expo's static export writes /notices as notices.html or notices/index.html; anything else is its not-found page.
-  const tries = rel ? [rel, `${rel}.html`, `${rel}/index.html`] : ["index.html"];
-  const base = fs.realpathSync(root);
-  let real = null;
-  for (const t of tries) {
-    try { const r = fs.realpathSync(path.join(root, t)); if (r.startsWith(base + path.sep) && fs.statSync(r).isFile()) { real = r; break; } } catch { /* next */ }
-  }
-  let status = 200;
-  if (!real) {
-    if (/\.[a-z0-9]{1,8}$/i.test(rel) && !/\.html?$/i.test(rel)) return send(req, res, 404, "Not found");
-    try { real = fs.realpathSync(path.join(root, "+not-found.html")); status = 404; } catch { return send(req, res, 404, "Not found"); }
-  }
-  if (fs.statSync(real).size > MAX_FILE) return send(req, res, 413, "File too large");
-  let body = fs.readFileSync(real);
-  const html = /\.html?$/i.test(real);
-  if (html) {
-    const text = body.toString("utf8");
-    // An outside reviewer (?review=1, docs/prototype-reviews.md) gets the review script a shared prototype gets
-    // instead of the bridge: right-click to comment, reported to the review page around the frame. They can't edit.
-    const bridge = url.searchParams.get("review") === "1" ? REVIEW : BRIDGE.replace("<script data-servant-bridge>", `<script data-servant-bridge data-base="/a/${pid}">`);
-    const withShim = /<head[^>]*>/i.test(text) ? text.replace(/<head[^>]*>/i, m => m + SHIM) : SHIM + text;
-    body = Buffer.from(/<\/body>/i.test(withShim) ? withShim.replace(/<\/body>(?![\s\S]*<\/body>)/i, () => `${bridge}</body>`) : withShim + bridge);
-  }
-  // Built files carry a content hash in their name, so they can be kept; pages are always fetched fresh.
-  const hashed = /\/_expo\/static\//.test(url.pathname) || /-[0-9a-f]{16,}\.[a-z0-9]+$/i.test(real);
-  return send(req, res, status, body, {
-    "Content-Type": typeFor(real),
-    "Content-Length": String(body.length),
-    "Cache-Control": html ? "no-store" : hashed ? "public, max-age=31536000, immutable" : "public, max-age=300",
-    "X-Content-Type-Options": "nosniff",
-    "X-Robots-Tag": "noindex, nofollow, noarchive",
-    "Referrer-Policy": "no-referrer",
-    ...(html ? { "Content-Security-Policy": "sandbox allow-scripts allow-forms allow-popups allow-modals; base-uri 'self'; form-action 'self'" } : {}),
-  });
-}

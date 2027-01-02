@@ -64,7 +64,7 @@ test("Home draws its list once the conversations and the first word on the proje
 test("the sidebar holds one row for the projects, as the launch screen draws it", () => {
   const sidebar = read("components/Sidebar.tsx");
   assert.match(sidebar, /const projectsAnswered = useProjectsAnswered\(\);/);
-  assert.match(sidebar, /\{!projectsAnswered \? <SidebarRowsSkeleton label="Loading projects" count=\{1\} \/> : null\}\s*\{pickable\(projects\)\.map\(/);
+  assert.match(sidebar, /\{!projectsAnswered \? <SidebarRowsSkeleton label="Loading projects" count=\{1\} \/> : null\}\s*\{projects\?\.list\.map\(/);
   // The page's launch screen: New chat and Search, then a section with one row (Projects), then one with three (Chats).
   const page = fs.readFileSync(path.join(import.meta.dirname, "..", "..", "public/index.html"), "utf8");
   const places = page.match(/<div class="places">([\s\S]*?)<\/div>\s*<div class="foot">/)![1]!;

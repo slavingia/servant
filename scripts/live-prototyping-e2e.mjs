@@ -122,13 +122,22 @@ export default ({ text }) => { if (/pay now/i.test(text)) { fs.writeFileSync("ap
   const go = async (target, url) => { await target.goto(url); };
 
   // 1. The project page offers it.
-  await go(page, `${webUrl}/project?id=${PROJECT}&tab=preview`);
-  const start = page.locator('[data-testid="prototype-the-app"]:visible');
-  await start.waitFor();
+  // Turned on beside the box that starts a chat; the first message makes the chat and its copy of the app.
+  const begin = async words => {
+    await go(page, `${webUrl}/project?id=${PROJECT}`);
+    const on = page.getByRole('button', { name: 'Prototype the app', exact: true });
+    await on.waitFor();
+    await on.click();
+    assert.equal(await on.getAttribute('aria-pressed'), 'true');
+    const box = page.locator('textarea:visible').last();
+    await box.fill(words);
+    return () => box.press('Enter');
+  };
+  const start = await begin('What is on the first screen?');
   await shot('1-project-wide');
 
   // 2. The chat opens with the panel beside it; the panel says how far the app is, then shows it.
-  await start.click();
+  await start();
   await page.waitForURL(/\/chat\//);
   const chatId = page.url().match(/\/chat\/(cht_[A-Za-z0-9_-]+)/)[1];
   await go(page, `${webUrl}/chat/${chatId}`); // on its own: the project page behind it has a preview too
@@ -226,8 +235,7 @@ export default ({ text }) => { if (/pay now/i.test(text)) { fs.writeFileSync("ap
   await shot('10-merged-wide');
 
   // 8. A check that fails: nothing is merged, the chat says why, and the app is still there.
-  await go(page, `${webUrl}/project?id=${PROJECT}&tab=preview`);
-  await page.locator('[data-testid="prototype-the-app"]:visible').click();
+  await (await begin('What is on it now?'))();
   await page.waitForURL(url => /\/chat\/cht_/.test(url.pathname) && !url.pathname.includes(chatId));
   const second = page.url().match(/\/chat\/(cht_[A-Za-z0-9_-]+)/)[1];
   await go(page, `${webUrl}/chat/${second}`);

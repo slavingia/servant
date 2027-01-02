@@ -18,7 +18,6 @@ import { CHANNEL_SORTS, sortChannels, withPositions } from "../lib/channel-sort"
 import { setChannelSort, setPendingOrder, useChannelSort } from "../lib/channel-sort-store";
 import { NewProjectDialog } from "./NewProjectDialog";
 import { refreshProjects, useProjects, useProjectsAnswered } from "../lib/projects-store";
-import { pickable } from "../lib/new-chat-choice";
 import { api } from "../lib/server";
 import { type Conversation, type BrowseChannel, type Project } from "../lib/server";
 import { useChannelDiscovery } from "../lib/channel-discovery";
@@ -124,7 +123,7 @@ const ChannelRows = memo(function ChannelRows({ archived, conversations, error, 
   } else if (ready) {
     // Projects first: they hold the team's chats, notes and files. Hidden with the Unread filter (nothing to count).
     // The project Prototyping builds in is left out: new agent chats offer it as Prototyping.
-    const listed = pickable(projects);
+    const listed = projects?.list ?? [];
     if (!unreadOnly && (account.user.role === "owner" || listed.length > 0)) {
       rows.push({ kind: "section", id: "projects-section" });
       if (projectsOpen) {

@@ -63,7 +63,6 @@ before(async () => {
     people: { patgh: "Pat Projects", rogh: "Ro Reader" },
     projects: [
       { id: "servant", name: "Servant", description: "The team app", repo: "slavingia/servant", path: "~/servant", workflow: "main", rules: ["Never rewrite pushed history"], owners: ["bossgh"], access: { merge: ["bossgh"], write: ["patgh"], read: ["rogh"] } },
-      { id: "prototypes", name: "Prototypes", repo: "example-org/prototypes", path: "~/prototypes", pages: "https://example-org.github.io/prototypes/", workflow: "main", rules: ["Public information and made-up sample data only"] },
       { id: "secret", name: "Secret", access: { merge: ["nobody-here"] } },
     ],
   }));
@@ -755,10 +754,9 @@ test("researcher (tier 4): runs only on the researcher agent, never the full one
   const me = (await api("GET", "/v1/people", { token: boss })).json.people.find((p) => p.name === "Rae Researcher");
   const set = await api("PATCH", `/v1/people/${me.id}`, { token: boss, body: { agentTier: 4 } });
   assert.equal(set.status, 200);
-  assert.deepEqual([set.json.person.agentTier, !!set.json.person.vibeCoder], [4, false]);
-  const created = await api("POST", "/v1/chats", { token, body: { project: "servant", mode: "vibe" } });
+  assert.deepEqual(set.json.person.agentTier, 4);
+  const created = await api("POST", "/v1/chats", { token, body: { project: "servant" } });
   assert.equal(created.status, 201);
-  assert.equal(created.json.chat.mode, undefined, "never a vibe chat");
   assert.equal(created.json.chat.projectId, undefined, "never tied to a project's repo");
   const sent = await api("POST", `/v1/chats/${created.json.chat.id}/messages`, { token, body: { text: "find me recent research on call-center wait times" } });
   assert.equal(sent.status, 200, sent.text);
@@ -773,7 +771,7 @@ test("researcher (tier 4): runs only on the researcher agent, never the full one
   const prompt = heard[0].text;
   assert.match(prompt, /GitHub/);
   assert.match(prompt, /no gh, no git/);
-  assert.doesNotMatch(prompt, /slavingia\/servant|example-org\/prototypes/);
+  assert.doesNotMatch(prompt, /slavingia\/servant/);
 });
 
 test("researcher (tier 4): an old chat on the full agent stops working once someone becomes a researcher", async () => {
@@ -819,7 +817,7 @@ test("projects: the list comes from projects.json; a chat in one carries its rep
   const ro = await pair("member", "Ro Reader");
   const listed = await api("GET", "/v1/projects", { token: pat });
   assert.equal(listed.status, 200);
-  assert.deepEqual([listed.json.vibeCoder, listed.json.vibe], [false, true]);
+  assert.deepEqual([listed.json.vibeCoder, listed.json.vibe], [false, false], "app builds from when there were prototypes don't offer them");
   assert.deepEqual(listed.json.projects.map(p => p.id), ["servant"], "projects you aren't in don't exist for you");
   const servant = listed.json.projects[0];
   assert.deepEqual([servant.access, servant.canEdit, servant.canWrite, servant.workflow, servant.repo, servant.rules], ["write", false, true, "main", "slavingia/servant", ["Never rewrite pushed history"]]);
@@ -832,7 +830,7 @@ test("projects: the list comes from projects.json; a chat in one carries its rep
   assert.equal((await api("POST", "/v1/chats", { token: pat, body: { project: "mac" } })).json.chat.project, undefined);
   // Admins see and can edit every project, listed or not.
   const admin = await pair("owner", "Ada Admin");
-  assert.deepEqual((await api("GET", "/v1/projects", { token: admin })).json.projects.map(p => [p.id, p.canEdit, p.access]), [["servant", true, null], ["prototypes", true, null], ["secret", true, null]]);
+  assert.deepEqual((await api("GET", "/v1/projects", { token: admin })).json.projects.map(p => [p.id, p.canEdit, p.access]), [["servant", true, null], ["secret", true, null]]);
   // Writers change notes, not the rules; readers change nothing, but they can still chat in the project.
   assert.equal((await api("PATCH", "/v1/projects/servant", { token: pat, body: { notes: "Ship small." } })).status, 200);
   assert.equal((await api("PATCH", "/v1/projects/servant", { token: pat, body: { rules: ["Mine"] } })).status, 403);
@@ -1089,76 +1087,53 @@ test("old builds: /v1/folders is projects under another name", async () => {
   assert.equal((await api("DELETE", `/v1/folders/${folder.id}`, { token })).status, 200);
 });
 
-test("vibe coding is an option for everyone: any member can pick it and gets a preview link", async () => {
-  const token = await pair("member", "Remy Regular");
-  const offered = (await api("GET", "/v1/projects", { token })).json;
-  assert.deepEqual([offered.vibeCoder, offered.vibe], [false, true]);
-  const chat = (await api("POST", "/v1/chats", { token, body: { mode: "vibe" } })).json.chat;
-  assert.equal(chat.mode, "vibe");
-  assert.equal(chat.project.id, "prototypes");
-  assert.match(chat.previewUrl, /^https:\/\/team\.example\.test\/p\/proto-[0-9a-f]{18}\/$/);
-  await api("POST", `/v1/chats/${chat.id}/messages`, { token, body: { text: "a page about refunds" } });
-  const stream = await waitFor(() => agent.sent().find(sent => words(sent) === "a page about refunds"));
-  assert.ok(notes(stream).includes(`PREVIEW: ${chat.previewUrl}`));
-  assert.match(notes(stream), /nothing to commit, push or publish|There is nothing to commit, push or publish/, "no git or GitHub in the loop");
-  // The full agent (on by default here) also copies it to GitHub Pages: the backup link sits above the preview line, which stays last for the button.
-  assert.match(notes(stream), /preview line stays last\), exactly: BACKUP: https:\/\/[^\s]*github\.io\/[^\s]*proto-[0-9a-f]{18}\//);
-  assert.match(notes(stream), /- Public information and made-up sample data only/, "the project's rules come along");
-  assert.doesNotMatch(notes(stream), /on their behalf/, "vibe coders build in their own folder whatever their repo access");
-  // Not asking for it still gives a plain chat.
-  assert.equal((await api("POST", "/v1/chats", { token, body: {} })).json.chat.mode, undefined);
-});
-
-test("vibe coders: owners mark them; their chats build a prototype and show a preview link", async () => {
+test("owners lift someone's daily agent limit and fix their name; members can't", async () => {
   const boss = await pair("owner", "Vi Owner");
-  const token = await pair("member", "Val Vibes");
+  const token = await pair("member", "Val Member");
   const val = (await api("GET", "/v1/people", { token })).json.me;
-  // Only owners can mark people.
-  assert.equal((await api("PATCH", `/v1/people/${val}`, { token, body: { vibeCoder: true } })).status, 403);
-  const marked = await api("PATCH", `/v1/people/${val}`, { token: boss, body: { vibeCoder: true } });
-  assert.deepEqual([marked.status, marked.json.person.vibeCoder], [200, true]);
-  assert.equal((await api("GET", "/v1/people", { token: boss })).json.people.find((p) => p.id === val).vibeCoder, true);
-  assert.equal((await api("GET", "/v1/projects", { token })).json.vibeCoder, true);
-  // Owners lift (and restore) someone's daily agent token limit the same way; members can't.
   assert.equal((await api("PATCH", `/v1/people/${val}`, { token, body: { unlimitedTokens: true } })).status, 403);
   const lifted = await api("PATCH", `/v1/people/${val}`, { token: boss, body: { unlimitedTokens: true } });
-  assert.deepEqual([lifted.status, lifted.json.person.unlimitedTokens, lifted.json.person.vibeCoder], [200, true, true], "vibe coder untouched");
+  assert.deepEqual([lifted.status, lifted.json.person.unlimitedTokens], [200, true]);
   assert.equal((await api("GET", "/v1/people", { token: boss })).json.people.find((p) => p.id === val).unlimitedTokens, true);
   assert.equal((await api("PATCH", `/v1/people/${val}`, { token: boss, body: { unlimitedTokens: "yes" } })).status, 400);
   assert.equal((await api("PATCH", `/v1/people/${val}`, { token: boss, body: { unlimitedTokens: false } })).json.person.unlimitedTokens, false);
-  // Owners fix a misspelled name; members can't, and names stay unique.
-  assert.equal((await api("PATCH", `/v1/people/${val}`, { token, body: { name: "Val Vibez" } })).status, 403);
-  assert.equal((await api("PATCH", `/v1/people/${val}`, { token: boss, body: { name: "  Val   Vibez " } })).json.person.name, "Val Vibez");
+  // Names stay unique.
+  assert.equal((await api("PATCH", `/v1/people/${val}`, { token, body: { name: "Val Membre" } })).status, 403);
+  assert.equal((await api("PATCH", `/v1/people/${val}`, { token: boss, body: { name: "  Val   Membre " } })).json.person.name, "Val Membre");
   assert.equal((await api("PATCH", `/v1/people/${val}`, { token: boss, body: { name: "Vi Owner" } })).status, 409);
-  assert.equal((await api("GET", "/v1/me", { token })).json.user.name, "Val Vibez");
-  // Their chats ignore a requested project and always vibe-code the prototypes repo.
-  const chat = (await api("POST", "/v1/chats", { token, body: { projectId: "servant" } })).json.chat;
-  assert.equal(chat.mode, "vibe");
-  assert.equal(chat.project.id, "prototypes");
-  assert.match(chat.previewUrl, /^https:\/\/team\.example\.test\/p\/proto-[0-9a-f]{18}\/$/);
-  const before = sentTo("owner").length;
-  await api("POST", `/v1/chats/${chat.id}/messages`, { token, body: { text: "a page about refunds" } });
-  const stream = sentTo("owner").slice(before).find(sent => words(sent) === "a page about refunds");
-  assert.match(notes(stream), /prototyping session/);
-  assert.ok(notes(stream).includes(`PREVIEW: ${chat.previewUrl}`));
-  // Edit mode saves through the chat: its own person only, its own pages only.
-  const editDir = path.join(dataDir, "prototypes", chat.previewUrl.split("/p/")[1].replace(/\/$/, ""));
-  fs.mkdirSync(editDir, { recursive: true }); fs.writeFileSync(path.join(editDir, "index.html"), "<h1>Old</h1>");
-  const edited = await api("POST", `/v1/chats/${chat.id}/prototype`, { token, body: { path: new URL(chat.previewUrl).pathname, edits: [{ from: "Old", to: "New" }], styles: [] } });
-  assert.deepEqual([edited.status, edited.json.path, edited.json.missed], [200, "index.html", []]);
-  assert.equal(fs.readFileSync(path.join(editDir, "index.html"), "utf8"), "<h1>New</h1>");
-  assert.equal((await api("POST", `/v1/chats/${chat.id}/prototype`, { token, body: { path: "/p/x/../../config.json", edits: [{ from: "a", to: "b" }] } })).status, 400);
-  assert.equal((await api("POST", `/v1/chats/${chat.id}/prototype`, { token: boss, body: { path: "/", edits: [{ from: "New", to: "x" }] } })).status, 403, "others only read");
-  // Deleting the chat deletes its prototype files too.
-  const gone = (await api("POST", "/v1/chats", { token, body: {} })).json.chat;
-  const goneDir = path.join(dataDir, "prototypes", gone.previewUrl.split("/p/")[1].replace(/\/$/, ""));
-  fs.mkdirSync(goneDir, { recursive: true }); fs.writeFileSync(path.join(goneDir, "index.html"), "x");
-  assert.equal((await api("DELETE", `/v1/chats/${gone.id}`, { token })).status, 200);
-  assert.equal(fs.existsSync(goneDir), false);
-  // Unmarking stops new vibe chats; the old one keeps its mode.
-  await api("PATCH", `/v1/people/${val}`, { token: boss, body: { vibeCoder: false } });
-  assert.equal((await api("POST", "/v1/chats", { token, body: {} })).json.chat.mode, undefined);
-  assert.equal((await api("GET", `/v1/chats/${chat.id}`, { token })).json.chat.mode, "vibe");
+  assert.equal((await api("GET", "/v1/me", { token })).json.user.name, "Val Membre");
+});
+
+test("a business owner's agent answers and writes, and is told not to change code", async () => {
+  const boss = await pair("owner", "Bo Owner");
+  const token = await pair("member", "Bea Business");
+  const bea = (await api("GET", "/v1/people", { token })).json.me;
+  assert.equal((await api("PATCH", `/v1/people/${bea}`, { token: boss, body: { agentTier: 2 } })).json.person.agentTier, 2);
+  const asked = async (who, text) => {
+    const chat = (await api("POST", "/v1/chats", { token: who, body: {} })).json.chat;
+    await api("POST", `/v1/chats/${chat.id}/messages`, { token: who, body: { text } });
+    return notes(await waitFor(() => agent.sent().find(sent => words(sent) === text)));
+  };
+  assert.match(await asked(token, "where does the permit form stand"), /This person is a business owner\. .*Don't change code, push, merge or open pull requests/);
+  assert.doesNotMatch(await asked(boss, "where does the license form stand"), /is a business owner/);
+});
+
+test("a chat from when there were prototypes still opens; nothing serves its files, and they go when it is deleted", async () => {
+  const token = await pair("member", "Remy Regular");
+  const me = (await api("GET", "/v1/people", { token })).json.me;
+  const chat = (await api("POST", "/v1/chats", { token, body: { mode: "vibe" } })).json.chat;
+  assert.equal(chat.mode, undefined, "an old app build asking for one gets an ordinary chat");
+  const folder = "proto-abcdef012345678901", dir = path.join(dataDir, "prototypes", folder);
+  fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, "index.html"), "<h1>Refunds</h1>");
+  mod.mutateStateForTest(state => { Object.assign(state.chats[chat.id], { mode: "vibe", vibeFolder: folder, hosted: "server" }); assert.equal(state.chats[chat.id].userId, me); });
+  const old = await api("GET", `/v1/chats/${chat.id}`, { token });
+  assert.deepEqual([old.status, old.json.chat.mode, old.json.chat.previewUrl], [200, undefined, undefined]);
+  for (const address of [`/p/${folder}/`, `/p/${folder}/index.html`, "/a/servant/", "/review/abc"]) assert.equal((await fetch(base + address, { redirect: "manual" })).status, 404, address);
+  assert.equal((await api("GET", `/v1/chats/${chat.id}/prototype/shares`, { token })).status, 404);
+  assert.equal((await api("POST", `/v1/chats/${chat.id}/messages`, { token, body: { text: "and the one about refunds?" } })).status, 200, "it can be continued");
+  assert.equal(fs.existsSync(path.join(dir, "index.html")), true, "the files stay with the chat");
+  assert.equal((await api("DELETE", `/v1/chats/${chat.id}`, { token })).status, 200);
+  assert.equal(fs.existsSync(dir), false);
 });
 
 test("full access (default): @agent in a channel answers with the full agent", async () => {
@@ -2200,11 +2175,11 @@ test("agent tiers: new people have no agent; 1 tester, 2 business owner, 3 softw
     assert.equal((await api("PATCH", `/v1/people/${me.id}`, { token: boss, body: { agentTier: 1 } })).json.person.agentTier, 1);
     assert.equal((await api("POST", "/v1/chats", { token, body: {} })).status, 201);
     const t2 = await api("PATCH", `/v1/people/${me.id}`, { token: boss, body: { agentTier: 2 } });
-    assert.deepEqual([t2.json.person.agentTier, t2.json.person.vibeCoder], [2, true]);
-    assert.equal((await api("POST", "/v1/chats", { token, body: {} })).json.chat.mode, "vibe");
+    assert.equal(t2.json.person.agentTier, 2);
+    assert.equal((await api("POST", "/v1/chats", { token, body: {} })).json.chat.mode, undefined, "an ordinary chat");
     // 5 = product manager; a personal daily limit is one of a few steps, owners only, and null returns to the tier's.
     const t5 = await api("PATCH", `/v1/people/${me.id}`, { token: boss, body: { agentTier: 5 } });
-    assert.deepEqual([t5.status, t5.json.person.agentTier, t5.json.person.vibeCoder], [200, 5, false]);
+    assert.deepEqual([t5.status, t5.json.person.agentTier], [200, 5]);
     assert.equal((await api("PATCH", `/v1/people/${me.id}`, { token: boss, body: { agentTier: 6 } })).status, 400);
     assert.equal((await api("PATCH", `/v1/people/${me.id}`, { token, body: { tokenLimit: 20000000 } })).status, 403);
     assert.equal((await api("PATCH", `/v1/people/${me.id}`, { token: boss, body: { tokenLimit: 123 } })).status, 400);
@@ -2293,47 +2268,6 @@ test("ten wrong codes lock out pairing from that address; good pairings don't co
   assert.equal((await api("POST", "/v1/pair", { body: { terms: ACCEPT, code } })).status, 429);
 });
 
-
-test("prototypes are served by the server itself: sandboxed, public by link, nothing escapes the folder", async () => {
-  const dir = path.join(dataDir, "prototypes", "proto-abcdef012345678901");
-  fs.mkdirSync(path.join(dir, "sub"), { recursive: true });
-  fs.writeFileSync(path.join(dir, "index.html"), "<h1>Refunds</h1>");
-  fs.writeFileSync(path.join(dir, "sub", "page.css"), "body{}");
-  fs.writeFileSync(path.join(dataDir, "secret.txt"), "top secret");
-  fs.symlinkSync(path.join(dataDir, "secret.txt"), path.join(dir, "link.txt"));
-  const get = async (p, opts) => fetch(base + p, { redirect: "manual", ...opts });
-  const page = await get("/p/proto-abcdef012345678901/");
-  assert.equal(page.status, 200);
-  const html = await page.text();
-  assert.ok(html.startsWith("<h1>Refunds</h1>") && html.includes("data-servant-hmr"), "pages carry the live-reload script");
-  assert.match(page.headers.get("content-type"), /text\/html/);
-  assert.match(page.headers.get("content-security-policy"), /^sandbox /, "the page can't reach this server's API or storage");
-  assert.equal((await get("/p/proto-abcdef012345678901/sub/page.css")).headers.get("content-type"), "text/css; charset=utf-8");
-  const slash = await get("/p/proto-abcdef012345678901");
-  assert.equal(slash.status, 301);
-  assert.equal(slash.headers.get("location"), "/p/proto-abcdef012345678901/");
-  for (const bad of ["/p/proto-abcdef012345678901/link.txt", "/p/proto-abcdef012345678901/../secret.txt", "/p/proto-abcdef012345678901/%2e%2e/secret.txt", "/p/proto-abcdef012345678901/.hidden", "/p/", "/p/proto-nope-nope-nope/", "/p/..%2f/", "/p/UPPER/"]) assert.equal((await get(bad)).status, 404, bad);
-  assert.equal((await get("/p/proto-abcdef012345678901/", { method: "POST" })).status, 405);
-  assert.equal((await get("/p/proto-abcdef012345678901/", { method: "HEAD" })).status, 200);
-});
-
-test("prototype security: no indexing, no framing tricks, rate limit per visitor, files removed with the chat", async () => {
-  const folder = "proto-fedcba987654321012";
-  fs.mkdirSync(path.join(dataDir, "prototypes", folder), { recursive: true });
-  fs.writeFileSync(path.join(dataDir, "prototypes", folder, "index.html"), "<p>x</p>");
-  const ok = await fetch(`${base}/p/${folder}/`);
-  assert.equal(ok.headers.get("x-robots-tag"), "noindex, nofollow, noarchive");
-  assert.match(ok.headers.get("content-security-policy"), /form-action 'self'; base-uri 'self'/);
-  assert.equal(await (await fetch(`${base}/robots.txt`)).text(), "User-agent: *\nDisallow: /p/\nDisallow: /a/\nDisallow: /l/\nDisallow: /review/\n");
-  // 600 a minute per visitor, then a polite wait; another visitor is unaffected.
-  const { servePrototype, _resetLimits } = await import("./prototypes.mjs");
-  _resetLimits();
-  const run = (ip) => { let status; servePrototype({ method: "GET" }, { writeHead: (s) => { status = s; }, end() {} }, new URL(`http://x/p/${folder}/`), { dir: path.join(dataDir, "prototypes"), ip }); return status; };
-  for (let i = 0; i < 600; i++) assert.equal(run("1.1.1.1"), 200);
-  assert.equal(run("1.1.1.1"), 429);
-  assert.equal(run("2.2.2.2"), 200);
-  _resetLimits();
-});
 
 test("security: the email-code endpoint counts every request per visitor, and the join page keeps its address to itself", async () => {
   const src = fs.readFileSync(new URL("./server.mjs", import.meta.url), "utf8");

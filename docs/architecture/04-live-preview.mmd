@@ -1,0 +1,21 @@
+sequenceDiagram
+  autonumber
+  participant B as Person in the chat
+  participant S as Servant server
+  participant A as Agent
+  participant D as Development server on loopback
+  participant G as GitHub
+  B->>S: Prototype the app
+  S->>S: Make a git worktree on a branch of its own
+  S->>D: Start the project's app there
+  B->>S: Open the preview
+  S-->>B: /l/token/ address, for people who can read the chat
+  B->>S: Sandboxed page, no cookies
+  S->>D: Pass the request on, without the person's headers
+  D-->>B: The running app
+  B->>S: Comment on something, or edit it on the screen
+  S->>A: The same, as a message in the chat
+  A->>D: Changes the code, and the app reloads
+  B->>S: Merge
+  S->>S: Run the project's checks
+  S->>G: Push to main or open a pull request

@@ -13,7 +13,7 @@ import { createThemedStyles, pressedDim, radius, space, typography, useTheme } f
 // A live prototype's panel (docs/live-prototyping.md): the project's app, running from its development server in
 // this chat's own checkout, at phone size beside the conversation. It changes by itself a moment after the agent
 // saves a file. One toolbar holds everything: Comment and Edit (neither on means the app is simply used), a menu, and
-// the button that lands the work. Comments and edits work as they do in App preview (AppFrame.tsx); what they produce
+// the button that lands the work. Comments and edits come from the frame (AppFrame.tsx); what they produce
 // is sent as a message in this chat. The panel starts the development server when the chat is opened and shows how far along it
 // is; one that stopped for lack of use is started again with a button, not by a panel left open.
 // With `projectId` instead of a chat, it is the project's preview of local main: the app running from the server's own

@@ -6,7 +6,7 @@ import { AppIcon, type AppIconName } from "./AppIcon";
 import { ConversationKeyboardView } from "./ConversationKeyboardView";
 import { Composer } from "./Messaging";
 import { ProjectSheet } from "./ProjectSheet";
-import { choiceKey, choiceName, liveChoice, liveProjects, newChatOptions, pickable, remembered, resolveChoice, VIBE_CHOICE } from "../lib/new-chat-choice";
+import { choiceKey, choiceName, liveChoice, liveProjects, newChatOptions, remembered, resolveChoice } from "../lib/new-chat-choice";
 import { useWideLayout } from "../lib/layout";
 import { openNewChat } from "../lib/new-chat";
 import { useProjects } from "../lib/projects-store";
@@ -60,21 +60,20 @@ export function StartChat({ placeholder, draftKey, choice, onPick, person, onCle
   const [choosing, setChoosing] = useState(false);
   const [prototype, setPrototype] = useState(false);
   if (!account) return null;
-  // Someone who only builds prototypes has nothing to choose.
-  const about = projects?.vibeCoder ? VIBE_CHOICE : resolveChoice(projects, choice);
+  const about = resolveChoice(projects, choice);
   const canPrototype = !!about && liveProjects(projects).some(p => p.id === about);
   return <>
     <Composer placeholder={placeholder} draftKey={draftKey} autoFocus={wide || autoFocus} allowFileAttachments={false} allowDocuments
       onSend={async (text, files = []) => {
-        openNewChat(account, { ...(projects?.vibeCoder ? {} : newChatOptions(prototype && canPrototype ? liveChoice(about) : about)), ...(person ? { people: [person.id] } : {}) }, {}, "", { text, files }, replace);
+        openNewChat(account, { ...newChatOptions(prototype && canPrototype ? liveChoice(about) : about), ...(person ? { people: [person.id] } : {}) }, {}, "", { text, files }, replace);
         return true;
       }}
       chips={<>
         {person ? <Chip icon="people" label={`With ${person.name}`} spoken={`Shared with ${person.name}. Press to keep it to yourself`} on onPress={() => onClearPerson?.()} /> : null}
-        {onPick && about && !projects?.vibeCoder ? <Chip icon="project" label={choiceName(projects, about)} spoken={`About ${choiceName(projects, about)}. Change`} onPress={() => setChoosing(true)} /> : null}
+        {onPick && about ? <Chip icon="project" label={choiceName(projects, about)} spoken={`About ${choiceName(projects, about)}. Change`} onPress={() => setChoosing(true)} /> : null}
         {canPrototype ? <Chip icon="eye" label="Prototype the app" on={prototype} onPress={() => setPrototype(on => !on)} /> : null}
       </>} />
-    {choosing && projects ? <ProjectSheet visible projects={pickable(projects)} vibe={projects.vibe !== false} vibeLinks={projects.vibeLinks} selected={about} title="This chat is about"
+    {choosing && projects ? <ProjectSheet visible projects={projects.list} selected={about} title="This chat is about"
       onPick={next => { onPick?.(next); setChoosing(false); }} onClose={() => setChoosing(false)} /> : null}
   </>;
 }

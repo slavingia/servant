@@ -88,7 +88,6 @@ Nothing in Servant detects a malicious instruction in a page, file or message th
 - An owner's agent asks before it reads or changes files or GitHub, per project, exactly as a member's does. Being an owner grants nothing by itself.
 - An owner's request is decided by **another owner**. An owner can't allow their own, unless they are the only owner on the server (so a one-owner server is never locked out; that self-approval is on the record like any other decision).
 - The action log records the owner's calls as allowed, waiting or denied, the same words as for everyone else.
-- A reviewer's comment may start a checked owner's agent unattended, on the same terms as a member's ([prototype-reviews.md](../../prototype-reviews.md#when-the-agent-starts-by-itself)).
 
 With the setting off, the accepted risk stands: an injection in something an owner asks the agent to read acts with the owner's access, bounded by the network gate and the sandbox's closed folders when those are on, and logged as `allowed-owner`.
 

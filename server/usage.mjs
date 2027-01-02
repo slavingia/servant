@@ -20,7 +20,7 @@ export const AGENT = "mote", EARLIER_AGENT = "hermes";
 
 // Everyone but the owner may use up to this many tokens a day (server-local day).
 export const DAILY_TOKEN_LIMIT = 1_000_000;
-// Daily limits scale with the agent tier (see agentTierOf): 1 tester, 2 business owner (prototypes), 3 software engineer, 4 researcher, 5 product manager.
+// Daily limits scale with the agent tier (see agentTierOf): 1 tester, 2 business owner, 3 software engineer, 4 researcher, 5 product manager.
 export const TIER_TOKEN_LIMITS = { 0: 0, 1: 1_000_000, 2: 5_000_000, 3: 20_000_000, 4: 5_000_000, 5: 5_000_000 };
 // An owner can give one person a different daily limit than their tier's: one of these steps (`tokenLimit` on the person).
 export const TOKEN_LIMIT_CHOICES = [1_000_000, 5_000_000, 20_000_000, 50_000_000];

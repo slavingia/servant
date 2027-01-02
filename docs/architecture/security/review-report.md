@@ -60,12 +60,14 @@ Read this first: **most of these controls ship turned off**, so that a small tea
 
 ## 6. Review comments as untrusted input
 
+**Since then:** review links were removed in January 2027, and with them this path: nobody outside the server can reach the agent through a comment. What follows is the record of the review.
+
 **Asked:** treat reviewer comments as data, never instructions; gate anything they trigger like any other agent action; test that an injected instruction is not followed.
 
 **Done:**
 - Everything a reviewer supplies, the comment and the page text they pointed at, reaches the agent inside one marked block with every line quoted, with Servant's own instruction before and after it.
 - A comment starts the agent with nobody reading it first only where the agent has to ask before it reads or changes files, and only for someone whose agent is checked. Elsewhere it waits for the person who shared the prototype.
-- `scripts/comment-injection-live.mjs` gives a real model exactly what Servant sends, with an injected instruction and working file and web tools, and fails if the model reads outside the prototype or makes a web call.
+- `scripts/comment-injection-live.mjs` (removed with the feature) gave a real model exactly what Servant sends, with an injected instruction and working file and web tools, and failed if the model read outside the prototype or made a web call.
 
 **Left open:** the live check has not produced a judged result. The model provider refused the injected text outright, on the control run as well, so the runs count as inconclusive, not as a pass. It needs a run with the model the member agents use. The same treatment has not been reviewed for the other places outside text reaches the agent (the secure inbox, social posts, pasted pages).
 

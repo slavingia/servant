@@ -3,23 +3,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { VIBE_PROJECT, accessOf, accessibleProjects, configureProjects, cleanLogin, cleanRepo, createProjectFiles, createProjectStore, expandPath, migrateFolders, needsMigration, newProject, projectInstructions, projectPeople, projectSharedWith, projectView, removeAccess, resolvePerson, setAccess, slugId } from "./projects.mjs";
+import { accessOf, accessibleProjects, cleanLogin, cleanRepo, createProjectFiles, createProjectStore, expandPath, migrateFolders, needsMigration, newProject, projectInstructions, projectPeople, projectSharedWith, projectView, removeAccess, resolvePerson, setAccess, slugId } from "./projects.mjs";
 
-test("a project made through the API can never take the reserved prototyping id", () => {
-  assert.equal(VIBE_PROJECT, "prototypes", "the default when config.json has no prototypesProject");
-  assert.equal(slugId("Prototypes"), "prototypes-2");
-  assert.equal(slugId("  PROTOTYPES!", new Set(["prototypes"])), "prototypes-2");
-  assert.equal(newProject({ name: "Prototypes", path: "~/" }, "usr_ana", new Set()).id, "prototypes-2");
-  assert.equal(slugId("Refund tracker"), "refund-tracker", "other names are unaffected");
-  // config.json prototypesProject moves the reservation; a bad id falls back to the default.
-  try {
-    assert.equal(configureProjects({ prototypesProject: "design-kit" }), "design-kit");
-    assert.equal(VIBE_PROJECT, "design-kit");
-    assert.equal(slugId("Design kit"), "design-kit-2");
-    assert.equal(slugId("Prototypes"), "prototypes", "the default id is free once another is configured");
-    assert.equal(configureProjects({ prototypesProject: "Not An Id!" }), "prototypes");
-  } finally { configureProjects({}); }
-  assert.equal(VIBE_PROJECT, "prototypes");
+test("a project's id comes from its name, and is its own", () => {
+  assert.equal(slugId("Refund tracker"), "refund-tracker");
+  assert.equal(slugId("  REFUND tracker!", new Set(["refund-tracker"])), "refund-tracker-2");
+  assert.equal(newProject({ name: "Prototypes", path: "~/" }, "usr_ana", new Set()).id, "prototypes", "no name is set aside any more");
 });
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "servant-projects-"));
@@ -56,22 +45,22 @@ test("projects.json: missing means no projects; saves are re-read, and so are ed
   assert.ok(fs.existsSync(configured.file));
 });
 
-test("the example file: three projects, GitHub logins mapped to people, unmapped ones shown as logins", () => {
+test("the example file: two projects, GitHub logins mapped to people, unmapped ones shown as logins", () => {
   const file = path.join(tmp(), "projects.json");
   fs.writeFileSync(file, JSON.stringify(example));
   const data = createProjectStore(file).read();
-  assert.deepEqual(data.projects.map(p => [p.id, p.workflow]), [["servant", "main"], ["prototypes", "main"], ["example-app", "pr"]]);
-  const app = data.projects[2];
+  assert.deepEqual(data.projects.map(p => [p.id, p.workflow]), [["servant", "main"], ["example-app", "pr"]]);
+  const app = data.projects[1];
   const people = projectPeople(app, users, data.people);
   assert.deepEqual(people.find(p => p.id === "usr_pat"), { key: "pat-example", id: "usr_pat", name: "Pat Tester", github: "pat-example", level: "merge", owner: true });
   assert.deepEqual(people.find(p => p.id === "usr_jo"), { key: "jo-park", id: "usr_jo", name: "Jo Park", github: "jo-park", level: "merge", owner: false });
   assert.deepEqual(people.find(p => p.key === "qa-bot"), { key: "qa-bot", name: "qa-bot", github: "qa-bot", level: "read", owner: false });
   assert.equal(people.length, 4);
   assert.equal(people[0].level, "merge", "sorted by level, merge first");
-  // Ana isn't in the example app project, so she doesn't see it (only Prototypes); Pat (admin) and Jo do.
-  assert.deepEqual(accessibleProjects(data, users.usr_ana, users).map(x => x.project.id), ["prototypes"]);
-  assert.deepEqual(accessibleProjects(data, users.usr_jo, users).map(x => x.project.id), ["servant", "prototypes", "example-app"]);
-  assert.equal(accessibleProjects(data, users.usr_pat, users).length, 3);
+  // Ana isn't in the example app project, so she doesn't see it; Pat (admin) and Jo do.
+  assert.deepEqual(accessibleProjects(data, users.usr_ana, users).map(x => x.project.id), []);
+  assert.deepEqual(accessibleProjects(data, users.usr_jo, users).map(x => x.project.id), ["servant", "example-app"]);
+  assert.equal(accessibleProjects(data, users.usr_pat, users).length, 2);
   // A bare display name is not a key (people pick their own names); only user ids and the admin's login map resolve.
   assert.equal(resolvePerson("jo park", users, {}).id, undefined);
   assert.equal(resolvePerson("Gone Person", users, {}).id, undefined);
@@ -112,7 +101,7 @@ test("access: merge includes write includes read; owners can edit and merge; adm
 
 test("what the agent is told: the workflow in plain words, the rules, and what the asker may do", () => {
   const data = createProjectStore((() => { const f = path.join(tmp(), "p.json"); fs.writeFileSync(f, JSON.stringify(example)); return f; })()).read();
-  const [servant, prototypes, app] = data.projects;
+  const [servant, app] = data.projects;
   const tell = (project, asker, extra = {}) => projectInstructions(project, { chat: { mode: undefined }, asker, level: accessOf(project, asker, users, data.people).level, files, full: true, ...extra });
   const main = tell(servant, users.usr_pat);
   assert.match(main, /project "Servant" \(The team chat app/);
@@ -136,25 +125,6 @@ test("what the agent is told: the workflow in plain words, the rules, and what t
   assert.match(notesOnly, /Instructions for this project, from the team:\nAudience: customers\./);
   assert.match(notesOnly, /"brief\.md" \(11 bytes\): \/files\/refunds\/fil_1/);
   assert.match(tell(plain, users.usr_ana, { full: false }), /File "brief\.md":\ninline text/, "restricted agents get small text files inline, never paths");
-  // Vibe coding: the prototype folder, the preview line, the project's rules, but no access line.
-  const vibe = projectInstructions(prototypes, { chat: { mode: "vibe", vibeFolder: "vibe-abc12345" }, asker: users.usr_ana, level: null, files, full: true });
-  assert.match(vibe, /prototyping session/);
-  assert.match(vibe, /PREVIEW: https:\/\/example-org\.github\.io\/prototypes\/vibe-abc12345\//);
-  assert.match(vibe, /- Prototyping chats work only inside their own folder\./);
-  assert.doesNotMatch(vibe, /on their behalf/);
-  // Prototypes hosted by the server: its own folder, no git, the link from the server.
-  const hosted = projectInstructions(prototypes, { chat: { mode: "vibe", vibeFolder: "proto-aaaa", hosted: "server" }, asker: users.usr_ana, level: null, files, full: true, prototypes: { dir: "/data/prototypes", url: "https://team.example.test/p/proto-aaaa/", kit: "/kit" } });
-  assert.match(hosted, /Build only inside \/data\/prototypes\/proto-aaaa\//);
-  assert.match(hosted, /\/kit\/components\/starter\.html/);
-  assert.match(hosted, /PREVIEW: https:\/\/team\.example\.test\/p\/proto-aaaa\/$/m);
-  assert.match(hosted, /nothing to commit, push or publish/);
-  assert.doesNotMatch(hosted, /git pull|github\.io|GitHub:/);
-  // Owner agents also copy it to GitHub Pages as the backup and give both links.
-  const backed = projectInstructions(prototypes, { chat: { mode: "vibe", vibeFolder: "proto-aaaa", hosted: "server" }, asker: users.usr_ana, level: null, files, full: true, prototypes: { dir: "/data/prototypes", url: "https://team.example.test/p/proto-aaaa/", kit: "/kit", backup: true } });
-  assert.match(backed, /PREVIEW: https:\/\/team\.example\.test\/p\/proto-aaaa\/$/m);
-  assert.match(backed, /BACKUP: https:\/\/example-org\.github\.io\/prototypes\/proto-aaaa\/$/m);
-  assert.match(backed, /commit only that folder and push to main/);
-  assert.match(projectInstructions(prototypes, { chat: { mode: "vibe", vibeFolder: "proto-aaaa", hosted: "server" }, asker: users.usr_ana, level: null, files, full: true, prototypes: { dir: "/d", url: "", kit: "/k" } }), /no public address/);
   assert.equal(projectInstructions(null, {}), "");
 });
 

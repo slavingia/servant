@@ -1,8 +1,8 @@
 # Access tokens
 
-A personal access token lets you use Servant from a script or a shell, without the app. It exists for one situation: a computer where nothing can be installed, so neither the app nor the MCP server can run there, but a shell can send web requests. With a token you can, from that shell, see the prototypes on your server, send one to people for review, and message your own agent and read its answer.
+A personal access token lets you use Servant from a script or a shell, without the app. It exists for one situation: a computer where nothing can be installed, so neither the app nor the MCP server can run there, but a shell can send web requests. With a token you can, from that shell, message your own agent and read its answer.
 
-A coding agent in that shell can do the same on your say-so ("send the refund prototype to Jo and Sam for review"): `GET /api/v1` on your server is a short guide written for it, with PowerShell examples.
+A coding agent in that shell can do the same on your say-so ("ask Servant to open an issue about the refund page"): `GET /api/v1` on your server is a short guide written for it, with PowerShell examples.
 
 ## Turning it on
 
@@ -53,37 +53,13 @@ Invoke-RestMethod "$Servant/me" -Headers $Headers
 | `GET /api/v1` | The guide. No token needed; it names nobody on the server. |
 | `GET /api/v1/me` | Who the token acts as. |
 | `GET /api/v1/openapi.json` | This API as an OpenAPI 3.1 document, to generate a client or check requests. No token needed; it names nobody. The guide's answer links to it with `Link: </api/v1/openapi.json>; rel="service-desc"`. |
-| `GET /api/v1/prototypes?q=words` | Prototypes you can see: yours, ones shared with everyone, and all of them if you own the server. |
-| `POST /api/v1/prototypes/<id>/shares` | `{ "emails": [...] }` or `{ "people": [{ "name", "email" }] }`, one to ten: sends each the review link ([prototype-reviews.md](prototype-reviews.md)) and returns, for each, the `link` and a `message` to paste. With `"invite": true` (owners), the person can also join the team from the review page. |
-| `GET /api/v1/work?q=words` | Everything you are working on with the agent: prototypes, the app previews of your projects, and your own agent chats. Each has a `kind` (`prototype`, `app` or `chat`), and `canShare`. |
-| `POST /api/v1/work/<id>/shares` | Send a prototype or a project's app preview for review. The same body and answer as for a prototype. |
-| `POST /api/v1/work` | `{ "project": "permits", "folder": "pages/permit-claim" }` puts a copy of a folder of a project on the server so it can be sent for review. See [A folder from a project](#a-folder-from-a-project). |
 | `POST /api/v1/agent` | `{ "text": "…" }` starts a new private chat with your agent. To follow up, send the `"chatId"` you were given: a new chat knows nothing of an earlier one, and the answer says so in `followUp`. Answers at once; the agent works in the background. With an `Idempotency-Key` header (1 to 255 visible ASCII characters; a new UUID per message), the same key sent again by the same person answers with the first `chatId` and `turnId`, `"replayed": true` and an `Idempotent-Replayed: true` header, and starts nothing; the same key with different text is `409 request_conflict`. A key lasts as long as its chat, and is kept only as a hash. Optional `"client"` (1 to 40 letters, digits, spaces, `.`, `-`, `_`) says what is sending it. Each message in `GET /api/v1/agent/<chatId>` has `via`: `access-token` or `app`. With `"structured": true`, the agent is asked to end its reply with a fenced `servant-result` JSON block, and the finished message in `GET /api/v1/agent/<chatId>` gets `result`: any of `summary`, `issues` (`[{ number, url }]`), `pullRequests` (`[{ number, url }]`), `branches`, `commits`, `tests` (`{ passed, failed, skipped, command }`), or `null` when the reply had no readable block. It is what the agent reported, not something Servant checked; links must be https, lists stop at 20, and the block also stays in `reply` (and shows in the app). |
 | `GET /api/v1/agent` | Your 20 most recent agent chats, newest first: how a later session finds the chat to continue. |
 | `GET /api/v1/agent/<chatId>` | Whether the agent is still working, and the messages with its replies. Each message has `createdAt`, `startedAt`, `updatedAt` and `finishedAt`. While a reply runs it also has `partial: true` (its `reply` so far is not the end), `activity` (the agent's current progress line) and `steps` (`[{ label, at }]`); the chat has `lastActivityAt` (when the running reply last changed) and `now` (the server's clock, to compare against). Step details such as the command being run stay in the app. One long command can be silent for minutes, so a quiet `lastActivityAt` is a hint, not proof, that a reply stalled. Add `?wait=N` (seconds, 0 to 60) to hold the answer until no reply is running or N seconds pass; the answer is the same either way, and `working` says which. One token can hold four waits at once; a fifth answers straight away. |
 
-### Sharing someone else's prototype
-
-A prototype is shared by the person who made it, or by a **server owner on their behalf**. The second is new with tokens and only there: an owner can say "send the prototype Pat is working on to these two people" without going through Pat. The share still belongs to Pat: it appears in Pat's share sheet, the reviewers' comments arrive in Pat's chat, and Pat can end it. The email says who sent the link. Someone who is not an owner can share only their own.
-
-### A message to copy, and inviting someone onto the server
-
-Each person the link was sent to comes back with the review `link` and a `message` ready to paste into a chat or an email of your own, beside the email Servant sent: "Hi Jo, I've shared the prototype "Refund tracker" with you for review: … It will ask you to confirm your email with a code…". A name, when given, is used to greet them there and in Servant's email; it is not kept. Both end with a footnote for someone who has never seen Servant: what it is, that reviewing needs no account or install, and, when they are invited too, what joining adds.
-
-The review link is returned only here, to the person who asked for it; the app's own share sheet never shows it. It shows the prototype to whoever opens it, as a prototype's own address always has; commenting as that person, and joining with their invite, still need the code sent to the address it was shared with.
-
-With `"invite": true`, a **server owner** also invites each person onto the server in the same request, for someone who has no account and may want more than the full-screen prototype. Names are required.
-
-It is still **one link**, and it opens on the prototype straight away. A box in the corner says they are invited: when they type the code emailed to them, right there, they can comment, and the page offers **Join <team>** for anyone who wants to go further. Because they already confirmed the address, joining puts that work email on their account without asking for a second code. The invite is single use, in their name, good for a week, and starts them as a member at the **Business owner** access level, with the owner who invited them deciding their entitlement requests. The message and the email say the invitation is waiting on that page; neither carries a join link, and the result says only `invited: true`. So nobody can join with a forwarded message: the invite is shown only to someone who confirmed the address it was sent to.
-
-No invite is made for an address a prototype can't be shared with, or for someone who is already a member (`alreadyMember`). Once it is used or out of date, the page stops offering it and the prototype stays open to review.
-
-Bringing people onto a server is an owner's job in the app (Invite people), and it is here: anyone else's token is refused `invite`.
-
 ## What a token can and can't do
 
-- It works **only at `/api/v1/`**. The app's own API (`/v1/`) does not accept it, even over the encrypted transport, and `/api/v1/` does not accept a device's credential. So a token cannot read or post in channels, direct messages or cases, cannot read anyone else's agent chats (not even an owner's token can), and cannot change people, projects, entitlements or settings.
-- The work list shows more than prototypes, because a prototype built in Servant is only one of the things people make with the agent. A project's **app preview** ([app-preview.md](app-preview.md)) is listed for everyone in the project and each person sends it as themselves, as in the app; an invitation to join does not go with it. A **chat** is listed only for its own person, with `canShare: false` and a `why`: work the agent did in a project's folder or repository (a page in a repository, a branch) is not on the server, so there is nothing a reviewer's link could open. Asking to share one answers `409 nothing_to_open` with the same words. To get comments on that work, publish its folder (below), build it as a prototype in Servant, or put the project's app preview on the server.
+- It works **only at `/api/v1/`**. The app's own API (`/v1/`) does not accept it, even over the encrypted transport, and `/api/v1/` does not accept a device's credential. So a token cannot read anyone else's chats (not even an owner's token can), and cannot change people, projects, entitlements or settings.
 - The agent is told where a message came from. Beside the line that names the account, a message sent with a token carries a note from Servant: it came through `/api/v1` with that person's token (by the token's name), not typed in the app, so a script or another agent they gave the token to may have written it, and what the sender calls itself (`client`), marked as its own words. The note gives nothing: the token still acts as the person, with their access. Scopes for a token (a token that can only read, say) are not here yet; they would need their own change.
 - A message to the agent runs as you, in a private chat of yours, under your access, entitlements and daily limit, like one typed in the app. It gets the same two checks: a credential in it is refused, and personal information gets a warning (send again with `"confirmPii": true`). Entitlements are still asked for and given in the app.
 - Each token has a number of requests a minute (`requestsPerMinute`, 60 unless set).
@@ -112,16 +88,6 @@ Nothing more is kept for the setup email: not the message, not the token, not th
 
 `node scripts/access-tokens-e2e.mjs` makes a token in the app in a browser against a temporary server, checks the email it sends, uses the token with `curl`, and saves captures to `docs/shots/access-tokens` (the email as sent is `email.txt`).
 
-## A folder from a project
+## Prototypes, before they were removed
 
-A page the agent built in a project's repository (a folder with an `index.html`) lives on the computer the project is on. A reviewer's link has nothing to open. `POST /api/v1/work` with the project and the folder copies that one folder to where the server serves prototypes, and from then on it is a prototype of yours: it has an address, a chat where reviewers' comments arrive, and it is sent with `POST /api/v1/work/<id>/shares` like any other.
-
-- **Who:** someone in the project, for themselves. Each person who publishes a folder gets their own copy.
-- **One folder, never the whole project.** The folder must be named and must be inside the project; a request with no folder is refused, even when the project's own folder has an `index.html`.
-- **What is copied:** plain files in that folder and the folders inside it. Never anything whose name starts with a dot (`.git`, `.env`), `node_modules`, or links, so nothing outside the folder comes along. A folder that is hidden, that is not inside the project, or that is a link leading out of it is refused.
-- **Limits:** 2,000 files, 200 MB in all, 25 MB a file. The folder needs an `index.html`.
-- **It is a copy as of now.** It does not follow the repository. Publish the same folder again to replace the copy; its address, its chat and the reviewers' links stay the same. Changes the agent makes in the prototype's chat change the copy, not the repository, and the next publish replaces them.
-- **Who can open it:** the same as any prototype on the server. Its address is long and unguessable, and a review link goes only to an address at a domain this server allows.
-- With records preservation on, a copy that is replaced is moved aside, not deleted.
-
-This is a change to what can leave the project's folder: before it, files in a project reached people outside only through the agent or through GitHub. Here a person in the project chooses one folder and the server shows a copy of it to the reviewers they name.
+A token could also list prototypes, send one to people for review, and put a copy of a project's folder on the server. Prototypes and review links were removed ([projects.md](projects.md#prototypes-before-they-were-removed)), and `/api/v1/prototypes` and `/api/v1/work` with them: they answer 404.

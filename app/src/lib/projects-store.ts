@@ -7,9 +7,7 @@ import { savedValue } from "./saved-copies";
 
 // The projects you're in, shared by the sidebar, Home, the Agent tab's picker and the project
 // page: one list, so a project made or renamed in one place shows up in the others right away.
-// vibeCoder: you only build prototypes; vibe: vibe coding is set up on this server.
-// vibeProject: the project Prototyping builds in, so pickers show it once; vibeLinks: where prototypes are served.
-export type Projects = { list: Project[]; vibeCoder: boolean; vibe: boolean; vibeProject?: string; vibeLinks?: { primary: string; backup: string } };
+export type Projects = { list: Project[] };
 type State = { who: string; loaded: Projects | null };
 let state: State = { who: "", loaded: null };
 const inflight = new Map<string, Promise<void>>();
@@ -39,7 +37,7 @@ export function refreshProjects(account: Account) {
     .then(r => {
       // Projects are read on every visit to Home and every few seconds on the Agent tab. The same projects
       // again are the same value, and nothing that shows them is drawn again.
-      const loaded = reuseEqual<Projects | null>(cache.get(who) ?? null, { list: r.projects, vibeCoder: r.vibeCoder, vibe: r.vibe, vibeProject: r.vibeProject, vibeLinks: r.vibeLinks })!;
+      const loaded = reuseEqual<Projects | null>(cache.get(who) ?? null, { list: r.projects })!;
       cache.set(who, loaded);
       firstAnswers.settle(who);
       keep(who, loaded);

@@ -62,7 +62,7 @@ export function ChatList({ title: heading }: { title: string }) {
   const [shared, setShared] = useState<Chat[]>(() => savedChats.get()?.others ?? []);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
-  // The projects you're in (docs/projects.md); vibeCoder means every chat builds a prototype.
+  // The projects you're in (docs/projects.md).
   const projects = useProjects();
   const wide = useWideLayout();
   // Like the DM tab: Active and Archived. Only you archive a conversation.
@@ -265,7 +265,7 @@ export function ChatList({ title: heading }: { title: string }) {
           ) : (
             <View style={styles.empty}>
               <Text accessibilityRole="header" style={styles.emptyTitle}>No conversations yet</Text>
-              <Button label={projects?.vibeCoder ? "Start prototyping" : "New chat"} onPress={() => start()} style={styles.emptyAction} />
+              <Button label="New chat" onPress={() => start()} style={styles.emptyAction} />
             </View>
           )
         }
@@ -310,7 +310,7 @@ export function ChatList({ title: heading }: { title: string }) {
                     <Text style={[styles.rowTitle, styles.readTitle]}>{title}</Text>
                     <Text style={styles.rowWhen}>{when(item.updatedAt)}</Text>
                   </View>
-                  {item.mode === "vibe" || item.project ? <Text style={styles.projectTag}>{[item.project?.name, item.mode === "vibe" ? "Prototyping" : null].filter(Boolean).join(" · ")}</Text> : null}
+                  {item.project ? <Text style={styles.projectTag}>{item.project.name}</Text> : null}
                   <Text style={styles.preview}>Waiting to send</Text>
                 </View>
               </Pressable>
@@ -341,7 +341,7 @@ export function ChatList({ title: heading }: { title: string }) {
                       <Text style={[styles.rowTitle, styles.readTitle, unread > 0 && styles.unreadTitle]}>{title}</Text>
                       <Text style={[styles.rowWhen, unread > 0 && styles.unreadWhen]}>{when(item.updatedAt)}</Text>
                     </View>
-                    {item.mode === "vibe" || item.project ? <Text style={styles.projectTag}>{[item.project?.name, item.mode === "vibe" ? "Prototyping" : null].filter(Boolean).join(" · ")}</Text> : null}
+                    {item.project ? <Text style={styles.projectTag}>{item.project.name}</Text> : null}
                     <View style={styles.rowTop}>
                       {activeAgentTurn(item.latestTurn) ? <View style={styles.turnLive}>{item.latestTurn!.status === 'running'
                           ? <View style={styles.turnLine}>

@@ -5,7 +5,7 @@ export type AgentRole = { tier: number; label: string; hint: string };
 export const AGENT_ROLES: AgentRole[] = [
   { tier: 0, label: "No agent", hint: "" },
   { tier: 1, label: "Tester", hint: "File GitHub issues only" },
-  { tier: 2, label: "Business owner", hint: "Build prototypes only" },
+  { tier: 2, label: "Business owner", hint: "Questions and writing; no code changes" },
   { tier: 5, label: "Product manager", hint: "GitHub issues and research; no code changes" },
   { tier: 4, label: "User researcher", hint: "Web and skills; no GitHub, files or commands" },
   { tier: 3, label: "Software engineer", hint: "Full access" },

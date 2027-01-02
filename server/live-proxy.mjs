@@ -6,10 +6,10 @@
 //   /<path>?__l=<token>      the page itself, after its script has put the address back to the plain path the
 //                            app's router expects. A reload asks for this, and is still ours by its token.
 // The token is the whole permission (live-prototypes.mjs makes and checks them): nothing here reads a cookie or a
-// header to decide who is asking. Pages are served sandboxed, with no origin, like prototypes and app previews.
+// header to decide who is asking. Pages are served sandboxed, with no origin.
 import http from "node:http";
 import net from "node:net";
-import { BRIDGE, SHIM as STORAGE } from "./app-preview.mjs";
+import { BRIDGE, SHIM as STORAGE } from "./preview-bridge.mjs";
 
 export const LIVE_TOKEN = /^[a-f0-9]{32}$/;
 const PAGE_LIMIT = 20 * 1024 * 1024;

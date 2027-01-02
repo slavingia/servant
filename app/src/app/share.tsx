@@ -102,7 +102,7 @@ export default function ShareScreen() {
   const projectId = picked ? picked.id : defaultShareProject(projects, remembered);
   const projectName = projectId ? projects?.list.find(project => project.id === projectId)?.name ?? "Project" : "No project";
   const toLastChat = continueLast && !!lastChat;
-  const showProject = projects !== null && !projects.vibeCoder && !toLastChat;
+  const showProject = projects !== null && !toLastChat;
   const target: ShareTarget = toLastChat ? { kind: "chat", id: lastChat.id, title: lastChat.title } : { kind: "new", projectId };
   const empty = content !== null && !content.files.length && !content.text && !message.trim();
   // The files that can't go and why (each on its card), and the line beside a Send that waits for them to be removed.
@@ -239,7 +239,7 @@ export default function ShareScreen() {
           </>
         )}
       </ScrollView>
-      {choosing && projects ? <ProjectSheet visible projects={projects.list} vibe={false} selected={projectId} title="Send to" onPick={id => { setPicked({ id }); setChoosing(false); setError(null); }} onClose={() => setChoosing(false)} /> : null}
+      {choosing && projects ? <ProjectSheet visible projects={projects.list} selected={projectId} title="Send to" onPick={id => { setPicked({ id }); setChoosing(false); setError(null); }} onClose={() => setChoosing(false)} /> : null}
     </KeyboardAvoidingView>
   );
 }

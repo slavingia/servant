@@ -1,6 +1,5 @@
 {
   "color": {
-    "app/chat/[id].tsx": 2,
     "app/scan.tsx": 2,
     "components/ApproveFromPhone.tsx": 3,
     "components/Attachments.tsx": 2,

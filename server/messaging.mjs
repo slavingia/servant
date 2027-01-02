@@ -1404,7 +1404,7 @@ export function createMessaging({ file, users, agentName, managerOf = () => null
       expirePresence();
       const list = Object.values(users())
         // managerId: who decides this person's entitlement requests (docs/entitlements.md); the People list draws the chart from it.
-        .map((u) => ({ ...person(u.id), owner: u.role === "owner", agentTier: agentTierOf(u), ...(managerOf(u) ? { managerId: managerOf(u) } : {}), ...(u.vibeCoder ? { vibeCoder: true } : {}), ...(u.tokenLimit ? { tokenLimit: u.tokenLimit } : {}), ...(u.unlimitedTokens ? { unlimitedTokens: true } : {}),
+        .map((u) => ({ ...person(u.id), owner: u.role === "owner", agentTier: agentTierOf(u), ...(managerOf(u) ? { managerId: managerOf(u) } : {}), ...(u.tokenLimit ? { tokenLimit: u.tokenLimit } : {}), ...(u.unlimitedTokens ? { unlimitedTokens: true } : {}),
           // Work email and whether it was proven by a code: owners only, and only when this server checks email at all.
           ...(user.role === "owner" && emailChecks() ? { email: u.email || null, emailVerified: !!(u.email && u.emailVerifiedAt) } : {}) }))
         .sort((a, b) => a.name.localeCompare(b.name));

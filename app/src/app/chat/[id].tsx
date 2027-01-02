@@ -1,13 +1,9 @@
 import { Radio } from "../../components/Radio";
-import { PrototypeReviewSheet } from "../../components/PrototypeReviewSheet";
-import { commentBy, commentCount, numberedComments, pageOf, pinsOn, waitingComments, type PinnedComment } from "../../lib/prototype-reviews";
-import { ReviewComments } from "../../components/ReviewComments";
 import { FlashList } from "@shopify/flash-list";
 import { RECYCLING_CONVERSATION_LIST, listOrder } from "../../lib/conversation-list";
-import { createElement, memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, AppState, FlatList, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { router, Stack, useLocalSearchParams } from "expo-router";
-import * as WebBrowser from "expo-web-browser";
 import { randomUUID } from "expo-crypto";
 import { ConversationKeyboardView } from "../../components/ConversationKeyboardView";
 import { Avatar, Composer, when } from "../../components/Messaging";
@@ -51,12 +47,12 @@ import { newRequestId, offlineSends, type WaitingMessage } from "../../lib/offli
 import { waitingFileId } from "../../lib/offline-files";
 import { scopeOf, useWaitingForAgent, waitWithFiles } from "../../lib/use-offline-sends";
 import { isUnreachable } from "../../lib/unreachable";
-import { api, sendMessage, ServerError, uploadPost, type Account, type Chat, type LiveState, type Person, type Project, type Message, type PrototypeChanges, type Upload } from "../../lib/server";
+import { api, sendMessage, ServerError, uploadPost, type Account, type Chat, type LiveState, type Person, type Project, type Message, type Upload } from "../../lib/server";
 import { useSession } from "../../lib/session";
 import { anyTalk, useFeatures } from "../../lib/features";
 import { useLiveActions } from "../../lib/live";
 import { useProjects } from "../../lib/projects-store";
-import { VIBE_CHOICE, canonical, choiceKey, lastChatKey, choiceName, liveChoice, liveProjects, needsNewChat, newChatOptions, pickable, remembered } from "../../lib/new-chat-choice";
+import { choiceKey, lastChatKey, choiceName, liveChoice, liveProjects, needsNewChat, newChatOptions, remembered } from "../../lib/new-chat-choice";
 import { getItem, setItem } from "../../lib/storage";
 import { forwardTitle, parseForward, type ForwardCard } from "../../lib/forward";
 import { AppIcon, type AppIconName } from "../../components/AppIcon";
@@ -157,106 +153,10 @@ function chatHeader(links: HeaderLink[], tint: string) {
       </View> };
 }
 
-// Prototyping: the latest prototype opens in the in-app browser.
-export function openPreview(url: string) {
-  // A fresh query string each time skips cached copies of the last publish.
-  const fresh = `${url}${url.includes("?") ? "&" : "?"}v=${Date.now()}`;
-  if (Platform.OS === "web") { window.open(fresh, "_blank", "noopener"); return; }
-  void WebBrowser.openBrowserAsync(fresh, { presentationStyle: WebBrowser.WebBrowserPresentationStyle.PAGE_SHEET, dismissButtonStyle: "done" }).catch(() => {});
-}
+// Replies from before prototypes were removed can end with "PREVIEW: <address>". The page is gone, so the line is not shown.
+const withoutOldPreview = (text: string) => text.replace(/(?:^|\n)PREVIEW:\s*https?:\/\/\S+\s*$/, "").trimEnd();
 
-// Wide windows (browser, Mac) show the preview beside the chat; phones open it full screen.
-// Native builds shipped before react-native-webview existed lack the module, so fall back to the full-screen sheet.
-let NativeWebView: any = null;
-// eslint-disable-next-line @typescript-eslint/no-require-imports -- the module is missing in older builds, so it cannot be a static import
-if (Platform.OS !== "web") { try { NativeWebView = require("react-native-webview").WebView; } catch { NativeWebView = null; } }
-export const canSplitPreview = Platform.OS === "web" || !!NativeWebView;
-
-// Edit mode: the page gets a small editor (tap text to change it; color, size, spacing; undo; save). The page is
-// sandboxed, so it hands its changes (words before and after, styles per element) to us and we save it through the signed-in API.
-export const editUrl = (url: string, version: number, editing: boolean, reviewing = false) => `${url}${url.includes("?") ? "&" : "?"}v=${version}${editing ? "&edit=1" : reviewing ? "&review=1" : ""}`;
-
-function PreviewPane({ url, version, stacked, onSave, onShare, comments = [] }: { /** Share this prototype with a business owner: only in a prototyping chat of your own. */ onShare?: () => void; /** What business owners said about this prototype, numbered (prototype-reviews.ts). */ comments?: PinnedComment[]; url: string; version: number; stacked: boolean; onSave?: (path: string, changes: PrototypeChanges) => Promise<{ missed?: string[] }> }) {
-  const styles = useStyles();
-  const [editing, setEditing] = useState(false);
-  // Comments: the prototype shows a numbered pin where each was made; pressing one shows what was said.
-  const [reviewing, setReviewing] = useState(false);
-  const [picked, setPicked] = useState<string | null>(null);
-  const shown = reviewing && !editing && comments.length > 0;
-  const chosen = shown ? comments.find(c => c.id === picked) ?? null : null;
-  // A state ref (not useRef): the frame is set once it mounts and read only in handlers.
-  const [frame, setFrame] = useState<any>(null);
-  const src = editUrl(url, version, editing, shown);
-  const reply = useCallback((result: { ok: boolean; message?: string; missed?: string[] }) => {
-    const msg = { servant: "prototype-saved", ...result };
-    if (Platform.OS === "web") frame?.contentWindow?.postMessage(JSON.stringify(msg), "*");
-    else frame?.injectJavaScript(`window.__servantSaved && window.__servantSaved(${JSON.stringify(msg)}); true;`);
-  }, [frame]);
-  const handle = useCallback((raw: unknown) => {
-    let d: any = raw;
-    try { d = typeof raw === "string" ? JSON.parse(raw) : raw; } catch { return; }
-    if (d && d.servant === "prototype-review") {
-      // The page in the frame says it is ready (draw its pins) or that a pin was pressed (show that comment).
-      if (d.type === "pin" && typeof d.id === "string") setPicked(d.id);
-      if (d.type === "ready") {
-        const msg = JSON.stringify({ servant: "prototype-pins", pins: pinsOn(comments, pageOf(String(d.page || ""))) });
-        if (Platform.OS === "web") frame?.contentWindow?.postMessage(msg, "*");
-        else frame?.injectJavaScript(`window.postMessage(${JSON.stringify(msg)}, "*"); true;`);
-      }
-      return;
-    }
-    if (!d || d.servant !== "prototype-save" || !onSave) return;
-    onSave(String(d.path || ""), { edits: Array.isArray(d.edits) ? d.edits : [], styles: Array.isArray(d.styles) ? d.styles : [] }).then((r) => reply({ ok: true, missed: r.missed }), (e) => reply({ ok: false, message: e instanceof ServerError ? e.message : "Couldn't save. Try again" }));
-  }, [onSave, reply, comments, frame]);
-  useEffect(() => {
-    if (Platform.OS !== "web" || (!editing && !shown)) return;
-    const listen = (e: MessageEvent) => { if (e.source && e.source === frame?.contentWindow) handle(e.data); };
-    window.addEventListener("message", listen);
-    return () => window.removeEventListener("message", listen);
-  }, [editing, shown, handle, frame]);
-  return <View testID="preview-pane" style={[styles.previewPane, stacked && styles.previewPaneStacked]}>
-    <View style={styles.previewBar}>
-      <Text accessibilityRole="header" style={[styles.turnLabel, styles.turnCopy]}>{editing ? "Editing" : "Preview"}</Text>
-      {comments.length && !editing ? <Pressable testID="preview-comments" accessibilityRole="button" accessibilityState={{ selected: shown }} aria-pressed={shown} accessibilityLabel={shown ? "Hide comments" : `Show ${commentCount(comments.length)} on the prototype`} onPress={() => { setReviewing(v => !v); setPicked(null); }} style={styles.previewBarLink}>
-        <Text style={styles.headerLinkText}>{shown ? "Hide comments" : commentCount(comments.length)}</Text>
-      </Pressable> : null}
-      {/* Sharing sits with the prototype, not only under the chat's options: on a phone the prototype's own menu
-          (the browser's, once it is opened full screen) is the first place people look, and it can't list this. */}
-      {onShare && !editing ? <Pressable testID="preview-share-prototype" accessibilityRole="button" accessibilityLabel="Share with a business owner" onPress={onShare} style={({ pressed }) => [styles.previewBarLink, pressed && pressedDim]}>
-        <Text style={styles.headerLinkText}>Share</Text>
-      </Pressable> : null}
-      {onSave ? <Pressable testID="edit-preview" accessibilityRole="button" accessibilityLabel={editing ? "Done editing" : "Edit the words and styles"} onPress={() => setEditing(e => !e)} style={({ pressed }) => [styles.previewBarLink, pressed && pressedDim]}>
-        <Text style={styles.headerLinkText}>{editing ? "Done" : "Edit"}</Text>
-      </Pressable> : null}
-      <Pressable accessibilityRole="button" accessibilityLabel={Platform.OS === "web" ? "Open preview in a new tab" : "Open preview full screen"} onPress={() => openPreview(url)} style={({ pressed }) => [styles.previewBarLink, pressed && pressedDim]}>
-        <Text style={styles.headerLinkText}>{Platform.OS === "web" ? "Open" : "Full screen"}</Text>
-      </Pressable>
-    </View>
-    {chosen ? <View testID="preview-comment" accessibilityLiveRegion="polite" style={styles.previewComment}>
-      <Text style={styles.turnLabel}>{`Comment ${chosen.n}`}</Text>
-      <Text style={styles.previewCommentText}>{chosen.text}</Text>
-      <Text style={styles.turnDetail}>{commentBy(chosen)}</Text>
-    </View> : shown ? <Text style={[styles.turnDetail, styles.previewComment]}>Press a numbered pin to read the comment.</Text> : null}
-    {Platform.OS !== "web" ? <NativeWebView ref={setFrame} key={src} source={{ uri: src }} style={{ flex: 1, backgroundColor: "#FFFFFF" }} startInLoadingState setSupportMultipleWindows={false} onMessage={(e: { nativeEvent: { data: string } }) => handle(e.nativeEvent.data)} />
-    : createElement("iframe", { ref: setFrame, key: src, src, title: "Preview", style: { flex: 1, width: "100%", height: "100%", border: 0, backgroundColor: "#FFFFFF" }, sandbox: "allow-scripts allow-same-origin allow-forms allow-popups" })}
-  </View>;
-}
-
-// A "PREVIEW: <url>" line in a reply: the preview pane shows it, so the line is hidden. Where there is
-// no pane (no web view), it becomes a button that opens the page.
-function ReplyText({ text, failed }: { text: string; failed?: boolean }) {
-  const styles = useStyles();
-  const match = text.match(/(?:^|\n)PREVIEW:\s*(https?:\/\/\S+)\s*$/);
-  if (!match) return <MessageText inMenuBubble text={text} failed={failed} />;
-  const body = text.slice(0, match.index).trimEnd();
-  return <View>
-    {body ? <MessageText inMenuBubble text={body} failed={failed} /> : null}
-    {canSplitPreview ? null : <Button label="Open preview" compact onPress={() => openPreview(match[1]!)} style={styles.previewInline} />}
-  </View>;
-}
-
-// Header "•••": the chat's name, project and files. Who is in it is behind the faces beside this (SharePanel.tsx).
-function OptionsSheet({ id, title, onRename, projectId, onProject, onClose, onLeave, onReview }: { /** A prototyping chat of your own: share its prototype with a business owner. */ onReview?: () => void; /** Your own chat: its name and project are yours to change. */ onRename?: (title: string) => void; id: string; title: string; projectId: string | null; onProject: (projectId: string | null) => void; /** You were added to it. */ onLeave?: () => Promise<void>; onClose: () => void }) {
+function OptionsSheet({ id, title, onRename, projectId, onProject, onClose, onLeave }: { /** Your own chat: its name and project are yours to change. */ onRename?: (title: string) => void; id: string; title: string; projectId: string | null; onProject: (projectId: string | null) => void; /** You were added to it. */ onLeave?: () => Promise<void>; onClose: () => void }) {
   const styles = useStyles();
   const { colors } = useTheme();
   const { account } = useSession();
@@ -319,7 +219,6 @@ function OptionsSheet({ id, title, onRename, projectId, onProject, onClose, onLe
             </Radio>)}
           </View> : null}
         </> : null}
-        {onReview ? <Pressable testID="share-prototype" accessibilityRole="button" onPress={onReview} style={({ pressed }) => [styles.menuAction, pressed && pressedDim]}><Text style={styles.menuActionText}>Share with a business owner</Text></Pressable> : null}
         <Pressable testID="open-files" accessibilityRole="button" onPress={() => { onClose(); router.push({ pathname: "/files", params: { kind: "chat", id, title } }); }} style={({ pressed }) => [styles.menuAction, pressed && pressedDim]}><Text style={styles.menuActionText}>Files</Text></Pressable>
         <Pressable testID="export-chat" accessibilityRole="button" accessibilityHint="Saves the whole chat as a Word document you can send to someone" accessibilityState={{ busy: exporting, disabled: exporting }} disabled={exporting} onPress={() => void exportWord()} style={({ pressed }) => [styles.menuAction, styles.projectLine, pressed && pressedDim]}>
           <Text style={styles.menuActionText}>Export as Word document</Text>
@@ -396,19 +295,12 @@ function ChatConversation({ account, theirs }: { account: Account; /** Someone e
   // The answer to a command like /help: shown plainly, not as an error. Tap it to dismiss.
   const [commandNote, setCommandNote] = useState<string | null>(null);
   const [heading, setHeading] = useState(title && title !== "New chat" ? title : kept?.info?.title || "New chat");
-  // The full agent takes any file, so a ZIP of a prototype can be hosted.
   const [showTitle, setShowTitle] = useState(false);
   const [forwarding, setForwarding] = useState<ForwardTarget | null>(null);
   const features = useFeatures();
   const [options, setOptions] = useState(false);
   const [sharing, setSharing] = useState(false);
-  // The sheet for sharing this chat's prototype with a business owner (PrototypeReviewSheet).
-  const [reviewing, setReviewing] = useState(false);
   const [projectId, setProjectId] = useState<string | null>(kept?.info?.projectId ?? null);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(kept?.info?.mode === "vibe" && kept.info.previewUrl ? kept.info.previewUrl : null);
-  // What this chat is about, changeable until the first message is sent. Prototyping is set when a
-  // chat is made, so switching to or from it starts a fresh chat in place of this empty one.
-  const [vibe, setVibe] = useState(kept?.info?.mode === "vibe");
   // A live prototype (docs/live-prototyping.md): the project's app runs beside the chat while it is open, and is
   // gone once the work is merged or discarded. On a phone the app and the chat are two tabs of this screen.
   const [liveMode, setLiveMode] = useState<"open" | "merging" | "merged" | "discarded" | null>(kept?.info?.mode === "live" ? kept.info.live?.status ?? "open" : null);
@@ -423,7 +315,7 @@ function ChatConversation({ account, theirs }: { account: Account; /** Someone e
   const [switching, setSwitching] = useState(false);
   const [aboutError, setAboutError] = useState<string | null>(null);
   const { width: winWidth } = useWindowDimensions();
-  // Portrait phones stack the preview above the chat; folds, tablets, landscape and wide windows put it beside.
+  // On a phone the app and the chat are two tabs; folds, tablets, landscape and wide windows show them side by side.
   const stacked = winWidth < 600;
   const wide = useWideLayout();
   // Links, pushes and the sidebar may open a chat without its title: read it from the server.
@@ -435,8 +327,6 @@ function ChatConversation({ account, theirs }: { account: Account; /** Someone e
     chatMade(account, id).then(() => peekChatLoad(account, id)?.info ?? api.chat(account, id)).then(c => {
       if (!live) return;
       learn(c);
-      setPreviewUrl(c.mode === "vibe" && c.previewUrl ? c.previewUrl : null);
-      setVibe(c.mode === "vibe");
       setLiveMode(c.mode === "live" ? c.live?.status ?? "open" : null);
     }).catch(() => {});
     return () => { live = false; };
@@ -1007,22 +897,6 @@ function ChatConversation({ account, theirs }: { account: Account; /** Someone e
   // ones held for after it sit below.
   const sentMeanwhile = useMemo(() => queuedBelow(waiting, [unstarted, turn]), [waiting, unstarted, turn]);
   // A finished reply's steps, fetched when its summary is opened.
-  // The preview is always shown once there is something to see (the agent has replied).
-  const previewOpen = !!previewUrl && canSplitPreview && (messages ?? []).some(m => m.role === "assistant" && !m.pending);
-  // What business owners said about this prototype: pins in the preview, and the ones still waiting above the
-  // message box. Read when the chat has a prototype, again after the share sheet closes, and every so often while
-  // the chat is open, since a comment can arrive at any time; a chat that isn't yours, or has no prototype on this
-  // server, simply has none.
-  const [reviewComments, setReviewComments] = useState<PinnedComment[]>([]);
-  const [reviewRead, setReviewRead] = useState(0);
-  useEffect(() => {
-    if (!previewUrl || readOnly || reviewing) return;
-    let live = true;
-    const read = () => api.prototypeShares(account, String(id)).then(r => { if (live) setReviewComments(numberedComments(r.shares)); }, () => { if (live) setReviewComments([]); });
-    void read();
-    const timer = setInterval(() => { if (AppState.currentState === "active") void read(); }, 20_000);
-    return () => { live = false; clearInterval(timer); };
-  }, [previewUrl, readOnly, reviewing, account, id, reviewRead]);
   // The app beside the chat, while the live prototype is being worked on and this build can show a page in a frame.
   const livePane = (liveMode === "open" || liveMode === "merging") && made && canShowAppFrame;
   // What a Merge or Discard came to is written in the chat by the server, not by a reply: when the panel sees one
@@ -1034,7 +908,6 @@ function ChatConversation({ account, theirs }: { account: Account; /** Someone e
     if (live.state === "merged" || live.state === "discarded") { setLiveMode(live.state); setLiveTab("chat"); }
     if ((was === "merging" && live.state !== "merging") || ((live.state === "merged" || live.state === "discarded") && was !== live.state)) void refreshNow.current(false, true);
   };
-  const savePrototype = (path: string, changes: PrototypeChanges) => api.savePrototype(account, String(id), path, changes);
   const loadSteps = useStableCallback((turnId: string) => api.agentTurn(account, String(id), turnId).then(found => found?.steps ?? []));
   const faces = info ? [...(info.author ? [info.author] : []), ...(info.members ?? [])].filter(p => p.id !== me.id) : [];
   const openShare = { label: "Share", icon: "addPerson" as const, testID: "open-share", accessibilityLabel: faces.length ? `Share. ${faces.length === 1 ? faces[0]!.name : `${faces.length} other people`} in this chat` : "Share", onPress: () => setSharing(true),
@@ -1086,14 +959,14 @@ function ChatConversation({ account, theirs }: { account: Account; /** Someone e
   ) : undefined;
   // With nothing typed, the Send button stops the reply. It is the only Stop on the screen besides /stop.
   const stoppable = !!turn?.canStop && activeAgentTurn(turn) && turn.status !== "stopping" && !actionBusy;
-  const about = vibe ? VIBE_CHOICE : liveMode && projectId ? liveChoice(projectId) : projectId;
+  const about = liveMode && projectId ? liveChoice(projectId) : projectId;
   const aboutName = choiceName(projects, about);
   // Nothing sent yet: the choice sits right above the message box, and goes once the first message is on its way.
   const fresh = messages !== null && messages.length === 0 && !loadError && !firstRow && !turn && waiting.length === 0;
-  const showAbout = fresh && !!projects && !projects.vibeCoder;
+  const showAbout = fresh && !!projects;
   const pickAbout = async (choice: string | null) => {
     setChoosing(false);
-    const next = canonical(projects, choice);
+    const next = choice;
     if (next === about || switching) return;
     setSwitching(true);
     setAboutError(null);
@@ -1132,11 +1005,9 @@ function ChatConversation({ account, theirs }: { account: Account; /** Someone e
       <Stack.Screen options={{ title: heading, headerTitle: titleButton(showTitle, setShowTitle, headerLinks.length, project), ...chatHeader(headerLinks, colors.ink) }} />
       {showTitle ? <FullTitle title={heading} onClose={() => setShowTitle(false)} /> : null}
       {options ? <OptionsSheet id={String(id)} title={heading} onRename={readOnly ? undefined : renamed} projectId={projectId} onProject={next => { setProjectId(next); refreshInfo(); }} onClose={() => setOptions(false)}
-        onLeave={readOnly && info?.members?.some(m => m.id === me.id) ? async () => { await api.leaveChat(account, String(id)); forgetChat(account, String(id)); void refreshAgent(); void loadChats(account).catch(() => {}); router.replace("/agent"); } : undefined}
-        onReview={previewUrl && !readOnly ? () => { setOptions(false); setReviewing(true); } : undefined} /> : null}
+        onLeave={readOnly && info?.members?.some(m => m.id === me.id) ? async () => { await api.leaveChat(account, String(id)); forgetChat(account, String(id)); void refreshAgent(); void loadChats(account).catch(() => {}); router.replace("/agent"); } : undefined} /> : null}
       {sharing && info ? <SharePanel account={account} chat={{ ...info, title: heading, ...(projectId ? { projectId } : {}) }} people={everyone} project={project} onChange={learn} onClose={() => setSharing(false)} /> : null}
-      {reviewing ? <PrototypeReviewSheet account={account} chatId={String(id)} title={heading} onClose={() => setReviewing(false)} /> : null}
-      {choosing && projects ? <ProjectSheet visible projects={pickable(projects)} vibe={projects.vibe !== false} vibeLinks={projects.vibeLinks} live={liveProjects(projects)} selected={about} title="This chat is about" onPick={project => { void pickAbout(project); }} onClose={() => setChoosing(false)} /> : null}
+      {choosing && projects ? <ProjectSheet visible projects={projects.list} live={liveProjects(projects)} selected={about} title="This chat is about" onPick={project => { void pickAbout(project); }} onClose={() => setChoosing(false)} /> : null}
       {/* A live prototype on a phone: the app and the chat are two tabs, each with the whole screen. */}
       {livePane && stacked ? <View accessibilityRole="tablist" style={styles.liveTabs}>
         {(["chat", "preview"] as const).map(key => <Pressable key={key} testID={`live-tab-${key}`} accessibilityRole="tab" accessibilityState={{ selected: liveTab === key }} aria-selected={liveTab === key}
@@ -1144,8 +1015,8 @@ function ChatConversation({ account, theirs }: { account: Account; /** Someone e
           <Text style={[styles.liveTabText, liveTab === key && styles.liveTabTextOn]}>{key === "chat" ? "Chat" : "Preview"}</Text>
         </Pressable>)}
       </View> : null}
-      <View style={[styles.split, stacked && previewOpen && styles.splitStacked]}>
-      <View style={[styles.chatColumn, stacked && previewOpen && styles.chatColumnStacked, livePane && !stacked && (liveFull ? styles.chatBesideFull : styles.chatBesideLive), livePane && stacked && liveTab === "preview" && styles.liveHidden]}>
+      <View style={styles.split}>
+      <View style={[styles.chatColumn, livePane && !stacked && (liveFull ? styles.chatBesideFull : styles.chatBesideLive), livePane && stacked && liveTab === "preview" && styles.liveHidden]}>
       <ConversationKeyboardView>
         <View style={[styles.talk, wide && styles.column]}>
         {messages === null ? (
@@ -1198,7 +1069,7 @@ function ChatConversation({ account, theirs }: { account: Account; /** Someone e
         </View> : null}
         {showAbout ? <View style={styles.aboutRow}>
           <View style={styles.pills}>
-          <Pressable testID="chat-about" accessibilityRole="button" accessibilityLabel={`About: ${aboutName}`} accessibilityHint="Change what this chat is about: a project or prototyping"
+          <Pressable testID="chat-about" accessibilityRole="button" accessibilityLabel={`About: ${aboutName}`} accessibilityHint="Change what this chat is about: a project, or its app running beside the chat"
             accessibilityState={{ busy: switching, expanded: choosing }} aria-expanded={choosing} disabled={switching} onPress={() => setChoosing(true)}
             style={({ pressed }) => [styles.aboutTarget, pressed && { opacity: 0.7 }]}>
             <View style={styles.about}>
@@ -1210,9 +1081,6 @@ function ChatConversation({ account, theirs }: { account: Account; /** Someone e
           </View>
           {aboutError ? <Text accessibilityRole="alert" style={styles.aboutError}>{aboutError}</Text> : null}
         </View> : null}
-        {/* Reviewers' comments nobody has handed to Agent yet. Handing one over makes it a message in this chat. */}
-        {!readOnly && messages !== null ? <ReviewComments account={account} chatId={String(id)} comments={waitingComments(reviewComments)}
-          onAsked={() => { setReviewRead(n => n + 1); void refreshTurns(); setTimeout(() => { if (mounted.current) void refreshTurns(); }, 900); }} /> : null}
         {messages !== null && !loadError ? <>{canWrite ? <Composer key={boxes} draftKey={`chat:${id}`} autoFocus={compose === "1"} commands={{ channel: false, agent: true }} placeholder={pendingForward ? "Message (optional)" : !withOthers ? "Message the agent" : answers ? "Ask the agent, or @ someone" : "Message people here"} onSend={write} allowFileAttachments={false} allowDocuments canSendEmpty={!!pendingForward}
           members={here} me={me.id} mentionAgent={withOthers} onTyping={withOthers ? setTyped : undefined} chips={withOthers && !pendingForward ? <AnswersChip on={answers} onPress={flipAnswers} /> : undefined}
           holdToQueue={answers && (busy || activeAgentTurn(turn))} onStop={stoppable ? () => { void stop(); } : undefined} />
@@ -1220,7 +1088,6 @@ function ChatConversation({ account, theirs }: { account: Account; /** Someone e
         </View>
       </ConversationKeyboardView>
       </View>
-      {previewOpen && previewUrl && canSplitPreview ? <PreviewPane url={previewUrl} version={0} stacked={stacked} onSave={readOnly ? undefined : savePrototype} onShare={readOnly ? undefined : () => setReviewing(true)} comments={reviewComments} /> : null}
       {livePane ? <LivePreview account={account} chatId={String(id)} stacked={stacked} readOnly={!canWrite} hidden={stacked && liveTab === "chat"}
         onAsk={text => { void send(text); }} onState={liveChanged} onSize={onLiveSize} /> : null}
       </View>
@@ -1288,7 +1155,7 @@ const ChatRow = memo(function ChatRow({ item, chatId, me, starter, names, wide, 
         {working && turn?.by ? <Text style={styles.time}>answering {turn.by.name.split(" ")[0]}</Text> : Number.isFinite(timestamp) ? <Text style={styles.time}>{when(timestamp)}</Text> : null}
       </View>
       {work ? <AgentWorked turn={work} load={loadSteps} settle={settle} /> : null}
-      {mine && !working ? (item.text || item.forwardPreview ? <View style={styles.said}><ForwardedText item={item} names={names} /></View> : null) : !working && item.text ? <ReplyText text={item.text} failed={item.failed} /> : null}
+      {mine && !working ? (item.text || item.forwardPreview ? <View style={styles.said}><ForwardedText item={item} names={names} /></View> : null) : !working && item.text ? <MessageText inMenuBubble text={withoutOldPreview(item.text)} failed={item.failed} /> : null}
       {!working && !item.failed ? tweetIds(item.text || "").map(id => <TweetEmbed key={id} id={id} />) : null}
       {!working && !item.failed ? mediaEmbeds(item.text || "").map(embed => <MediaEmbed key={embed.key} embed={embed} />) : null}
       {!working && item.attachments?.length ? <Attachments files={item.attachments} /> : null}
@@ -1442,7 +1309,6 @@ const useStyles = createThemedStyles(({ colors, controls }) => StyleSheet.create
   nameInput: { ...controls.input, marginBottom: space.sm },
   nameActions: { flexDirection: "row", justifyContent: "flex-end", gap: space.sm, paddingBottom: space.sm },
   fullTitleText: { ...typography.bodyStrong, flex: 1, minWidth: 0, color: colors.ink },
-  previewInline: { alignSelf: "flex-start", marginTop: space.xs },
   projectLine: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.sm },
   projectChoice: { minHeight: 44, paddingLeft: space.md, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   liveTabs: { flexDirection: "row", backgroundColor: colors.background, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
@@ -1455,18 +1321,7 @@ const useStyles = createThemedStyles(({ colors, controls }) => StyleSheet.create
   chatBesideFull: { flexGrow: 0, flexBasis: LIVE_CHAT_BESIDE_FULL },
   liveHidden: { display: "none" },
   split: { flex: 1, flexDirection: "row" },
-  splitStacked: { flexDirection: "column-reverse" },
-  // Phone: the page gets most of the height; the chat keeps room for the last replies and the composer.
-  chatColumnStacked: { flex: 1 },
-  previewPaneStacked: { flex: 2, minWidth: 0, borderLeftWidth: 0, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
   chatColumn: { flex: 1, minWidth: 0 },
-  previewPane: { flex: 1, minWidth: 320, borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: colors.line, backgroundColor: colors.surface },
-  previewBar: { flexDirection: "row", alignItems: "center", gap: space.sm, paddingLeft: space.side, paddingRight: space.side + space.xxs, minHeight: 44, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
-  // Text sits on the bar's right padding, in line with the header and message menus; the tap target stays 44.
-  previewBarLink: { minHeight: 44, minWidth: 44, alignItems: "flex-end", justifyContent: "center" },
-  previewComment: { paddingHorizontal: space.md, paddingVertical: space.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line, backgroundColor: colors.background },
-  previewCommentText: { ...typography.body, color: colors.ink },
-  headerLinkText: { ...typography.label, color: colors.blue, ...linkUnderline },
   shareError: { ...typography.meta, color: colors.red, marginTop: space.xxs },
   message: { flexDirection: "row", paddingHorizontal: space.side, paddingVertical: space.sm, gap: 10 },
   messageCopy: { flex: 1, minWidth: 0 },

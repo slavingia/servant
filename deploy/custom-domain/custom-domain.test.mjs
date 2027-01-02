@@ -15,10 +15,10 @@ test('the worker answers only under its key', async () => {
 });
 
 test('the worker forwards the public routes and nothing else', async () => {
-  for (const path of ['/health', '/join', '/v1/secure', '/v1/server', '/ota/manifest', '/p/abc/index.html', '/privacy']) {
+  for (const path of ['/health', '/join', '/v1/secure', '/v1/server', '/ota/manifest', '/l/abc/index.html', '/privacy']) {
     assert.equal((await ask(`/${KEY}${path}`)).status, 200, path);
   }
-  for (const path of ['/admin/releases', '/admin', '/ready', '/', '/v1', '/api/v1/me']) {
+  for (const path of ['/p/abc/index.html', '/a/example-app/', '/review/abc', '/admin/releases', '/admin', '/ready', '/', '/v1', '/api/v1/me']) {
     assert.equal((await ask(`/${KEY}${path}`)).status, 404, path);
   }
 });

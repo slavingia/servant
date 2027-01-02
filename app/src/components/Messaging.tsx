@@ -1071,7 +1071,7 @@ const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   // "Hold to queue" is about the Send button, so it sits against it.
   composerHintEnd: { textAlign: "right" },
   editingLabel: { ...typography.captionStrong, color: colors.muted, paddingTop: space.xs, paddingHorizontal: space.sm },
-  // In a browser the box grows with what is in it (up to maxHeight), so a message put there for you (App preview's
+  // In a browser the box grows with what is in it (up to maxHeight), so a message put there for you (a live preview's
   // asks, a forwarded quote) shows whole lines instead of one and a half.
   input: { ...typography.typed, minHeight: 44, maxHeight: 144, paddingHorizontal: space.sm, paddingTop: space.sm, paddingBottom: space.xs, color: colors.ink, backgroundColor: colors.background,
     // The box around it shows focus, so the browser draws no ring of its own (in dark mode its outer edge is a black line).

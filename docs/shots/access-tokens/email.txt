@@ -14,7 +14,7 @@ $Servant = "https://team.example.gov/api/v1"
 $Headers = @{ Authorization = "Bearer $env:SERVANT_TOKEN" }
 Invoke-RestMethod "$Servant/me" -Headers $Headers
 
-Your token is not in this email. Copy it from the Servant app, where it was shown when you made it, into the first line. If you no longer have it, make a new one: You, then Access tokens.
+Your token is not in this email. Copy it from the Servant app, where it was shown when you made it, into the first line. If you no longer have it, make a new one: Settings, then Access tokens.
 
 The last line answers with your name when it works. To see everything a token can do, open https://team.example.gov/api/v1 in a browser, or give that address to the coding agent in your shell: it is a short guide written for it.
 

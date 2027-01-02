@@ -15,17 +15,15 @@
 //   node server/server.mjs release <build> <notes.md>   post a build's notes to #whats-new
 
 import { joinPage } from "./join-page.mjs";
-import { newFolder, removePrototype, savePrototypePage, servePrototype } from "./prototypes.mjs";
-import { previewInfo, serveAppPreview } from "./app-preview.mjs";
+import { removePrototype } from "./prototypes.mjs";
 import { createLivePrototypes, liveSettings, runCommand } from "./live-prototypes.mjs";
 import { liveTarget, proxyLive, proxyLiveUpgrade } from "./live-proxy.mjs";
 import { createHandover, dropHandover } from "./agent-handover.mjs";
-import { cleanFolder, publishFolder, sourceOf } from "./publish-folder.mjs";
 import { privacyPage } from "./privacy-page.mjs";
 import { landingPage, publicPage, supportPage } from "./public-page.mjs";
 import { whyPage } from "./why-page.mjs";
 import { termsPage } from "./terms-page.mjs";
-import { createEmailVerifier, commandSender, emailAllowed, emailSettings, emailSetupWarning, normalizeEmail } from "./email-verify.mjs";
+import { createEmailVerifier, commandSender, emailSettings, emailSetupWarning, normalizeEmail } from "./email-verify.mjs";
 import { createSessions } from "./session-expiry.mjs";
 import http from "node:http";
 import crypto from "node:crypto";
@@ -54,7 +52,7 @@ import { createStateStore } from "./state-store.mjs";
 import { createDeviceLink, previewDeviceLink, approveDeviceLink, denyDeviceLink, pollDeviceLink, createSignInLink } from "./device-links.mjs";
 import { privateMessageView } from "./source-device.mjs";
 import { createChatMediaStore } from "./chat-media.mjs";
-import { createUsageStore, limitMessage, agentTierOf, AGENT_TIERS, RESEARCHER_TIER, TOKEN_LIMIT_CHOICES, MAX_AGENT_TIER } from "./usage.mjs";
+import { createUsageStore, limitMessage, agentTierOf, RESEARCHER_TIER, TOKEN_LIMIT_CHOICES, MAX_AGENT_TIER } from "./usage.mjs";
 import { tierCosts } from "./usage-cost.mjs";
 import { jobRoleOf, validJobRole } from "./job-roles.mjs";
 import { onboardingNote } from "./onboarding-note.mjs";
@@ -64,29 +62,25 @@ import { readTurnResult, RESULT_INSTRUCTION } from "./turn-result.mjs";
 import { createEgressProxy, createEgressStore, egressSettings } from "./egress.mjs";
 import { capabilitySettings, createEntitlements, grantDaysSetting, NATIVE } from "./entitlements.mjs";
 import { checkGithubToken, cleanValues, createConnections, createTextStream, publicTool, readConnectMarkers, redactor, stripConnectMarkers, tokenInChatMessage, tokenInText, toolCatalog } from "./connections.mjs";
-import { AUTO_WORK_PER_HOUR, commentRequest, createPrototypeReviews, maskEmail, reviewDomains } from "./prototype-reviews.mjs";
-import { reviewPage, reviewPageHeaders } from "./prototype-review-page.mjs";
 import { commandNeeds, targets as commandTargets, describe as describeCommand } from "./agent-capabilities.mjs";
 import { guardFile } from "./agent-guard.mjs";
 import { createMote } from "./mote.mjs";
 import { accessTokenSettings, createAccessTokens, DEFAULT_DAYS } from "./access-tokens.mjs";
 import { apiGuide, setupEmail } from "./access-token-guide.mjs";
-import { cleanOutsideReviewers, outsideReviewers, MAX_PEOPLE, MAX_PROJECTS, VIBE_PROJECT, accessOf, rank, configureProjects, accessibleProjects, cleanDescription, cleanLevel, cleanLogin, cleanName, cleanNotes, cleanPath, cleanRepo, cleanRules, cleanUrl, cleanWorkflow, createProjectFiles, createProjectStore, expandPath, migrateFolders, needsMigration, newProject, projectInstructions, projectPeople, projectSharedWith, projectView, removeAccess, setAccess, setEveryone, validProjectId, vibeFolder, vibePreview } from "./projects.mjs";
+import { MAX_PEOPLE, MAX_PROJECTS, accessOf, rank, accessibleProjects, cleanDescription, cleanLevel, cleanLogin, cleanName, cleanNotes, cleanPath, cleanRepo, cleanRules, cleanUrl, cleanWorkflow, createProjectFiles, createProjectStore, expandPath, migrateFolders, needsMigration, newProject, projectInstructions, projectPeople, projectSharedWith, projectView, removeAccess, setAccess, setEveryone, validProjectId } from "./projects.mjs";
 import { moveDocuments } from "./moved-documents.mjs";
 import { validTermsAcceptance } from "./terms.mjs";
 import { autoTitle, cleanChatTitle } from "./chat-title.mjs";
 import { composeForward } from "./forward.mjs";
 import { stepDetail, THINKING_LINE, toolStatusLine, WRITING_LINE } from "./agent-status.mjs";
 import { agentDocuments } from "./agent-files.mjs";
-import { separate, sharedAgent } from "./run-as.mjs";
+import { sharedAgent } from "./run-as.mjs";
 import { validateUploads, normalizeMediaContent, agentInput, mediaPage, MAX_UPLOAD_BODY } from "./media.mjs";
 import { createDocumentStore, DOCUMENT_CHUNK, DOCUMENT_CHUNK_BODY } from "./documents.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = process.env.SERVANT_DATA_DIR || path.join(HERE, "data");
 const PROTOTYPES_DIR = path.join(DATA_DIR, "prototypes");
-// Each project's app exported for the web, served at /a/<project id>/ (app-preview.mjs, docs/app-preview.md).
-const APP_PREVIEWS_DIR = path.join(DATA_DIR, "app-previews");
 const CONFIG_FILE = path.join(DATA_DIR, "config.json");
 
 const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -98,7 +92,7 @@ const MAX_MESSAGE_CHARS = 5_000_000;
 const INLINE_MESSAGE_CHARS = 100_000;
 const LONG_MESSAGE_PREVIEW_CHARS = 4000;
 const LONG_MESSAGE_DIR = path.join(DATA_DIR, "long-messages");
-// Files the full agent works on (ZIPs, PDFs, prototypes): saved beside the
+// Files the full agent works on (ZIPs, PDFs, designs): saved beside the
 // server data so it can open, unpack, run or host them with its own tools.
 const UPLOAD_DIR = path.join(DATA_DIR, "uploads");
 
@@ -144,7 +138,7 @@ export function agentFiles(turn, full, at = file => file) {
   });
   return `[Servant: the person attached ${saved.length === 1 ? "a file" : `${saved.length} files`}, saved at:\n${saved.join("\n")}\n` +
     "Open them with your tools. Unpack a .zip or other archive into a new folder next to it (never outside that folder) before working on it. " +
-    "If it's a prototype or site they want hosted, serve or publish it and reply with the link. Don't mention this note.]";
+    "Don't mention this note.]";
 }
 
 
@@ -219,8 +213,6 @@ export function loadConfig() {
     adminKey: process.env.SERVANT_ADMIN_KEY || cfg.adminKey || "",
     // Where projects live (docs/projects.md). A relative path is inside the data dir.
     projectsFile: path.resolve(DATA_DIR, expandPath(process.env.SERVANT_PROJECTS_FILE || cfg.projectsFile || "projects.json")),
-    // The project Prototyping chats build in (projects.mjs VIBE_PROJECT). Applied here so every reader sees the same id.
-    prototypesProject: configureProjects({ prototypesProject: cfg.prototypesProject }),
     // Live prototyping (docs/live-prototyping.md): how many development servers run at once, how long an unused one
     // runs, and where their worktrees go.
     livePrototypes: cfg.livePrototypes && typeof cfg.livePrototypes === "object" && !Array.isArray(cfg.livePrototypes) ? cfg.livePrototypes : undefined,
@@ -295,7 +287,7 @@ export function mutateStateForTest(fn) {
 
 /** Tests only: where the agent's network gate listens, and a token that makes traffic count as one person's. */
 export const egressForTest = () => ({ port: egressProxy?.port, use: (body, config) => agentUse(body, config), mint: (userId, chatId) => egressStore().tokenFor(userId, chatId), working: userId => egressStore().working(userId) });
-export function createInvite({ name, role = "member", userId, agentTier, createdBy }) {
+export function createInvite({ name, role = "member", userId }) {
   return mutateState(state => {
     if (!["owner", "member"].includes(role)) throw new Error("role must be owner or member");
     const existing = userId ? state.users[userId] : null;
@@ -305,9 +297,6 @@ export function createInvite({ name, role = "member", userId, agentTier, created
       name: existing ? existing.name : String(name || "").slice(0, 80) || "Guest",
       role: existing ? existing.role : role,
       ...(existing ? { userId: existing.id } : {}),
-      // An owner inviting someone for a kind of work (a business owner reviewing a prototype) says where they
-      // start, instead of the server's default; and who invited them decides their entitlement requests.
-      ...(!existing && Number.isInteger(agentTier) ? { agentTier } : {}), ...(!existing && createdBy ? { createdBy } : {}),
       createdAt: now(),
       expiresAt: now() + INVITE_TTL_MS,
     };
@@ -653,12 +642,11 @@ function chatLastMessage(latestTurn, mirrored) {
 }
 function chatView(chat, viewer, users = {}) {
   const view = { id: chat.id, title: chat.title, ...(chat.titledBy ? { titledBy: chat.titledBy } : {}), createdAt: chat.createdAt, updatedAt: chat.updatedAt, shared: chatShared(chat),
-    // The full agent takes any file (ZIPs, PDFs, prototypes); others take media.
+    // The full agent takes any file (ZIPs, PDFs, designs); others take media.
     ...(agentRole(viewer ? turnRole(chat, viewer) : chat.role, loadConfig()) === "owner" ? { files: true } : {}),
     // folderId/folderShared repeat projectId/projectShared for app builds from before projects.
     ...(chat.projectId ? { projectId: chat.projectId, folderId: chat.projectId, project: { id: chat.projectId, name: projects().byId(chat.projectId)?.name || chat.projectId },
       ...(chat.projectShared ? { projectShared: true, folderShared: true } : {}) } : {}),
-    ...(chat.mode === "vibe" ? { mode: "vibe", previewUrl: prototypePreview(chat) } : {}),
     // A live prototype (docs/live-prototyping.md): open while it is being worked on, then merged or discarded.
     ...(chat.mode === "live" && chat.live ? { mode: "live", live: { status: chat.live.status, branch: chat.live.branch, ...(chat.live.result ? { result: chat.live.result } : {}) } } : {}) };
   try { const u = usageStore().chatTotals(chat.id); if (u.turns) view.usage = u; } catch { /* stats never block a chat */ }
@@ -731,14 +719,6 @@ const projectFiles = () => projectFileStore ??= createProjectFiles(path.join(DAT
 let projectStore;
 let fixedConfig;
 const projects = () => projectStore ??= createProjectStore(loadConfig().projectsFile);
-const vibeProject = () => projects().byId(VIBE_PROJECT);
-// Where a prototype is served: this server, through its public address. Chats from before Prototyping moved onto the
-// server (no `hosted`) keep their old GitHub Pages link.
-function prototypePreview(chat) {
-  if (!chat.vibeFolder) return "";
-  if (chat.hosted === "server") { const origin = loadConfig().publicUrl.replace(/\/+$/, ""); return origin ? `${origin}/p/${chat.vibeFolder}/` : ""; }
-  return vibePreview(vibeProject(), chat);
-}
 // The project with this id, if this person is in it (or is an admin).
 function projectFor(user, pid, users = readState().users) {
   const data = projects().read();
@@ -842,12 +822,14 @@ function migrateProjects() {
 // The chat's project (repo, workflow, rules, what the asker may do, notes and files), sent with every turn.
 const RESEARCHER_RULES = "This person is a user researcher. You can search the web, read pages and files they attach, look at images, use skills and plan, and explain what you found with sources. You cannot use GitHub in any way: no gh, no git, no issues, no pull requests, no repositories. If they ask for that, say that GitHub is not available to them and offer to help another way, or to ask a software engineer. You cannot run commands or read or write files.";
 const PRODUCT_MANAGER_RULES = "This person is a product manager. You can read and search the project's GitHub repo, issues, pull requests and discussions (with gh), file, label, comment on and close issues, write specs and release notes, research on the web, and plan. Don't change code, push, merge or open pull requests, and say so kindly if asked.";
+// Said outside a live preview. In one a teammate shared with them, they can ask for changes to the app like anyone there.
+const BUSINESS_OWNER_RULES = "This person is a business owner. Answer their questions, explain in plain words what the project's work does and where it stands, research on the web, and help them think and write. Don't change code, push, merge or open pull requests, and say so kindly if asked: a teammate can share a chat with a live preview of the app with them, and they can ask for changes there.";
 const BUG_REPORTER_RULES = "This person is a tester. The only thing you do for them is file GitHub issues (with gh) in the project's repo: ask what happened, what they expected and the steps, then open one clear issue and share the link. Don't change code, push, or do any other work, and say so kindly if asked.";
 // It is for the person being answered (`asker`), who is not always the one who started the chat: their role, their
 // level in the project.
 function chatContext(chat, asker, at) {
   const tier = agentTierOf(readState().users[asker]);
-  const tier1 = tier === 1 ? BUG_REPORTER_RULES : tier === 5 ? PRODUCT_MANAGER_RULES : "";
+  const tier1 = tier === 1 ? BUG_REPORTER_RULES : tier === 2 && chat.mode !== "live" ? BUSINESS_OWNER_RULES : tier === 5 ? PRODUCT_MANAGER_RULES : "";
   // A researcher's chat never carries a project's repo, workflow or GitHub rules.
   if (chat.role === "researcher" || tier === RESEARCHER_TIER) return RESEARCHER_RULES;
   const base = chatContextBase(chat, asker, at);
@@ -860,18 +842,16 @@ function chatContextBase(chat, asker, at = file => file) {
   const users = readState().users;
   const access = accessOf(project, users[asker], users, data.people);
   // The person asking must still be in the project; otherwise the chat carries no project context.
-  if (chat.mode !== "vibe" && !access.visible) return "";
-  return projectInstructions(project, { chat, asker: users[asker], level: access.level, files: { ...projectFiles(), pathOf: (...file) => at(projectFiles().pathOf(...file)) }, full: agentRole(users[asker] ? turnRole(chat, users[asker]) : chat.role, loadConfig()) === "owner", prototypes: { dir: PROTOTYPES_DIR, url: prototypePreview(chat), kit: expandPath(project.path), backup: agentRole(users[asker] ? turnRole(chat, users[asker]) : chat.role, loadConfig()) === "owner" } });
+  if (!access.visible) return "";
+  return projectInstructions(project, { chat, asker: users[asker], level: access.level, files: { ...projectFiles(), pathOf: (...file) => at(projectFiles().pathOf(...file)) }, full: agentRole(users[asker] ? turnRole(chat, users[asker]) : chat.role, loadConfig()) === "owner" });
 }
 const documents = () => documentStore ??= createDocumentStore(path.join(DATA_DIR, "chat-files"), { keep: () => recordsPreservationEnabled(loadConfig().recordsPreservation) });
 let usageDb;
 let workChatStarter = null;
 let otaServer;
 const ota = () => otaServer ??= createOta({ dir: path.join(DATA_DIR, "ota") });
-let entitlementDb = null, egressDb = null, egressProxy = null, reviewDb = null, tokenDb = null;
+let entitlementDb = null, egressDb = null, egressProxy = null, tokenDb = null;
 const accessTokens = () => tokenDb ??= createAccessTokens(path.join(DATA_DIR, "access-tokens.db"));
-// Prototypes shared with a business owner by email, and the comments they left (docs/prototype-reviews.md).
-const prototypeReviews = () => reviewDb ??= createPrototypeReviews(path.join(DATA_DIR, "prototype-reviews.db"));
 const sendMail = (message, settings) => (globalThis.__servantEmailSend || commandSender)(message, settings);
 const publicOrigin = cfg => String(cfg.publicUrl || "").replace(/\/+$/, "");
 // The setup for an access token, by email to the person's own confirmed address (docs/access-tokens.md#the-setup-by-email).
@@ -901,214 +881,6 @@ async function sendSetupEmail(cfg, user, { tokenName = "", token = "" } = {}) {
     return { sent: false, to: state.to, error: "The email could not be sent. Copy the lines here, or try again in a moment" };
   }
 }
-// A handful of tries a minute per network address is plenty for one person reading a prototype, and stops guessing at links.
-const reviewHits = new Map();
-function reviewAllowed(ip, limit = 60) {
-  const at = now();
-  if (reviewHits.size > 5000) for (const [k, v] of reviewHits) if (at - v.start > 60_000) reviewHits.delete(k);
-  const h = reviewHits.get(ip);
-  if (!h || at - h.start > 60_000) { reviewHits.set(ip, { start: at, n: 1 }); return true; }
-  return ++h.n <= limit;
-}
-/**
- * The business owner's side: /review/<link> and its calls, plain HTTPS, no account. The link alone shows who shared
- * what and a masked address; the prototype and the comments need a code confirmed from that address.
- */
-async function handleReview(req, res, url, cfg) {
-  const parts = url.pathname.split("/").filter(Boolean);
-  if (parts[0] !== "review" || parts.length < 2 || parts.length > 3) return false;
-  const method = req.method || "GET";
-  const json = (status, value) => { res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow" }); res.end(JSON.stringify(value)); return true; };
-  const refuse = (status, code, message) => json(status, { error: { code, message } });
-  if (!reviewAllowed(clientIp(req))) return refuse(429, "rate_limited", "Too many tries. Wait a minute");
-  const reviews = prototypeReviews();
-  const token = parts[1];
-  const share = /^[A-Za-z0-9_-]{20,64}$/.test(token) ? reviews.byToken(token) : null;
-  const state = readState();
-  const chat = share && state.chats[share.chatId];
-  const sharer = share && state.users[share.createdBy];
-  // The code of the invite that came with a share, while it can still be used; else "".
-  const liveInvite = current => {
-    const code = reviews.joinCode(current.id);
-    const invite = code ? readState().invites[sha256(normalizeCode(code))] : null;
-    return invite && !invite.usedAt && !invite.revokedAt && invite.expiresAt > now() ? code : "";
-  };
-  const ofApp = share?.kind === "app";
-  // A share only works while its chat, its prototype and the person who shared it are all still here. A share of a
-  // project's app works while the app is on the server and the person who shared it can still see the project.
-  const open = !!share && !!sharer && !isRemoved(sharer) && (ofApp
-    ? !!projectFor(sharer, share.projectId, state.users) && !!previewInfo(APP_PREVIEWS_DIR, share.projectId)
-    : !!chat && !chat.deletedAt && chat.vibeFolder === share.folder);
-  if (parts.length === 2) {
-    if (method !== "GET" && method !== "HEAD") { res.writeHead(405, { Allow: "GET, HEAD" }); res.end(); return true; }
-    const nonce = crypto.randomBytes(16).toString("base64");
-    res.writeHead(open ? 200 : 404, reviewPageHeaders(nonce));
-    res.end(method === "HEAD" ? undefined : reviewPage({ nonce, theme: cfg.theme, ended: !open, title: share?.title, sharedBy: sharer?.name, masked: share ? maskEmail(share.email) : "", serverName: cfg.name, app: ofApp,
-      // The prototype shows as soon as the link is opened; the code is for commenting, and for joining when invited.
-      prototype: open ? (ofApp ? `/a/${share.projectId}/` : `/p/${share.folder}/`) : "", invited: open && !!liveInvite(share) }));
-    return true;
-  }
-  if (!open) return refuse(404, "not_found", `This link doesn't work. Ask for the ${ofApp ? "app" : "prototype"} to be shared with you again`);
-  const body = async () => {
-    const chunks = []; let size = 0;
-    for await (const chunk of req) { size += chunk.length; if (size > 16384) throw requestError(413, "too_large", "That is too long"); chunks.push(chunk); }
-    try { return JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}"); } catch { throw requestError(400, "bad_request", "That request could not be read"); }
-  };
-  const settings = { ...emailSettings(cfg), domains: reviewDomains(emailSettings(cfg)) };
-  const bearer = String(req.headers.authorization || "").startsWith("Bearer ") ? String(req.headers.authorization).slice(7).trim() : "";
-  // The reviewer is told when their comment was handed to the agent, and nothing about what came of it.
-  const view = c => ({ id: c.id, page: c.page, x: c.x, y: c.y, anchor: c.anchor, text: c.text, createdAt: c.createdAt, ...(c.askedAt ? { asked: true } : {}) });
-  const what = ofApp ? "app preview" : "prototype";
-  // An invite onto the server that came with the share (an owner's choice), offered only here, after the person has
-  // confirmed the address is theirs, and only while it is unused and not out of date.
-  const joinFor = current => { const code = liveInvite(current); return code ? joinWebLink(code, cfg) || pairLink(code, cfg) : null; };
-  const opened = current => { const join = joinFor(current); return { prototype: ofApp ? `/a/${current.projectId}/` : `/p/${current.folder}/`, ...(ofApp ? { app: true } : {}), title: current.title, comments: reviews.comments({ shareId: current.id }).map(view), ...(join ? { join, team: cfg.name } : {}) }; };
-  try {
-    // The code always goes to the address the prototype was shared with. The visitor never chooses where it is sent.
-    if (method === "POST" && parts[2] === "code") {
-      const sent = await emailVerifier.start({ email: share.email, inviteKey: `review:${share.id}`, mail: (code, minutes) => ({
-        subject: `Your code to see "${share.title}" is ${code}`,
-        text: `Your code to see the ${what} "${share.title}" that ${sharer.name} shared with you is ${code}. It works for ${minutes} minutes. If you didn't ask for it, ignore this email.` }) }, settings);
-      return json(200, { challenge: sent.id, expiresInSeconds: 600 });
-    }
-    if (method === "POST" && parts[2] === "verify") {
-      const given = await body();
-      emailVerifier.check({ id: given.challenge, code: given.code, inviteKey: `review:${share.id}` });
-      const session = reviews.startSession(share.id);
-      // They proved the address is theirs. An invite that came with the share remembers it, so joining with that
-      // invite gives them an account with this work email on it and does not ask for a second code.
-      const code = liveInvite(share);
-      if (code) mutateState(s => { const invite = s.invites[sha256(normalizeCode(code))]; if (invite) invite.verifiedEmail = share.email; });
-      return json(200, { session: session.secret, expiresAt: session.expiresAt, ...opened(share) });
-    }
-    if (parts[2] === "comments") {
-      const current = reviews.session(token, bearer);
-      if (!current) return refuse(401, "unauthorized", "Confirm your email again to carry on");
-      if (method === "GET") return json(200, opened(current));
-      if (method === "POST") {
-        const given = await body();
-        const comment = reviews.comment(current, given);
-        if (ofApp) appCommented(current, comment, sharer); else reviewCommented(current, comment, sharer, cfg);
-        return json(201, { comment: view(reviews.commentOf(comment.id, current.chatId) || comment) });
-      }
-    }
-  } catch (error) {
-    if (!error.status) throw error;
-    return refuse(error.status, error.code || "bad_request", error.message);
-  }
-  return refuse(404, "not_found", "No such route");
-}
-// A comment on a project's app preview from an outside reviewer. An app preview has no chat of its own, so the comment
-// comes back to the preview screen of the person who shared it, who decides what to do with it there, and they are
-// told. Nothing is filed as a to-do and nothing goes to the agent by itself. The comment is already saved.
-function appCommented(share, comment, sharer) {
-  try { push?.enqueue({ kind: "note", eventId: id("rev"), to: [sharer.id], projectId: share.projectId, title: `Comment on ${share.title}`, body: `${share.email}: ${comment.text}` }); }
-  catch (error) { console.error("[servant] app review comment alert", error.message); }
-}
-/**
- * Hand a reviewer's comment to the agent, as a message in the prototype's own chat from the person who shared it.
- * `by` is "auto" (the sharer switched that on for this reviewer) or the sharer's id (they pressed the button).
- * A comment is handed over once. Returns { turn } or { refused: why }, and never throws for an ordinary refusal.
- */
-function askAgentAboutComment(share, comment, sharer, by, cfg) {
-  const reviews = prototypeReviews();
-  const state = readState();
-  const chat = state.chats[share.chatId];
-  if (!chat || chat.deletedAt || chat.userId !== sharer.id || !chat.hermesSessionId) return { refused: "This prototype's chat can't take a message right now" };
-  if (noAgent(sharer) || usageStore().overLimit(sharer)) return { refused: limitText(sharer) };
-  // The turn runs as the sharer, from a device of theirs that is still signed in, like any message they send.
-  const device = Object.values(state.devices).find(d => d.userId === sharer.id && !d.revokedAt);
-  if (!device) return { refused: "You have no signed-in device for the agent to work from" };
-  if (!agentTurns) return { refused: "The agent isn't running" };
-  if (!reviews.claimForAgent(comment.id, by)) return { refused: "The agent was already asked to work on this comment" };
-  try {
-    const link = publicOrigin(cfg) ? `${publicOrigin(cfg)}/p/${share.folder}/${comment.page === "index.html" ? "" : comment.page}` : "";
-    const turn = agentTurns.enqueue({ chat, user: sharer, device, text: commentRequest({ share, comment, link }).slice(0, INLINE_MESSAGE_CHARS), attachments: [], requestId: `review-${comment.id}` });
-    reviews.linkTurn(comment.id, turn.id);
-    mutateState(s => { const active = s.chats[chat.id]; if (active) { active.updatedAt = now(); delete active.archivedAt; } });
-    if (privateTimer) void agentTurns.processNext();
-    return { turn };
-  } catch (error) {
-    reviews.releaseClaim(comment.id);
-    if (!error?.status) console.error("[servant] review comment to agent", error?.message || error);
-    return { refused: error?.status ? error.message : "The agent couldn't be asked. Try again" };
-  }
-}
-// A reviewer's comment is an outsider's words. With nobody reading it first, it may start the agent only when that
-// agent has to ask before it reads or changes files or GitHub (the built-in entitlement checks, docs/entitlements.md)
-// and the sharer is not an owner, whose agent is never held back. Otherwise the comment waits in the chat for the
-// sharer, who reads it and presses "Ask Agent to work on this" themselves.
-const autoWorkChecked = (cfg, sharer) => capabilitiesOn(cfg) && !ownerUnchecked(cfg, sharer);
-// A comment arrived: it shows in the prototype's own chat, where the person who shared it reads it and decides what
-// to do (answer the reviewer themselves, change the prototype, hand it to the agent, or nothing), and they are told.
-// When they switched it on for this reviewer, the agent starts on it straight away. Nothing is filed anywhere else:
-// the chat is the one place a prototype's work happens. The comment itself is already saved.
-function reviewCommented(share, comment, sharer, cfg) {
-  // A reviewer can't run up the sharer's agent use: past a number of comments an hour, the rest wait for the sharer.
-  let started = false;
-  if (share.autoWork && autoWorkChecked(cfg, sharer) && prototypeReviews().autoWorkedSince(share.id, now() - 3_600_000) < AUTO_WORK_PER_HOUR) {
-    try { started = !!askAgentAboutComment(share, comment, sharer, "auto", cfg).turn; } catch (error) { console.error("[servant] review comment auto-work", error?.message || error); }
-  }
-  try { push?.enqueue({ kind: "note", eventId: id("rev"), to: [sharer.id], chatId: share.chatId, title: started ? `Agent is working on a comment on ${share.title}` : `Comment on ${share.title}`, body: `${share.email}: ${comment.text}` }); }
-  catch (error) { console.error("[servant] review comment alert", error.message); }
-}
-/**
- * Share one chat's prototype with one address and send the link. `asker` is who pressed the button or made the
- * request; the share belongs to the chat's own person, so comments arrive in their chat whoever sent the link.
- * Resolves to the share, or throws { status, code, message }.
- */
-/**
- * A footnote for someone who has never seen Servant: what it is, in two or three sentences, at the end of a message
- * or an email that invites them to review a prototype. With `joining`, it also says what joining would add.
- */
-export const servantFootnote = (team, joining) => `What is Servant? It is where ${team} works: secure team messaging with an AI agent that builds and changes prototypes like this one. Reviewing needs no account or install; your comments go straight to the person who built it.${joining ? " If you join, you can ask the agent for changes yourself, build prototypes of your own and talk with the team, in a browser or the phone and Mac apps." : ""}`;
-// Why a chat can't go to a reviewer the way a prototype can (GET /api/v1/work).
-const NOTHING_TO_OPEN = "Nothing from this chat is on the server for a reviewer to open: the work is in the project's own folder or repository. To get comments on it, build it as a prototype in Servant, or put the project's app preview on the server";
-// The access level called "Business owner" (usage.mjs AGENT_TIERS): where someone invited to review a prototype starts.
-const BUSINESS_OWNER_TIER = 2;
-async function sharePrototype(chat, email, asker, cfg, { autoWork = false, name = "", joinCode = "" } = {}) {
-  const reviews = prototypeReviews();
-  const origin = publicOrigin(cfg), settings = emailSettings(cfg);
-  if (!origin) throw requestError(400, "not_set_up", "This server has no public address yet, so there is no link to send. Ask an owner to set it up");
-  if (!settings.mailer?.command && !globalThis.__servantEmailSend) throw requestError(400, "not_set_up", "This server can't send email yet, so the link can't be sent. Ask an owner to set up email");
-  const made = reviews.share({ chatId: chat.id, folder: chat.vibeFolder, title: chat.title, email, by: chat.userId, domains: reviewDomains(settings), autoWork, joinCode });
-  try {
-    await sendMail({ to: made.share.email, code: "", minutes: 0, subject: `${asker.name} shared a prototype with you: ${made.share.title}`,
-      text: `${name ? `Hi ${name},\n\n` : ""}${asker.name} shared the prototype "${made.share.title}" with you on ${cfg.name} and would like your comments.\n\nOpen it here: ${origin}/review/${made.token}\n\nIt opens straight away, with nothing to install. To leave a comment, confirm this email address with the code that page offers to send you, then right-click anywhere on the prototype.${joinCode ? `\n\nYou have also been invited to join the team in Servant. Once you have typed that code, Join ${cfg.name} is on the same page if you would like to do more than review. The invitation is good for a week.` : ""}\n\n${servantFootnote(cfg.name, !!joinCode)}\n\nIf you weren't expecting this, ignore this email.` }, settings);
-  } catch (error) {
-    // A link nobody received is ended, so it can't be found later by someone else.
-    reviews.end(made.share.id, chat.id, asker.id);
-    console.error("[servant] review share email failed:", error?.message || error);
-    throw requestError(502, "email_send_failed", "Couldn't send the email. Try again, or ask an owner to check email setup");
-  }
-  // The link is handed back for one use only: a message the asker sends the person themselves (the token API). It
-  // opens nothing by itself; the prototype still needs a code confirmed from the address it was shared with.
-  return { ...made.share, link: `${origin}/review/${made.token}` };
-}
-
-/**
- * Share a project's app preview with one address and send the link (docs/app-preview.md). The share is the asker's
- * own. Resolves to the share with its link, or throws { status, code, message }.
- */
-async function shareAppPreview(project, email, asker, cfg, { name = "" } = {}) {
-  const reviews = prototypeReviews();
-  const origin = publicOrigin(cfg), settings = emailSettings(cfg);
-  if (!previewInfo(APP_PREVIEWS_DIR, project.id)) throw requestError(404, "not_found", "This project has no app preview to share yet");
-  if (!origin) throw requestError(400, "not_set_up", "This server has no public address yet, so there is no link to send. Ask an owner to set it up");
-  if (!settings.mailer?.command && !globalThis.__servantEmailSend) throw requestError(400, "not_set_up", "This server can't send email yet, so the link can't be sent. Ask an owner to set up email");
-  const title = `${project.name} preview`;
-  const made = reviews.shareApp({ projectId: project.id, title, email, by: asker.id, domains: reviewDomains(settings) });
-  try {
-    await sendMail({ to: made.share.email, code: "", minutes: 0, subject: `${asker.name} shared an app preview with you: ${title}`,
-      text: `${name ? `Hi ${name},\n\n` : ""}${asker.name} shared the app preview "${title}" with you on ${cfg.name} and would like your comments. It runs in your browser with sample data.\n\nOpen it here: ${origin}/review/${made.token}\n\nIt opens straight away. To leave a comment, confirm this email address with the code that page offers to send you, then right-click anywhere on the app.\n\nIf you weren't expecting this, ignore this email.` }, settings);
-  } catch (error) {
-    reviews.endApp(made.share.id, project.id, asker.id);
-    console.error("[servant] app review share email failed:", error?.message || error);
-    throw requestError(502, "email_send_failed", "Couldn't send the email. Try again, or ask an owner to check email setup");
-  }
-  return { ...made.share, link: `${origin}/review/${made.token}` };
-}
-
 // Where a message came from, for the agent (issue #100). The account line already says whose it is; this says that
 // it arrived through that person's access token rather than typed in the app, so a script or another agent of
 // theirs may have written it. It names the token as the server holds it and quotes what the sender calls itself.
@@ -1145,7 +917,7 @@ function waitForIdleChat(chatId, ms, res) {
 /**
  * /api/v1/: what a personal access token can do (docs/access-tokens.md). Plain HTTPS with `Authorization: Bearer
  * svt_…`, for a shell or a script where the app and its encryption can't run. It is a short list on purpose: who
- * you are, the prototypes you can see, sharing one for review, and a message to your own agent with its answer.
+ * you are, and a message to your own agent with its answer.
  */
 async function handleTokenApi(req, res, url, parts, cfg) {
   const method = req.method || "GET";
@@ -1165,31 +937,6 @@ async function handleTokenApi(req, res, url, parts, cfg) {
   const user = held && state.users[held.userId];
   if (!held || !user || isRemoved(user)) return fail(res, 401, "unauthorized", "That token isn't valid. It may have expired or been revoked. Make a new one in Servant under Settings, then Access tokens");
   if (!accessTokens().allow(held.id, settings.requestsPerMinute)) { res.setHeader("Retry-After", "60"); return fail(res, 429, "rate_limited", "Too many requests with this token. Wait a minute"); }
-  const users = state.users;
-  // A prototype someone built on this server. You can see your own, ones shared with everyone, and (as an owner) all.
-  const isPrototype = chat => chat && !chat.deletedAt && chat.mode === "vibe" && chat.hosted === "server" && !!chat.vibeFolder && !!users[chat.userId] && !isRemoved(users[chat.userId]);
-  const canSee = chat => chat.userId === user.id || user.role === "owner" || chat.shared === true;
-  // Sharing is the chat's own person's, and a server owner's on their behalf.
-  const canShare = chat => chat.userId === user.id || user.role === "owner";
-  const prototypeView = chat => {
-    const shares = canShare(chat) ? prototypeReviews().forChat(chat.id).filter(share => !share.endedAt).map(share => ({ email: share.email, opened: !!share.verifiedAt, comments: prototypeReviews().comments({ shareId: share.id }).length })) : undefined;
-    // A copy of a folder in a project (POST /api/v1/work) says where it came from and when it was last copied.
-    const from = chat.published ? { from: { project: chat.published.projectId, folder: chat.published.folder, publishedAt: chat.published.at } } : {};
-    return { id: chat.id, title: chat.title, by: users[chat.userId].name, mine: chat.userId === user.id, url: prototypePreview(chat), updatedAt: chat.updatedAt, canShare: canShare(chat), ...from, ...(shares ? { sharedWith: shares } : {}) };
-  };
-  // The projects this person is in, and each one's app preview when the server has one (docs/app-preview.md).
-  const myProjects = () => { const data = projects().read(); return accessibleProjects(data, user, users).map(found => found.project); };
-  const appView = project => {
-    const preview = previewInfo(APP_PREVIEWS_DIR, project.id);
-    if (!preview) return null;
-    const reviews = prototypeReviews();
-    return { kind: "app", id: project.id, title: `${project.name} preview`, by: "", project: project.name, mine: false, url: `${publicOrigin(cfg) || ""}${preview.path}`, updatedAt: Date.parse(preview.builtAt) || 0, canShare: true,
-      sharedWith: reviews.forApp(project.id, user.id).filter(share => !share.endedAt).map(share => ({ email: share.email, opened: !!share.verifiedAt, comments: reviews.comments({ shareId: share.id }).length })) };
-  };
-  // A chat of your own with the agent that made nothing the server can show: work in a project's folder, say.
-  const isPlainChat = chat => !!chat && !chat.deletedAt && !chat.archivedAt && chat.userId === user.id && !!chat.hermesSessionId && !isPrototype(chat);
-  const projectNames = new Map(projects().read().projects.map(p => [p.id, p.name]));
-  const chatView = chat => ({ kind: "chat", id: chat.id, title: chat.title, by: user.name, ...(projectNames.get(chat.projectId) ? { project: projectNames.get(chat.projectId) } : {}), mine: true, url: "", updatedAt: chat.updatedAt, canShare: false, why: NOTHING_TO_OPEN });
   const body = async () => {
     const raw = await readBody(req, 64 * 1024);
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw requestError(400, "bad_request", "Send a JSON object");
@@ -1197,103 +944,6 @@ async function handleTokenApi(req, res, url, parts, cfg) {
   };
   try {
     if (method === "GET" && parts[2] === "me" && parts.length === 3) return send(res, 200, { name: user.name, role: user.role, server: cfg.name });
-    if (method === "GET" && parts[2] === "prototypes" && parts.length === 3) {
-      const q = (url.searchParams.get("q") || "").toLowerCase().trim();
-      const found = Object.values(state.chats).filter(chat => isPrototype(chat) && canSee(chat)).map(prototypeView)
-        .filter(p => !q || `${p.title} ${p.by}`.toLowerCase().includes(q)).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 100);
-      return send(res, 200, { prototypes: found });
-    }
-    // Everything you are working on with the agent that this server knows of: prototypes, the app previews of your
-    // projects, and your agent chats. The first two can go to a reviewer; a chat is listed so it can be found, with why not.
-    if (method === "GET" && parts[2] === "work" && parts.length === 3) {
-      const q = (url.searchParams.get("q") || "").toLowerCase().trim();
-      const found = [...Object.values(state.chats).filter(chat => isPrototype(chat) && canSee(chat)).map(chat => ({ kind: "prototype", ...prototypeView(chat) })), ...myProjects().map(appView).filter(Boolean),
-        ...Object.values(state.chats).filter(isPlainChat).map(chatView)]
-        .filter(w => !q || `${w.title} ${w.by} ${w.project || ""} ${w.from ? `${w.from.project} ${w.from.folder}` : ""}`.toLowerCase().includes(q)).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 100);
-      return send(res, 200, { work: found });
-    }
-    // Put a folder of a project on the server so it can be sent for review (publish-folder.mjs). The page lives in the
-    // project's repository, where no reviewer's link can reach; this copies that one folder to where prototypes are
-    // served. It becomes a prototype of the person's own, with a chat for the comments. Asking again for the same
-    // folder replaces the copy and keeps the same links.
-    if (method === "POST" && parts[2] === "work" && parts.length === 3) {
-      const given = await body();
-      const named = typeof given.project === "string" ? given.project.trim().toLowerCase() : "";
-      const project = named ? myProjects().find(p => p.id === named || String(p.name).toLowerCase() === named) : null;
-      if (!project) return fail(res, 404, "not_found", "No such project of yours. Send project: the id or name of a project you are in");
-      if (given.title !== undefined && typeof given.title !== "string") return fail(res, 400, "bad_request", "title is a few words");
-      const folder = cleanFolder(given.folder);
-      // One named folder, never the project as a whole: a repository holds far more than the page someone means to show.
-      if (!folder) return fail(res, 400, "bad_request", "Send folder: the one folder inside the project that holds the page, such as pages/permit-claim. A whole project can't be published");
-      const from = sourceOf(project.path ? path.resolve(expandPath(project.path)) : "", folder);
-      const asked = String(given.title ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
-      const existing = Object.values(state.chats).find(c => isPrototype(c) && c.userId === user.id && c.published?.projectId === project.id && c.published.folder === folder);
-      const keep = recordsPreservationEnabled(cfg.recordsPreservation);
-      let chat = existing, copied;
-      if (chat) copied = publishFolder({ from, dir: PROTOTYPES_DIR, name: chat.vibeFolder, keep });
-      else {
-        // The chat is where reviewers' comments arrive, so it is a real chat with the person's agent.
-        const up = agentFor(user, cfg);
-        if (!up) return fail(res, 503, "agent_unavailable", "The agent isn't set up on this server yet, so there is no chat for reviewers' comments to arrive in");
-        const chatId = id("cht"), hermesSessionId = `servant_${user.id}_${chatId}`;
-        chat = { id: chatId, userId: user.id, role: agentLane(user, cfg) === "researcher" ? "researcher" : user.role, hermesSessionId, title: asked || folder.split("/").pop() || project.name, shared: false,
-          ...(vibeProject() ? { projectId: VIBE_PROJECT } : {}), mode: "vibe", vibeFolder: newFolder(), hosted: "server", createdAt: now(), updatedAt: now() };
-        copied = publishFolder({ from, dir: PROTOTYPES_DIR, name: chat.vibeFolder, keep });
-      }
-      mutateState(s => {
-        if (!existing) s.chats[chat.id] = chat;
-        const kept = s.chats[chat.id];
-        if (!kept) return;
-        kept.published = { projectId: project.id, folder, at: now(), by: user.id };
-        kept.updatedAt = now();
-        if (existing && asked) kept.title = asked;
-      });
-      const fresh = readState();
-      return send(res, existing ? 200 : 201, { work: { kind: "prototype", ...prototypeView(fresh.chats[chat.id]) }, files: copied.files, replaced: !!existing, share: `/api/v1/work/${chat.id}/shares` });
-    }
-    // Send a prototype to one or more work addresses for review. Each gets the same emailed link and code as from the app.
-    const isShares = method === "POST" && parts[4] === "shares" && parts.length === 5;
-    if (isShares && (parts[2] === "prototypes" || parts[2] === "work")) {
-      const given = await body();
-      const any = parts[2] === "work";
-      const chat = state.chats[parts[3]];
-      const project = any && !chat ? myProjects().find(p => p.id === parts[3] && appView(p)) : null;
-      if (any && !project && isPlainChat(chat)) return fail(res, 409, "nothing_to_open", NOTHING_TO_OPEN);
-      if (!project && (!isPrototype(chat) || !canSee(chat))) return fail(res, 404, "not_found", any ? "Nothing with that id. GET /api/v1/work lists what you can see" : "No such prototype. GET /api/v1/prototypes lists the ones you can see");
-      if (!project && !canShare(chat)) return fail(res, 403, "forbidden", `Only ${users[chat.userId].name}, who made this prototype, or a server owner can share it`);
-      const thing = project ? "app preview" : "prototype", title = project ? `${project.name} preview` : chat.title;
-      // Addresses alone, or people with a name to greet them by: { "people": [{ "name": "Jo Park", "email": "…" }] }.
-      const asked = Array.isArray(given.people) ? given.people : Array.isArray(given.emails) ? given.emails.map(email => ({ email })) : typeof given.email === "string" ? [{ email: given.email }] : null;
-      if (!asked || !asked.length || asked.length > 10 || asked.some(p => !p || typeof p !== "object" || typeof p.email !== "string" || (p.name !== undefined && typeof p.name !== "string"))) {
-        return fail(res, 400, "bad_request", 'Send emails: a list of one to ten work addresses, or people: a list of { "name", "email" }');
-      }
-      // "invite": true also invites each person onto the server, as a business owner, so they can go past the full
-      // screen prototype if they wish. Only a server owner brings people onto the server, here as in the app.
-      const inviting = given.invite === true;
-      if (given.invite !== undefined && typeof given.invite !== "boolean") return fail(res, 400, "bad_request", "invite is true or false");
-      if (inviting && project) return fail(res, 400, "bad_request", "An invitation to join goes with a prototype, not with an app preview. Share the app preview without invite");
-      if (inviting && user.role !== "owner") return fail(res, 403, "forbidden", "Only a server owner can invite someone onto the server. Share the prototype without invite, or ask an owner");
-      if (inviting && asked.some(p => !String(p.name ?? "").trim())) return fail(res, 400, "bad_request", 'To invite someone, give their name: people: [{ "name", "email" }]');
-      const results = [];
-      for (const person of asked) {
-        const name = String(person.name ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
-        try {
-          const address = normalizeEmail(person.email);
-          const member = inviting && address ? Object.values(users).find(u => !isRemoved(u) && u.email && u.email.toLowerCase() === address) : null;
-          // A single-use invite in their name, good for a week. Made only once the address is known to be allowed.
-          let joinCode = "";
-          if (inviting && !member && address && emailAllowed(address, reviewDomains(emailSettings(cfg)))) joinCode = createInvite({ name, role: "member", agentTier: BUSINESS_OWNER_TIER, createdBy: user.id });
-          const share = project ? await shareAppPreview(project, person.email, user, cfg, { name }) : await sharePrototype(chat, person.email, user, cfg, { name, joinCode });
-          // Something to paste into a chat or an email of your own, beside the one Servant sent. The name is used
-          // here and in the greeting of that email; it is not kept.
-          const message = `${name ? `Hi ${name.split(" ")[0]}, ` : ""}I've shared the ${thing} "${title}" with you for review: ${share.link}\n\nIt opens straight away. To leave a comment, confirm your email (${share.email}) with the code that page offers to send you, then right-click anywhere on the ${project ? "app" : "prototype"}.${joinCode ? `\n\nYou're also invited to join the team in Servant. Once you've typed that code, "Join ${cfg.name}" is on the same page if you'd like to do more than review. The invitation is good for a week.` : ""}\n\n${servantFootnote(cfg.name, !!joinCode)}`;
-          // One link. The invite onto the server is not in the message: it is offered on the review page, after the code.
-          results.push({ email: share.email, ...(name ? { name } : {}), sent: true, link: share.link, ...(joinCode ? { invited: true } : {}), ...(member ? { alreadyMember: true } : {}), message });
-        } catch (error) { if (!error?.status) throw error; results.push({ email: String(person.email).slice(0, 254), ...(name ? { name } : {}), sent: false, error: error.message }); }
-      }
-      const about = project ? { id: project.id, kind: "app", title } : { id: chat.id, title: chat.title, by: users[chat.userId].name };
-      return send(res, results.some(r => r.sent) ? 201 : 400, { [any ? "work" : "prototype"]: any && !project ? { kind: "prototype", ...about } : about, results });
-    }
     // A script, or a coding agent in another session, has only what the answer says: without this it starts a new chat
     // for each follow-up and names the earlier one in words, and the new chat knows nothing of it.
     const followUp = chatId => `To say more about this, send POST /api/v1/agent with "chatId": "${chatId}". A message without chatId starts a new chat, and the agent there knows nothing of this one.`;
@@ -1830,13 +1480,7 @@ async function handle(req, res, cfg) {
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" });
     return res.end(joinPage(cfg.downloads, cfg.webUrl, cfg.footer, cfg.theme));
   }
-  if (url.pathname === "/robots.txt") { res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" }); res.end("User-agent: *\nDisallow: /p/\nDisallow: /a/\nDisallow: /l/\nDisallow: /review/\n"); return undefined; }
-  // A prototype shared with a business owner (prototype-reviews.mjs): the page at /review/<link> and its calls.
-  if (url.pathname.startsWith("/review/") && (await handleReview(req, res, url, cfg))) return undefined;
-  // Prototypes built in Prototyping chats (prototypes.mjs): public by unguessable folder name, sandboxed.
-  if (url.pathname.startsWith("/p/") && servePrototype(req, res, url, { dir: PROTOTYPES_DIR, kitDir: expandPath(vibeProject()?.path), ip: clientIp(req) })) return undefined;
-  // A project's app, running in the browser for App preview (app-preview.mjs): public by project id, sandboxed, sample data only.
-  if (url.pathname.startsWith("/a/") && serveAppPreview(req, res, url, { dir: APP_PREVIEWS_DIR, ip: clientIp(req) })) return undefined;
+  if (url.pathname === "/robots.txt") { res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" }); res.end("User-agent: *\nDisallow: /l/\n"); return undefined; }
   // Public app-store pages remain readable without an account or JavaScript.
   const publicPages = { "/": landingPage, "/why": whyPage, "/support": supportPage, "/privacy": privacyPage, "/terms": termsPage };
   const pagePath = url.pathname === "/" ? "/" : url.pathname.replace(/\/$/, "");
@@ -1967,8 +1611,6 @@ async function handle(req, res, cfg) {
         throw problem;
       }
       // A confirmed work email that already belongs to someone signs in as them (a new device), not a second person (#41).
-      // An invite from a prototype review whose reviewer confirmed their address there carries that address.
-      if (!verifiedEmail && typeof invite.verifiedEmail === "string" && !invite.userId && !invite.reusable) verifiedEmail = invite.verifiedEmail;
       const byEmail = verifiedEmail && !invite.userId
         ? Object.values(state.users).find(u => !isRemoved(u) && u.email && u.email.toLowerCase() === verifiedEmail.toLowerCase())
         : null;
@@ -1988,7 +1630,7 @@ async function handle(req, res, cfg) {
       else invite.usedAt = now();
       // The phone that made a sign-in link can show where it was used.
       if (invite.kind === "sign-in-link") invite.usedDevice = String(body.device || "Phone").slice(0, 80);
-      const user = existing || { id: id("usr"), name, role: invite.role, createdAt: now(), ...(invite.role === "owner" ? {} : { agentTier: Number.isInteger(invite.agentTier) ? invite.agentTier : loadConfig().defaultAgentTier ?? 0, ...(invite.agentTier === 2 ? { vibeCoder: true } : {}) }) };
+      const user = existing || { id: id("usr"), name, role: invite.role, createdAt: now(), ...(invite.role === "owner" ? {} : { agentTier: Number.isInteger(invite.agentTier) ? invite.agentTier : loadConfig().defaultAgentTier ?? 0 }) };
       const token = crypto.randomBytes(32).toString("base64url");
       const deviceId = id("dev");
       // Every acceptance is kept: who, which version, which checks, when, on which device.
@@ -2244,9 +1886,9 @@ async function handle(req, res, cfg) {
       const data = projects().read();
       const chats = allChats();
       const list = accessibleProjects(data, user, users()).map(({ project, access }) => projectView(project, access, user, users(), data.people, chats));
-      return send(res, 200, { ...wrap(false, list), vibeCoder: agentTierOf(users()[user.id]) === 2, agentTier: agentTierOf(users()[user.id]), vibe: !!vibeProject(),
-        // Prototyping is this project: the new-chat list shows it once, as Prototyping, not twice.
-        ...(vibeProject() ? { vibeProject: VIBE_PROJECT, vibeLinks: { primary: loadConfig().publicUrl ? `${loadConfig().publicUrl.replace(/\/+$/, "")}/p/` : "", backup: vibeProject().pages || "" } } : {}) });
+      return send(res, 200, { ...wrap(false, list), agentTier: agentTierOf(users()[user.id]),
+        // App builds from when there were prototypes offer them unless they are told not to.
+        vibeCoder: false, vibe: false });
     }
     if (method === "POST" && parts.length === 2) {
       const body = await readAuthorizedBody(req);
@@ -2265,10 +1907,7 @@ async function handle(req, res, cfg) {
         // Teammates' chats appear only when their author shared them with the project.
         const sharedChats = allChats().filter(c => c.projectId === pid && c.userId !== user.id && !c.deletedAt && c.projectShared)
           .sort((a, b) => b.updatedAt - a.updatedAt).map(c => chatView(c, users()[user.id] || user, users()));
-        // The project's app in the browser (docs/app-preview.md), when one has been exported for it.
-        const preview = previewInfo(APP_PREVIEWS_DIR, pid);
-        const appPreview = preview ? { ...preview, url: `${publicOrigin(cfg) || ""}${preview.path}` } : null;
-        return send(res, 200, { ...wrap(true, project), sharedChats, appPreview });
+        return send(res, 200, { ...wrap(true, project), sharedChats });
       }
       // The project's app running from its own checkout, live (docs/live-prototyping.md#preview-of-local-main), for
       // anyone who can see the project: GET where its development server is at, POST open to start it and get a token.
@@ -2283,47 +1922,10 @@ async function handle(req, res, cfg) {
         return send(res, 200, { live: { ...live(cfg).status(key), branch: head?.code === 0 ? head.out.trim() : "", workflow: project.workflow || "main", projectName: project.name, ...liveFrameOf(project), canMerge: false, canDiscard: false,
           ...(grant ? { path: grant.path, url: `${publicOrigin(cfg)}${grant.path}`, expiresAt: grant.expiresAt } : {}) } });
       }
-      // Share the project's app preview with an outside reviewer (docs/app-preview.md): the same emailed link and
-      // code as a prototype. Anyone who can see the project can share it; each person sees and ends their own shares.
-      // The person who shared the preview has dealt with one of its comments: it leaves their waiting list.
-      if (parts[3] === "app-preview" && parts[4] === "comments" && parts[6] === "set-aside" && parts.length === 7 && method === "POST") {
-        await readAuthorizedBody(req);
-        const current = requireAuth(req).user;
-        found(projects().read(), pid);
-        if (!prototypeReviews().setAsideApp(parts[5], pid, current.id)) return fail(res, 404, "not_found", "That comment is no longer waiting");
-        return send(res, 200, { ok: true });
-      }
-      if (parts[3] === "app-preview" && parts[4] === "shares" && (parts.length === 5 || parts.length === 6)) {
-        const { project } = found(projects().read(), pid);
-        const reviews = prototypeReviews();
-        const listing = person => {
-          const mine = reviews.forApp(pid, person.id);
-          const comments = reviews.comments({ shareIds: mine.map(share => share.id) });
-          const open = new Set(mine.filter(share => !share.endedAt).map(share => share.email));
-          return { suggested: outsideReviewers(project).filter(r => !open.has(r.email)), shares: mine.map(share => ({ id: share.id, email: share.email, createdAt: share.createdAt, ...(share.verifiedAt ? { verifiedAt: share.verifiedAt } : {}), ...(share.lastSeenAt ? { lastSeenAt: share.lastSeenAt } : {}), ...(share.endedAt ? { endedAt: share.endedAt } : {}),
-            comments: comments.filter(c => c.shareId === share.id).map(c => ({ id: c.id, page: c.page, x: c.x, y: c.y, anchor: c.anchor, text: c.text, createdAt: c.createdAt, ...(c.setAsideAt ? { setAsideAt: c.setAsideAt } : {}) })) })) };
-        };
-        if (method === "GET" && parts.length === 5) return send(res, 200, listing(user));
-        if (method === "POST" && parts.length === 5) {
-          const body = await readAuthorizedBody(req);
-          const current = requireAuth(req).user;
-          try { await shareAppPreview(project, body.email, current, cfg); }
-          catch (e) { if (!e.status) throw e; return fail(res, e.status, e.code, e.message); }
-          return send(res, 201, listing(current));
-        }
-        if (method === "DELETE" && parts.length === 6) {
-          const current = requireAuth(req).user;
-          if (!reviews.endApp(parts[5], pid, current.id)) return fail(res, 404, "not_found", "That share has already ended");
-          return send(res, 200, listing(current));
-        }
-        return fail(res, 404, "not_found", "Not found");
-      }
       if (method === "PATCH" && parts.length === 3) {
         const body = await readAuthorizedBody(req);
         // Notes are for anyone who can write; the rest is the owners' call.
-        const settings = { name: cleanName, description: cleanDescription, repo: cleanRepo, path: cleanPath, pages: cleanUrl, workflow: cleanWorkflow, rules: cleanRules,
-          // Outside reviewers must be at addresses a prototype could be shared to (prototype-reviews.mjs).
-          outsideReviewers: value => cleanOutsideReviewers(value, reviewDomains(emailSettings(cfg))) };
+        const settings = { name: cleanName, description: cleanDescription, repo: cleanRepo, path: cleanPath, pages: cleanUrl, workflow: cleanWorkflow, rules: cleanRules, };
         const changing = Object.keys(settings).filter(k => body[k] !== undefined);
         projects().mutate(data => {
           const p = within(data, pid, changing.length || body.everyone !== undefined ? "edit" : "write");
@@ -2553,7 +2155,6 @@ async function handle(req, res, cfg) {
     }
     return fail(res, 404, "not_found", "No such route");
   }
-  // Owners mark people as vibe coders (not programmers).
   // Owner: remove someone who has left the team. Their devices sign out at once.
   if (method === "DELETE" && parts[1] === "people" && parts.length === 3 && parts[2] !== "me") {
     const name = mutateAuthenticated(req, (state, auth) => {
@@ -2620,15 +2221,15 @@ async function handle(req, res, cfg) {
   }
   if (method === "PATCH" && parts[1] === "people" && parts.length === 3 && parts[2] !== "me") {
     const body = await readAuthorizedBody(req);
-    // Owners only (the `true` below): vibe coder, unlimited agent tokens (no daily cap), and
+    // Owners only (the `true` below): unlimited agent tokens (no daily cap), and
     // fixing someone's name (a typo at invite time).
-    const flags = ["vibeCoder", "unlimitedTokens"].filter(k => k in body);
+    const flags = ["unlimitedTokens"].filter(k => k in body);
     const tierSet = "agentTier" in body;
     if (tierSet && (!Number.isInteger(body.agentTier) || body.agentTier < 0 || body.agentTier > MAX_AGENT_TIER)) return fail(res, 400, "bad_request", "agentTier is 0 (no agent), 1 (tester), 2 (business owner), 3 (software engineer), 4 (user researcher) or 5 (product manager)"), undefined;
     const rename = typeof body.name === "string" ? body.name.replace(/\s+/g, " ").trim().slice(0, 40) : null;
     const limitSet = "tokenLimit" in body;
     if (limitSet && body.tokenLimit !== null && !TOKEN_LIMIT_CHOICES.includes(body.tokenLimit)) return fail(res, 400, "bad_request", `tokenLimit is null (the tier's limit) or one of ${TOKEN_LIMIT_CHOICES.join(", ")}`), undefined;
-    if ((!flags.length && !rename && !tierSet && !limitSet) || flags.some(k => typeof body[k] !== "boolean") || rename === "") return fail(res, 400, "bad_request", "Send a name, or vibeCoder/unlimitedTokens as true or false");
+    if ((!flags.length && !rename && !tierSet && !limitSet) || flags.some(k => typeof body[k] !== "boolean") || rename === "") return fail(res, 400, "bad_request", "Send a name, or unlimitedTokens as true or false");
     // The daily limit someone actually has: none for the owner or "no limit", else their step or their tier's.
     const dailyLimit = u => u.role === "owner" || u.unlimitedTokens ? Infinity : agentTierOf(u) === 0 ? 0 : usageStore().limitFor(u);
     let raised = null;
@@ -2639,12 +2240,11 @@ async function handle(req, res, cfg) {
       raised = () => { const after = dailyLimit(target); return after > before ? after : null; };
       if (rename && Object.values(state.users).some(u => u.id !== target.id && u.name.toLowerCase() === rename.toLowerCase())) throw requestError(409, "name_taken", "Someone already uses that name. Try another");
       if (rename) target.name = rename;
-      if (tierSet) { target.agentTier = body.agentTier; if (body.agentTier === 2) target.vibeCoder = true; else delete target.vibeCoder; }
-      if (!tierSet && "vibeCoder" in body) target.agentTier = body.vibeCoder ? 2 : Math.min(agentTierOf(target), 1);
+      if (tierSet) { target.agentTier = body.agentTier; delete target.vibeCoder; }
       for (const k of flags) if (body[k]) target[k] = true; else delete target[k];
       if (limitSet) { if (body.tokenLimit === null) delete target.tokenLimit; else target.tokenLimit = body.tokenLimit; }
       raised = raised();
-      return { id: target.id, name: target.name, agentTier: agentTierOf(target), vibeCoder: !!target.vibeCoder, unlimitedTokens: !!target.unlimitedTokens, tokenLimit: target.tokenLimit ?? null };
+      return { id: target.id, name: target.name, agentTier: agentTierOf(target), unlimitedTokens: !!target.unlimitedTokens, tokenLimit: target.tokenLimit ?? null };
     }, true);
     if (rename) try { messaging?.personChanged(parts[2]); } catch (e) { console.error("[servant] person update", e); }
     // Only when it goes up: the agent congratulates them in their own conversation with it. Never blocks the change.
@@ -2745,20 +2345,16 @@ async function handle(req, res, cfg) {
     if (body.id !== undefined && (typeof body.id !== "string" || !/^cht_[A-Za-z0-9_-]{8,40}$/.test(body.id))) return fail(res, 400, "bad_request", "That chat id isn't valid");
     if (body.id && readState().chats[body.id]) return fail(res, 409, "conflict", "That chat already exists");
     const chatId = body.id || id("cht");
-    // Vibe coders always build prototypes. Anyone else may start the chat in a project
-    // they're in, or ask for vibe coding (a prototype with a preview link) from the list.
     const tier = agentTierOf(readState().users[creator.id]);
     if (tier === 0) return fail(res, 403, "no_agent", noAgentMessage);
-    const vibe = lane !== "researcher" && (tier === 2 || (tier === 3 && body.mode === "vibe"));
-    if (vibe && !vibeProject()) return fail(res, 503, "vibe_unavailable", "Prototyping isn't set up on this server");
     // "Prototype the app" (docs/live-prototyping.md): the full agent, in a project that says how to run its app, for
     // someone who can write there. It starts a checkout and a development server on this computer.
     const liveMode = body.mode === "live";
-    if (liveMode && (vibe || lane !== "owner" || tier !== 3)) return fail(res, 403, "live_unavailable", "Prototyping an app needs the full agent. Ask a server owner");
+    if (liveMode && (lane !== "owner" || tier !== 3)) return fail(res, 403, "live_unavailable", "Prototyping an app needs the full agent. Ask a server owner");
     // Old builds send folderId, or project with ids this server may no longer know.
     const wanted = lane === "researcher" ? null : (body.projectId ?? body.folderId ?? (projects().byId(body.project) ? body.project : null));
-    if (!vibe && wanted != null && !projectFor(creator, wanted)) return fail(res, 404, "not_found", "No such project");
-    const projectId = vibe ? VIBE_PROJECT : wanted;
+    if (wanted != null && !projectFor(creator, wanted)) return fail(res, 404, "not_found", "No such project");
+    const projectId = wanted;
     let livePlan = null;
     if (liveMode) {
       const project = wanted != null ? projectFor(creator, wanted) : null;
@@ -2784,7 +2380,6 @@ async function handle(req, res, cfg) {
       together: true,
       ...(projectId ? { projectId } : {}),
       ...(invitees.length ? { members: invitees.map(userId => ({ userId, since: 0, invitedAt: now(), invitedBy: creator.id })) } : {}),
-      ...(vibe ? { mode: "vibe", vibeFolder: newFolder(), hosted: "server" } : {}),
       // Where its worktree and branch are, kept here so a restart finds them again.
       ...(livePlan ? { mode: "live", live: { ...livePlan.plan, status: "open", createdAt: now() } } : {}),
       createdAt: now(),
@@ -2902,73 +2497,6 @@ async function handle(req, res, cfg) {
     });
     return send(res, 200, { chat: chatView(updated, user) });
   }
-  // Edit mode in the preview: the app hands over the tweaks someone made (words, color, size, spacing) and they go
-  // into the page's source, so the agent and everyone with the link see them. Only the chat's own person, only its pages.
-  if (method === "POST" && parts[3] === "prototype" && parts.length === 4) {
-    if (chat.mode !== "vibe" || chat.hosted !== "server" || !chat.vibeFolder) return fail(res, 404, "not_found", "This chat has no prototype to edit");
-    const body = await readAuthorizedBody(req, 512 * 1024);
-    try { return send(res, 200, { ok: true, ...savePrototypePage(PROTOTYPES_DIR, chat.vibeFolder, body.path, { edits: body.edits, styles: body.styles }) }); }
-    catch (e) { return fail(res, e.status || 500, e.status === 404 ? "not_found" : "bad_request", e.message || "Couldn't save the page"); }
-  }
-  // Share the prototype with a business owner (docs/prototype-reviews.md): they get a link by email, confirm a code
-  // sent to that address, and can then see it and comment on it. Only the chat's own person shares, lists or ends.
-  // Hand one reviewer's comment to the agent, in this chat (docs/prototype-reviews.md). Only the chat's own person.
-  // The sharer dealt with a comment themselves: it leaves the chat's waiting list and stays on record.
-  if (parts[3] === "prototype" && parts[4] === "comments" && parts[6] === "set-aside" && parts.length === 7 && method === "POST") {
-    await readAuthorizedBody(req);
-    const current = requireAuth(req).user;
-    if (chat.userId !== current.id) return fail(res, 403, "forbidden", "Only the person who made this prototype can set its comments aside");
-    const reviews = prototypeReviews();
-    if (!reviews.commentOf(parts[5], chat.id)) return fail(res, 404, "not_found", "That comment is no longer here");
-    reviews.setAside(parts[5], chat.id);
-    return send(res, 200, { comment: (({ id, setAsideAt }) => ({ id, setAsideAt }))(reviews.commentOf(parts[5], chat.id)) });
-  }
-  if (parts[3] === "prototype" && parts[4] === "comments" && parts[6] === "work" && parts.length === 7 && method === "POST") {
-    await readAuthorizedBody(req);
-    const current = requireAuth(req).user;
-    if (chat.userId !== current.id) return fail(res, 403, "forbidden", "Only the person who made this prototype can ask the agent to work on its comments");
-    const reviews = prototypeReviews();
-    const comment = reviews.commentOf(parts[5], chat.id);
-    const share = comment && reviews.get(comment.shareId);
-    if (!comment || !share) return fail(res, 404, "not_found", "That comment is no longer here");
-    const asked = askAgentAboutComment(share, comment, current, current.id, cfg);
-    if (asked.refused) return fail(res, 409, "not_asked", asked.refused);
-    return send(res, 200, { comment: (({ id, askedAt, askedBy, turnId }) => ({ id, askedAt, askedBy, turnId }))(reviews.commentOf(comment.id, chat.id)), turn: asked.turn });
-  }
-  if (parts[3] === "prototype" && parts[4] === "shares" && (parts.length === 5 || parts.length === 6)) {
-    if (chat.userId !== user.id) return fail(res, 403, "forbidden", "Only the person who made this prototype can share it");
-    if (chat.mode !== "vibe" || chat.hosted !== "server" || !chat.vibeFolder) return fail(res, 404, "not_found", "This chat has no prototype to share");
-    const reviews = prototypeReviews();
-    const listing = () => {
-      const comments = reviews.comments({ chatId: chat.id });
-      // The outside reviewers named on the project prototypes are built in, who don't have an open link to this one yet.
-      const open = new Set(reviews.forChat(chat.id).filter(s => !s.endedAt).map(s => s.email));
-      const suggested = outsideReviewers(vibeProject()).filter(r => !open.has(r.email));
-      return { suggested, autoWorkChecked: autoWorkChecked(cfg, user), shares: reviews.forChat(chat.id).map(s => ({ id: s.id, email: s.email, createdAt: s.createdAt, ...(s.verifiedAt ? { verifiedAt: s.verifiedAt } : {}), ...(s.lastSeenAt ? { lastSeenAt: s.lastSeenAt } : {}), ...(s.endedAt ? { endedAt: s.endedAt } : {}), autoWork: s.autoWork,
-        comments: comments.filter(c => c.shareId === s.id).map(c => ({ id: c.id, page: c.page, x: c.x, y: c.y, anchor: c.anchor, text: c.text, createdAt: c.createdAt,
-          ...(c.askedAt ? { askedAt: c.askedAt, askedBy: c.askedBy === "auto" ? "auto" : "you", turnId: c.turnId } : {}), ...(c.setAsideAt ? { setAsideAt: c.setAsideAt } : {}) })) })) };
-    };
-    if (method === "GET" && parts.length === 5) return send(res, 200, listing());
-    if (method === "POST" && parts.length === 5) {
-      const body = await readAuthorizedBody(req);
-      try { await sharePrototype(chat, body.email, user, cfg, { autoWork: body.autoWork === true }); }
-      catch (e) { if (!e.status) throw e; return fail(res, e.status, e.code, e.message); }
-      return send(res, 201, listing());
-    }
-    // Whether the agent starts on this reviewer's comments as they arrive. Off unless the sharer turns it on.
-    if (method === "PATCH" && parts.length === 6) {
-      const body = await readAuthorizedBody(req);
-      if (typeof body?.autoWork !== "boolean") return fail(res, 400, "bad_request", "autoWork is true or false");
-      if (!reviews.setAutoWork(parts[5], chat.id, body.autoWork)) return fail(res, 404, "not_found", "That share has ended");
-      return send(res, 200, listing());
-    }
-    if (method === "DELETE" && parts.length === 6) {
-      requireAuth(req);
-      if (!reviews.end(parts[5], chat.id, user.id)) return fail(res, 404, "not_found", "That share has already ended");
-      return send(res, 200, listing());
-    }
-    return fail(res, 404, "not_found", "No such route");
-  }
   // Add people to the chat, with how much of what came before they see:
   // none, the last day, the last week or all of it. Only the author invites or removes.
   if (method === "POST" && parts[3] === "members" && parts.length === 4) {
@@ -3033,9 +2561,8 @@ async function handle(req, res, cfg) {
     agentTurns?.deleteChat(chat.id);
     removeLongMessages(chat.id);
     void dropHandover(Object.keys(readState().users), chat.id).catch(error => console.error("[servant] the agent's copies of a deleted chat's files:", error.message));
+    // A chat from when there were prototypes may have one on disk.
     if (chat.hosted === "server") removePrototype(PROTOTYPES_DIR, chat.vibeFolder, { keep: recordsPreservationEnabled(cfg.recordsPreservation) });
-    // Every review link for it stops working. The comments stay on record.
-    if (chat.hosted === "server") prototypeReviews().endChat(chat.id, user.id);
     // A live prototype's development server stops and its worktree goes. What was changed there is committed to its
     // branch first and the branch is kept, so deleting a chat never throws work away; Discard is the way to do that.
     if (liveOpen(chat)) void live(cfg).remove(chat.id, projects().byId(chat.projectId), { keepWork: true }).catch(error => console.error("[servant] a deleted chat's live prototype could not be removed:", error.message));
@@ -3516,13 +3043,10 @@ function createServices(fixedCfg, { externalWorker = false, autoDrain = true } =
     resolve: (event, user) => {
       if (event.kind === "message") return serviceMessaging.notificationFor(event.messageId, user, event);
       // An entitlement request, decision or refusal: only for the people it names.
-      // A short note to named people that opens a page of the app, or one of their own agent chats (a comment on a
-      // prototype they shared opens that prototype's chat).
+      // A short note to named people that opens a page of the app, or one of their own agent chats.
       if (event.kind === "note") {
         if (!Array.isArray(event.to) || !event.to.includes(user.id)) return null;
         if (event.page === "entitlements") return { kind: "agent", title: event.title, body: event.body, page: event.page };
-        // A comment on an app preview they shared: it opens the app, with nowhere more exact to send them.
-        if (typeof event.projectId === "string") return projectFor(user, event.projectId) ? { kind: "agent", title: event.title, body: event.body } : null;
         const chat = typeof event.chatId === "string" ? readState().chats[event.chatId] : null;
         return canReadChat(chat, user) ? { kind: "agent", title: event.title, body: event.body, chatId: chat.id } : null;
       }
@@ -3655,7 +3179,7 @@ export function startServer(fixedCfg) {
     chatMedia?.close(); chatMedia = null; usageDb?.close(); usageDb = null;
     await egressProxy?.close(); egressProxy = null;
     tokenDb?.close(); tokenDb = null;
-    entitlementDb?.close(); entitlementDb = null; egressDb?.close(); egressDb = null; reviewDb?.close(); reviewDb = null;
+    entitlementDb?.close(); entitlementDb = null; egressDb?.close(); egressDb = null;
     moteAgent?.close(); moteAgent = null;
     await Promise.allSettled([...liveJobs]); await livePrototypes?.close(); livePrototypes = null;
     connectionDb?.close(); connectionDb = null; toolsCache = null;

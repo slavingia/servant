@@ -150,7 +150,6 @@ function SessionNavigation() {
         <Stack.Screen name="person/[id]" options={{ title: "", ...childScreen }} />
         <Stack.Screen name="files" options={{ title: "Files", ...childScreen }} />
         <Stack.Screen name="project" options={{ title: "Project", ...sidebarScreen }} />
-        <Stack.Screen name="app-preview" options={{ title: "App preview", ...childScreen }} />
         <Stack.Screen name="chats" options={wide ? { headerShown: false } : { title: "", headerShadowVisible: false, ...phoneBack }} />
         <Stack.Screen name="new" options={{ title: "New chat", ...sidebarScreen }} />
         <Stack.Screen name="chat/[id]" options={{ title: "", ...sidebarScreen }} />

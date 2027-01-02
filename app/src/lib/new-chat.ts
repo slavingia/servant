@@ -10,7 +10,7 @@ import { setDraft } from "./drafts";
 import { offlineFiles } from "./offline-files-disk";
 
 /** `people` are added as the chat is made, before its first message: the agent never answers it as a private chat. */
-export type NewChatOptions = { projectId?: string | null; mode?: "vibe" | "live"; people?: string[] };
+export type NewChatOptions = { projectId?: string | null; mode?: "live"; people?: string[] };
 type Making = { options: NewChatOptions; promise: Promise<Chat> | null };
 const making = new Map<string, Making>();
 const key = (account: Account, id: string) => `${accountId(account)}:${account.token}:${id}`;
@@ -75,7 +75,7 @@ export function takeFirstMessage(id: string): FirstMessage | undefined {
 export function openNewChat(account: Account, options: NewChatOptions = {}, extra: Record<string, string> = {}, draft = "", message?: FirstMessage, replace = false): string {
   const id = newChatId();
   if (message) first.set(id, message);
-  // A message written for them (App preview's asks) waits in the box, ready to read, change and send.
+  // A message written for them (a project's live preview) waits in the box, ready to read, change and send.
   // Same key the chat's message box reads (components/Messaging.tsx Composer).
   if (draft) setDraft(`account:${accountId(account)}:${account.user.id}:chat:${id}`, draft);
   const entry: Making = { options, promise: null };

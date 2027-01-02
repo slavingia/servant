@@ -1,25 +1,17 @@
 import { createElement, useCallback, useEffect, useRef, useState } from "react";
-import { Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Platform, StyleSheet, Text, TextInput, View } from "react-native";
 import { Button } from "./Button";
 import { boxPlace, changesLine, drawnAt, parsePreviewMessage, type PreviewChanges, type PreviewMode, type PreviewSpot } from "../lib/app-preview";
-import { createThemedStyles, radius, space, typography, useTheme, pressedDim } from "../lib/theme";
+import { createThemedStyles, radius, space, typography, useTheme } from "../lib/theme";
 
-// A project's app in a frame, with the bridge the server puts in its pages (server/app-preview.mjs): Use it as
-// normal, Comment on anything, or Edit words and styles right on the screen. Two screens show an app this way and
-// share everything here: App preview (an export of main, docs/app-preview.md) and a live prototype's panel in its
-// chat (the app's development server, docs/live-prototyping.md). What a comment or a set of edits becomes is theirs
-// to decide: a new chat for the first, a message in this chat for the second.
+// A project's app in a frame, with the bridge the server puts in its pages (server/preview-bridge.mjs): Use it as
+// normal, Comment on anything, or Edit words and styles right on the screen. LivePreview.tsx shows it beside a chat and
+// on a project's page (docs/live-prototyping.md), and decides what a comment or a set of edits becomes.
 let NativeWebView: any = null;
 // eslint-disable-next-line @typescript-eslint/no-require-imports -- the module is missing in older builds, so it cannot be a static import
 if (Platform.OS !== "web") { try { NativeWebView = require("react-native-webview").WebView; } catch { NativeWebView = null; } }
 /** Whether this build can show an app in a frame at all (older native builds have no web view). */
 export const canShowAppFrame = Platform.OS === "web" || !!NativeWebView;
-
-export const PREVIEW_MODES: { key: PreviewMode; label: string; hint: string }[] = [
-  { key: "use", label: "Use", hint: "Use the app as normal. Right-click anything to comment on it" },
-  { key: "comment", label: "Comment", hint: "Click anything to ask the agent about it" },
-  { key: "edit", label: "Edit", hint: "Click words to change them. A bar above them changes size, spacing and color" },
-];
 
 /** What the page in the frame has said, and what it has been told: its mode, its page, a spot to comment on, edits. */
 export function useAppFrame() {
@@ -78,29 +70,18 @@ export function useAppFrame() {
 }
 export type AppFrameState = ReturnType<typeof useAppFrame>;
 
-/** Use, Comment, Edit: what clicking in the app does. */
-export function ModeSegments({ bridge }: { bridge: AppFrameState }) {
-  const styles = useStyles();
-  return <View accessibilityRole="radiogroup" accessibilityLabel="What clicking does" style={styles.segments}>
-    {PREVIEW_MODES.map(m => <Pressable key={m.key} testID={`preview-mode-${m.key}`} accessibilityRole="radio" accessibilityState={{ checked: bridge.mode === m.key }} aria-checked={bridge.mode === m.key}
-      onPress={() => bridge.pick(m.key)} style={({ pressed }) => [styles.segment, bridge.mode === m.key && styles.segmentOn, pressed && pressedDim]}>
-      <Text style={[styles.segmentText, bridge.mode === m.key && styles.segmentTextOn]}>{m.label}</Text>
-    </Pressable>)}
-  </View>;
-}
-
 /**
- * The app at a device's size, with the box that opens where someone commented. `ask` is what its button says and
- * `onComment` what happens to the comment. `width` and `height` are what it takes on the screen; the app's own window
+ * The app at a device's size, with the box that opens where someone commented. `onComment` is
+ * what happens to the comment. `width` and `height` are what it takes on the screen; the app's own window
  * is `page`, drawn at `scale`, so a phone that is shown smaller is still a whole phone to the app. What the app
  * reports is in its own window; only the box's place is turned into the screen's.
  */
-export function AppFrame({ bridge, src, title, width, height, page, scale = 1, fill = false, ask = "Ask the agent", onComment }: {
+export function AppFrame({ bridge, src, title, width, height, page, scale = 1, fill = false, onComment }: {
   bridge: AppFrameState; src: string; title: string; width: number; height: number;
   page?: { width: number; height: number }; scale?: number;
   /** Edge to edge, with no outline. */
   fill?: boolean;
-  ask?: string; onComment: (spot: PreviewSpot, comment: string) => void;
+  onComment: (spot: PreviewSpot, comment: string) => void;
 }) {
   const styles = useStyles();
   const { colors } = useTheme();
@@ -124,7 +105,7 @@ export function AppFrame({ bridge, src, title, width, height, page, scale = 1, f
         placeholder="What should change?" placeholderTextColor={colors.muted} style={styles.boxInput} />
       <View style={styles.boxRow}>
         <Button label="Cancel" kind="link" compact onPress={() => bridge.setSpot(null)} />
-        <Button testID="preview-comment-send" label={ask} compact disabled={!comment.trim()} onPress={send} />
+        <Button testID="preview-comment-send" label="Ask the agent" compact disabled={!comment.trim()} onPress={send} />
       </View>
     </View> : null}
   </View>;
@@ -148,11 +129,6 @@ export function EditsTray({ bridge, onSend, onDiscard }: { bridge: AppFrameState
 
 const useStyles = createThemedStyles(({ colors, controls }) => StyleSheet.create({
   empty: { ...typography.body, color: colors.muted, margin: space.side },
-  segments: { flexDirection: "row", backgroundColor: colors.surface, borderRadius: radius.pill, padding: space.xxs },
-  segment: { minHeight: 44, minWidth: 72, alignItems: "center", justifyContent: "center", borderRadius: radius.pill, paddingHorizontal: space.sm },
-  segmentOn: { backgroundColor: colors.background, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
-  segmentText: { ...typography.captionStrong, color: colors.muted },
-  segmentTextOn: { color: colors.ink },
   device: { borderRadius: radius.xl, overflow: "hidden", backgroundColor: colors.background },
   deviceFill: { borderRadius: 0 },
   outline: { ...StyleSheet.absoluteFill, borderRadius: radius.xl, borderWidth: 1, borderColor: colors.line, pointerEvents: "none" },

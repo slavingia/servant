@@ -1,7 +1,7 @@
 // Live prototyping (docs/live-prototyping.md): a "Prototype the app" chat shows the project's app, running from its
 // development server, beside the conversation. This file holds what the panel says and sends: the line for where
 // the development server is at, the size the app is shown at, and the message a comment or an edit on the screen
-// becomes in this chat. Unlike an App preview's asks (app-preview.ts), these never carry the preview's address:
+// becomes in this chat. These never carry the preview's address:
 // it holds a token that is one person's own.
 import type { PreviewChanges, PreviewMode, PreviewSpot } from "./app-preview";
 import type { LiveState } from "./server";
