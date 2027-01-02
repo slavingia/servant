@@ -8,6 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { testFetch } from "./encrypted-test-client.mjs";
 import { TERMS_ITEMS, TERMS_VERSION } from "./terms.mjs";
+import { createAccessTokens } from "./access-tokens.mjs";
 import { createSignIn, personFor, signInAllowed, signInSettings, signInWarning } from "./oidc.mjs";
 import { signedInPage } from "./signed-in-page.mjs";
 
@@ -231,6 +232,41 @@ test("someone taken off the team doesn't come back through the open link, and a 
   assert.notEqual(back.body.user.id, sam.id);
   const unconfirmed = { a: { id: "a", email: "x@example.gov" } };
   assert.equal(personFor(unconfirmed, { issuer: "i", sub: "s", emails: ["x@example.gov"] }).person, null, "an address nobody confirmed matches nobody");
+});
+
+test("a changed password or a closed account at the provider signs the person out here, and nobody else can say so", async () => {
+  const lee = await join(await signIn({ email: "lee@example.gov" }), "Lee Wong"), other = await join(await signIn({ email: "other@example.gov" }), "Other Person");
+  const works = async who => (await api("GET", "/v1/me", undefined, who.body.token)).status === 200;
+  const seconds = Math.floor(Date.now() / 1000), RISC = "https://schemas.openid.net/secevent/risc/event-type/", GOV = "https://schemas.login.gov/secevent/risc/event-type/";
+  const event = (type, { claims = {}, header = {}, key = provider.keys[0], sub = "sub-lee@example.gov", iss = issuer } = {}) => {
+    const text = `${encode({ alg: "RS256", typ: "secevent+jwt", kid: key.kid, ...header })}.${encode({ iss: issuer, iat: seconds, exp: seconds + 43200, jti: crypto.randomUUID(), aud: "https://team.example.gov/auth/push_notification", events: { [type]: { subject: { subject_type: "iss-sub", iss, sub } } }, ...claims })}`;
+    return `${text}.${crypto.sign("RSA-SHA256", Buffer.from(text), key.privateKey).toString("base64url")}`;
+  };
+  const post = body => fetch(`${base}/auth/push_notification`, { method: "POST", headers: { "Content-Type": "application/secevent+jwt" }, body });
+  const reset = `${GOV}password-reset`, error = console.error, said = []; console.error = (...a) => said.push(a.join(" "));
+  try {
+    for (const [body, why] of [
+      ["hello", /isn't a signed event/], ["a.b.c", /isn't a signed event/], [event(reset, { key: { kid: "one", ...pair() } }), /signature is wrong/], [event(reset, { header: { alg: "none" } }), /RS256/], [event(reset, { header: { typ: "JWT" } }), /RS256/],
+      [event(reset, { claims: { aud: "someone-else" } }), /another app/], [event(reset, { claims: { iss: "https://evil.example/" } }), /someone else/], [event(reset, { claims: { exp: 1000 } }), /too old/], [event(reset, { claims: { iat: seconds + 900 } }), /future/], [event(reset, { claims: { events: null } }), /names no event/],
+    ]) { said.length = 0; const r = await post(body); assert.equal(r.status, 400, String(why)); assert.match(said.join(), why); }
+    assert.equal((await post("x".repeat(70_000))).status, 413);
+  } finally { console.error = error; }
+  assert.ok(await works(lee), "none of that did anything");
+  // These arrive and change nothing: another person's, an account named by another provider, and kinds that don't end a sign-in.
+  for (const body of [event(reset, { sub: "sub-nobody" }), event(reset, { iss: "https://evil.example/" }), event(`${GOV}mfa-limit-account-locked`), event(`${RISC}recovery-activated`), event(`${RISC}constructor`), event(reset, { claims: { iat: seconds - 3600 } })]) assert.equal((await post(body)).status, 202);
+  assert.ok(await works(lee));
+  config.signIn.enabled = false;
+  try { assert.equal((await post(event(reset))).status, 404, "nothing answers while sign-in is off"); } finally { delete config.signIn.enabled; }
+  assert.ok(await works(lee));
+  const store = createAccessTokens(path.join(directory, "access-tokens.db")), mine = store.create(lee.body.user.id, { name: "Work laptop" }), theirs = store.create(other.body.user.id, { name: "Work laptop" });
+  const sent = event(reset, { claims: { iat: Math.floor(Date.now() / 1000) } }), done = await post(sent); assert.equal(done.status, 202); assert.equal(await done.text(), "");
+  assert.ok(!(await works(lee)), "signed out"); assert.ok(await works(other), "only them");
+  assert.equal(store.check(mine.token), null, "their access tokens too"); assert.ok(store.check(theirs.token));
+  await new Promise(r => setTimeout(r, 1020));
+  const again = await join(await signIn({ email: "lee@example.gov" })); assert.equal(again.body.user.id, lee.body.user.id, "and back in the usual way");
+  assert.equal((await post(sent)).status, 202); assert.ok(await works(again), "the same event again doesn't sign them out of what came after");
+  const chats = (await api("GET", "/v1/chats", undefined, again.body.token)).body.chats; assert.ok(chats.some(c => c.title === "Notices"), "and they are told why");
+  for (const type of [`${RISC}account-disabled`, `${RISC}account-purged`]) { const r = await join(await signIn({ email: "lee@example.gov" })), now = Math.floor(Date.now() / 1000); assert.equal((await post(event(type, { claims: { iat: now, aud: "servant:test" } }))).status, 202); assert.ok(!(await works(r)), type); await new Promise(x => setTimeout(x, 1020)); }
 });
 
 test("a mistake in the settings closes the door and says so", () => {

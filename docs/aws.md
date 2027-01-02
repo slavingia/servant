@@ -192,7 +192,7 @@ A development server for a large app was measured at 2.8 GB, so 16 GB runs about
 With `signIn` in the team file, Servant asks people to sign in with [Login.gov](login-gov.md) by itself and Cognito is not asked. People sign in once, not twice, and the phone and Mac apps work too, because nothing stands in front of them.
 
 1. Get the server's certificate: `deploy/aws/deploy.sh team.json sign-in-certificate`. Its key never leaves the server.
-2. Make the app configuration at Login.gov as in [login-gov.md](login-gov.md#set-it-up-in-the-sandbox), with that certificate and the redirect address `https://<your domain>/auth/callback`. Skip the steps there about `config.json`.
+2. Make the app configuration at Login.gov as in [login-gov.md](login-gov.md#set-it-up-in-the-sandbox), with that certificate, the redirect address `https://<your domain>/auth/callback` and the push notification URL `https://<your domain>/auth/push_notification`. Skip the steps there about `config.json`.
 3. Add this to the team file, then run `deploy/aws/deploy.sh team.json`. GitHub can't do this step: it only updates the server.
 
    ```json
@@ -211,12 +211,12 @@ With `signIn` in the team file, Servant asks people to sign in with [Login.gov](
 **What is different afterwards:**
 
 - **The address is open to the internet.** Anyone can load the sign-in page and the public pages. Everything else needs a device that has signed in. `CIDR=...` still limits who can reach it at all.
-- **Nobody is asked again every 12 hours.** A device stays signed in until it is removed.
+- **Nobody is asked again every 12 hours.** A device stays signed in until it is removed, or Login.gov says the person's password was reset or their account was closed ([login-gov.md](login-gov.md#when-something-happens-to-their-account)).
 - **Taking someone off the list doesn't remove them.** It only stops them joining again. Remove them in Servant, under **People**, which signs them out everywhere at once.
 
 **Going back:** take `signIn` out and run `deploy.sh` again. The Cognito pool is kept for this, and costs nothing. If anything in `signIn` is wrong, `deploy.sh` refuses it and Cognito stays on. `signIn` in the server's own `config.json` is always set from the team file.
 
-**The certificate lasts a year.** Before it ends, remove `sign-in.pem` and `sign-in.crt` from `/srv/servant/data`, run `deploy.sh`, and give Login.gov the new one. Until you do, nobody new can join; people already signed in aren't affected.
+**Changing the key.** The certificate says it lasts a year, but Login.gov doesn't check that, so nothing stops when it ends. To change the key anyway, remove `sign-in.pem` and `sign-in.crt` from `/srv/servant/data`, run `deploy.sh`, and give Login.gov the new certificate. Nobody new can join in between; people already signed in aren't affected.
 
 ## If sign-in should be your agency's
 

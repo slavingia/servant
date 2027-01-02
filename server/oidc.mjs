@@ -9,6 +9,10 @@ import path from "node:path";
 import { emailAllowed, normalizeEmail } from "./email-verify.mjs";
 
 export const CALLBACK_PATH = "/auth/callback";
+export const EVENTS_PATH = "/auth/push_notification";
+// What ends every sign-in of the person's here, and why, in words for them. Login.gov sends more kinds: a wrong code
+// typed too often is not one of these, or anyone who knows an address could sign its owner out.
+const ENDS = { "password-reset": "the password was changed", "account-disabled": "the account was suspended", "account-purged": "the account was deleted" };
 const AWAY_MS = 60 * 60 * 1000; // long enough to make a new account at the provider
 const BACK_MS = 15 * 60 * 1000; // to agree to the terms and join, once back
 const MAX_FLOWS = 5000;
@@ -56,6 +60,7 @@ export function signInSettings(cfg = {}, dir = ".") {
     on: true, problem: wrong, issuer, loginGov, clientId: text(set.clientId), keyFile, allow, requirePiv,
     name: text(set.name).slice(0, 40) || (loginGov ? "Login.gov" : "your work account"),
     acrValues: text(set.acrValues) || (loginGov ? ["urn:acr.login.gov:auth-only", ...(requirePiv ? [PIV_ACR] : [])].join(" ") : ""),
+    eventsUri: wrong ? "" : `${String(cfg.publicUrl).replace(/\/+$/, "")}${EVENTS_PATH}`,
     redirectUri: wrong ? "" : `${String(cfg.publicUrl).replace(/\/+$/, "")}${CALLBACK_PATH}`,
   };
 }
@@ -128,8 +133,30 @@ export function createSignIn({ now = Date.now, fetch: request = (...args) => glo
       keySets.set(uri, held);
       found = pick(held);
     }
-    if (!found) throw new Error("the ID token is signed with a key the provider doesn't list");
+    if (!found) throw new Error("the token is signed with a key the provider doesn't list");
     return crypto.createPublicKey({ key: found, format: "jwk" });
+  }
+  // Something happened to an account at the provider (a Security Event Token, RFC 8417 and 8935).
+  // Returns [{ issuer, sub, kind, why, at }], the sign-ins that end, and throws when the provider didn't send it.
+  async function events(token, settings) {
+    const parts = String(token || "").trim().split(".");
+    let header, claims;
+    // What was sent is never in the message: anyone can send something here, and the message is logged.
+    try { [header, claims] = parts.slice(0, 2).map(p => JSON.parse(Buffer.from(p, "base64url").toString("utf8"))); } catch {}
+    if (parts.length !== 3 || !header || !claims) throw new Error("it isn't a signed event");
+    // The same keys sign ID tokens: only this type is an event.
+    if (header.alg !== "RS256" || header.typ !== "secevent+jwt") throw new Error("it isn't an event signed with RS256");
+    const meta = await discover(settings.issuer);
+    if (!crypto.verify("RSA-SHA256", Buffer.from(`${parts[0]}.${parts[1]}`), await signingKey(meta.jwks_uri, header.kid), Buffer.from(parts[2], "base64url"))) throw new Error("its signature is wrong");
+    const bare = s => String(s || "").replace(/\/+$/, ""), ours = bare(meta.issuer), seconds = now() / 1000;
+    if (bare(claims.iss) !== ours) throw new Error("it is from someone else");
+    if (![claims.aud].flat().some(a => a === settings.clientId || a === settings.eventsUri)) throw new Error("it is for another app");
+    if (!Number.isFinite(claims.iat) || claims.iat - SKEW_S > seconds || (claims.exp !== undefined && !(claims.exp + SKEW_S > seconds))) throw new Error("it is too old, or from the future");
+    if (!claims.events || typeof claims.events !== "object") throw new Error("it names no event");
+    return Object.entries(claims.events).flatMap(([type, event]) => {
+      const kind = type.split("/event-type/")[1], subject = event?.subject;
+      return Object.hasOwn(ENDS, kind ?? "") && bare(subject?.iss) === ours && text(subject?.sub) ? [{ issuer: meta.issuer, sub: subject.sub, kind, why: ENDS[kind], at: claims.iat * 1000 + 999 }] : [];
+    });
   }
   async function idToken(token, { meta, settings, nonce, accessToken }) {
     const parts = String(token || "").split(".");
@@ -170,6 +197,7 @@ export function createSignIn({ now = Date.now, fetch: request = (...args) => glo
   }
 
   return {
+    events,
     /** For the app: where to send the person, and what to keep. */
     async start({ client, inviteKey = null, ip = "" }, settings) {
       if (settings.problem) throw problem(503, "sign_in_unavailable", `Signing in with ${settings.name} isn't set up correctly. Tell the person who runs this server`);

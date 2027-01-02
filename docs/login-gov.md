@@ -28,8 +28,8 @@ These don't ask for Login.gov:
    chmod 600 sign-in.pem
    ```
 
-   Upload `sign-in.crt` to the configuration. Put a reminder in your calendar to replace it before the year is out: the portal accepts a second certificate while you change over.
-3. Add the redirect address `https://<your server>/auth/callback`, exactly.
+   Upload `sign-in.crt` to the configuration. Login.gov uses the key in it and doesn't check the date it ends, so sign-in doesn't stop after a year. To change the key, upload the new certificate first: the portal accepts two while you change over.
+3. Add the redirect address `https://<your server>/auth/callback`, exactly. As the push notification URL, give `https://<your server>/auth/push_notification`: [what it does](#when-something-happens-to-their-account).
 4. Under attributes, allow `email` and `all_emails`, and `x509:presented` if you require a card.
 5. In `config.json`:
 
@@ -49,6 +49,22 @@ These don't ask for Login.gov:
 A mistake in these settings closes the door instead of opening it: nobody can join until it is fixed, and the server says what is wrong when it starts.
 
 If the team already uses Servant, have people attach Login.gov to the account they have as soon as it is on. Their devices are still signed in, so on one of them: **Settings**, **Link a computer**, **Make a link**. Then they open that link in another browser, or a private window, and sign in with Login.gov. Until they do, someone with no confirmed email address on file is a stranger to the server. It won't give them a name that is taken, but they could join a second time under another one.
+
+## When something happens to their account
+
+Login.gov tells the server, at `/auth/push_notification`, when something happens to the account of someone who has signed in here. Nothing needs turning on besides the address in the portal.
+
+| At Login.gov | Here |
+| --- | --- |
+| They finished resetting a forgotten password, or the account was suspended or deleted | They are signed out on every device and their access tokens stop. A notice in Servant tells them why, once they are back |
+| Anything else, such as a reset that was only started, or too many wrong codes | Nothing. Anyone who knows a person's address can cause some of these, so acting on them would let a stranger sign people out |
+
+- **They come back by signing in again.** Nobody is taken off the team, and nothing they wrote changes. After deleting their Login.gov account and making a new one, they also need `servant sign-in-reset "<name>"`.
+- **This includes owners.** `servant invite --owner` on the server's own computer is still the way back in.
+- **Only Login.gov can say so.** Each event is signed. The server checks the signature against Login.gov's published keys, that it is an event and not a sign-in token, who it is from, that it is for this app, and its dates. Only devices and tokens from before the event stop, so the same one arriving twice, or late, doesn't undo a new sign-in.
+- **It is not certain to arrive.** Login.gov doesn't keep trying while your server is down. Removing someone in Servant is what takes them off the team.
+
+The log says which event came and how many devices it signed out, not whose.
 
 ## Going live
 
