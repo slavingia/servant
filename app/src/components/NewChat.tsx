@@ -68,10 +68,11 @@ export function StartChat({ placeholder, draftKey, choice, onPick, person, onCle
         openNewChat(account, { ...newChatOptions(prototype && canPrototype ? liveChoice(about) : about), ...(person ? { people: [person.id] } : {}) }, {}, "", { text, files }, replace);
         return true;
       }}
+      chipsAbove={!wide}
       chips={<>
-        {person ? <Chip icon="people" label={`With ${person.name}`} spoken={`Shared with ${person.name}. Press to keep it to yourself`} on onPress={() => onClearPerson?.()} /> : null}
+        {person ? <Chip icon="people" label={wide ? `With ${person.name}` : person.name} spoken={`Shared with ${person.name}. Press to keep it to yourself`} on onPress={() => onClearPerson?.()} /> : null}
         {onPick && about ? <Chip icon="project" label={choiceName(projects, about)} spoken={`About ${choiceName(projects, about)}. Change`} onPress={() => setChoosing(true)} /> : null}
-        {canPrototype ? <Chip icon="eye" label="Prototype the app" on={prototype} onPress={() => setPrototype(on => !on)} /> : null}
+        {canPrototype ? <Chip icon="eye" label={wide ? "Prototype the app" : "Prototype"} spoken="Prototype the app" on={prototype} onPress={() => setPrototype(on => !on)} /> : null}
       </>} />
     {choosing && projects ? <ProjectSheet visible projects={projects.list} selected={about} title="This chat is about"
       onPick={next => { onPick?.(next); setChoosing(false); }} onClose={() => setChoosing(false)} /> : null}

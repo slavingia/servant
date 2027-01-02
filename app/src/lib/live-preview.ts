@@ -10,6 +10,10 @@ export const LIVE_PHONE = { width: 390, height: 844 } as const;
 /** The panel beside the chat, and what the chat keeps of the window: less than LIVE_CHAT and the panel gives way first. */
 export const LIVE_PANE = 480;
 export const LIVE_CHAT = 380;
+/** The narrowest the panel is drawn beside a chat. */
+export const LIVE_PANE_MIN = 320;
+/** Whether the chat and the preview take turns, in `room` points of page: a phone, and any window too narrow for both. */
+export const liveStacked = (room: number) => room < LIVE_CHAT + LIVE_PANE_MIN;
 /** What the chat is given beside an app at full width: the app has all the rest. */
 export const LIVE_CHAT_BESIDE_FULL = 420;
 
@@ -20,7 +24,8 @@ export const LIVE_CHAT_BESIDE_FULL = 420;
 export const livePollMs = (state: LiveState["state"] | undefined, changed?: boolean) => (state === "running" ? (changed === false ? 5_000 : 15_000) : state === "merged" || state === "discarded" ? 0 : 2_000);
 
 /** The words for where the development server is at, and whether a button to start it again belongs under them. */
-export function liveStatus(live: LiveState | null, error?: string | null, { main = false }: { main?: boolean } = {}): { line: string; detail?: string; again?: boolean; busy?: boolean; /** The agent may be able to put it right. */ fix?: boolean } {
+export function liveStatus(live: LiveState | null, error?: string | null, { main = false, shut = false }: { main?: boolean; /** The server says this person may not see it. */ shut?: boolean } = {}): { line: string; detail?: string; again?: boolean; busy?: boolean; /** The agent may be able to put it right. */ fix?: boolean } {
+  if (shut) return { line: "You can't see this app", detail: "Its project isn't open to you. Ask one of the project's owners to add you. You can still read the chat." };
   if (error && !live) return { line: "Couldn't reach the preview", detail: error, again: true };
   if (!live) return { line: "Opening the preview", busy: true };
   switch (live.state) {
@@ -94,14 +99,17 @@ const quote = (s: string) => `"${s.replace(/"/g, "'")}"`;
 const PROP: Record<string, string> = { "font-size": "text size", "margin-top": "space above", "margin-bottom": "space below", color: "color" };
 const screen = (page: string) => (page === "/" ? "the first screen" : `the screen ${page}`);
 
-/** A comment made on the live preview, as a message in its own chat. */
+/** Where on the screen, in words: what was pointed at has no words of its own. */
+function whereabouts({ x, y, w, h }: PreviewSpot): string {
+  const third = (at: number, of: number) => (of > 0 ? Math.min(2, Math.max(0, Math.floor((at / of) * 3))) : 1);
+  const down = ["top", "middle", "bottom"][third(y, h)], across = ["left", "", "right"][third(x, w)];
+  return across ? `the ${down} ${across}` : down === "middle" ? "the middle" : `the ${down}`;
+}
+
+/** A comment made on the live preview, as a message in its own chat. Everyone in the chat reads it, so it is in words. */
 export function liveCommentAsk({ spot, comment }: { spot: PreviewSpot; comment: string }): string {
-  const at = `(${Math.round(spot.x)}, ${Math.round(spot.y)} in a ${Math.round(spot.w)}×${Math.round(spot.h)} window)`;
-  return [
-    comment.trim(),
-    "",
-    `This is about ${screen(spot.page)} in the live preview. ${spot.anchor ? `I pointed at ${spot.role ? `the ${spot.role} ` : ""}${quote(spot.anchor)} ${at}.` : `I pointed at ${at}.`}`,
-  ].join("\n");
+  const at = spot.anchor ? `On ${spot.role ? `the ${spot.role} ` : ""}${quote(spot.anchor)}` : `Near ${whereabouts(spot)}`;
+  return [comment.trim(), "", `${at}, on ${screen(spot.page)} of the live preview.`].join("\n");
 }
 
 /** Words and styles changed on the live preview in Edit mode, as a message in its own chat. */

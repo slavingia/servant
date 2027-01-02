@@ -191,7 +191,7 @@ export default ({ text }) => { if (/pay now/i.test(text)) { fs.writeFileSync("ap
   await page.locator('[data-testid="preview-comment-text"]:visible').fill('Make this button blue');
   await shot('5-comment-wide');
   await page.locator('[data-testid="preview-comment-send"]:visible').click();
-  await page.getByText(/This is about the first screen in the live preview\. I pointed at the button "Refund status"/).first().waitFor();
+  await page.getByText(/On the button "Refund status", on the first screen of the live preview\./).first().waitFor();
   assert.match(page.url(), new RegExp(chatId), 'the comment stayed in this chat');
   // Esc stops commenting, pressed here or in the app.
   await page.keyboard.press('Escape');

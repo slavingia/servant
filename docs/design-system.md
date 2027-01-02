@@ -331,6 +331,9 @@ Every other place a person can go is listed once, in
 `app/src/lib/destinations.ts`, with its one name, icon, address and group.
 Search draws from all of it and **Settings** from the places that are settings, so
 a place is called the same thing everywhere and a new one is added in one line.
+The button at its top puts the sidebar away, to a narrow strip with the way back
+and New chat, and the device remembers. It makes room for a preview.
+
 The sidebar does not draw the list: it has what every day needs and nothing more
 (`destinations.test.ts`).
 
@@ -359,9 +362,8 @@ passing over it and no counter or stopwatch. It opens to the steps so far. The
 finished reply keeps a caption-sized summary above it ("Worked for 12 seconds",
 `AgentWorked`) that opens to the same steps. Reduce Motion keeps the line still.
 
-While a reply is running the composer's Send button is the only control. A tap
-sends the message into the reply, touch and hold sends it afterwards ("Hold to
-queue" sits beside the button), and with nothing typed the button shows a solid
+While a reply is running the composer's Send button is the only control. It
+sends the message into the reply, and with nothing typed it shows a solid
 square and stops the reply. It keeps the `primary` fill instead of the red
 outline of `danger`: it is the same button in the same place, on screen for as
 long as the agent works, and a red control there would shout through every

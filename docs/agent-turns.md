@@ -51,9 +51,7 @@ close to take it back. The running turn says which applies (`canSteer`), so the
 app knows before it sends.
 
 **Queueing on purpose.** To send something after the current reply rather than
-into it, touch and hold Send (the phone gives a short tap, and "Hold to queue" sits beside the
-button while a reply is running) or type `/queue` and the message. Up to five
-messages can wait in one chat.
+into it, type `/queue` and the message. Up to five messages can wait in one chat.
 
 **Stop.** While the agent can be stopped and nothing is typed, the Send button is
 Stop. `/stop` does the same. There is no separate Stop or Steer button in the
