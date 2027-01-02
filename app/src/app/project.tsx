@@ -66,7 +66,7 @@ export default function ProjectScreen() {
     : hasApp ? <Button testID="project-app" label="See the app" kind="secondary" compact onPress={seeApp} /> : null;
   const chats = lists && projectChats(lists.mine, lists.others, project.id);
   const open = (chat: Chat) => {
-    openingChat(account, chat.id, chat.readOnly === true);
+    openingChat(account, chat.id);
     router.push({ pathname: "/chat/[id]", params: { id: chat.id, title: chat.title, ...(chat.readOnly ? { readOnly: "1", author: chat.author?.name ?? "" } : { mine: "1" }) } });
   };
   return <View style={styles.root}>

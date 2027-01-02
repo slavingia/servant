@@ -9,12 +9,12 @@ import path from "node:path";
 const source = fs.readFileSync(path.join(import.meta.dirname, "../app/chat/[id].tsx"), "utf8");
 
 test("on iOS the header title is the system's, which is cut to the room between the buttons", () => {
-  assert.match(source, /function titleButton\(open: boolean, setOpen: \(next: boolean\) => void, links = 0\) \{\n  if \(Platform\.OS === "ios"\) return undefined;/);
+  assert.match(source, /function titleButton\(open: boolean, setOpen: \(next: boolean\) => void, links = 0, project\?: \{ id: string; name: string \}\) \{\n  if \(Platform\.OS === "ios"\) return undefined;/);
   assert.match(source, /<Stack\.Screen options=\{\{ title: heading, headerTitle: titleButton\(/, "the title itself is still given to the header");
 });
 
 test("on iOS the options button is the system's ellipsis symbol, named for a screen reader, not dots of text", () => {
-  assert.match(source, /const HEADER_SYMBOL = \{ more: "ellipsis" \} as const/);
+  assert.match(source, /const HEADER_SYMBOL = \{ more: "ellipsis", addPerson: "person\.badge\.plus" \} as const/);
   assert.match(source, /label: link\.accessibilityLabel \?\? link\.label, accessibilityLabel: link\.accessibilityLabel,\n\s+\.\.\.\(link\.icon && link\.icon in HEADER_SYMBOL \? \{ icon: \{ type: "sfSymbol" as const, name: HEADER_SYMBOL\[/);
   assert.match(source, /\{ label: "•••", icon: "more", testID: "open-options", accessibilityLabel: "Chat options"/, "the options link carries the icon and its name");
 });

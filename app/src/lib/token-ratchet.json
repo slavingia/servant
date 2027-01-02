@@ -36,7 +36,7 @@
   "spacing": {
     "components/ChatList.tsx": 1,
     "app/c/[id].tsx": 1,
-    "app/chat/[id].tsx": 7,
+    "app/chat/[id].tsx": 6,
     "app/feedback.tsx": 1,
     "app/files.tsx": 3,
     "app/inbox.tsx": 3,

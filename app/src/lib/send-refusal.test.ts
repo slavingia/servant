@@ -16,6 +16,6 @@ test("the agent chat keeps a refusal until the next send: looking at the convers
   // before the next refresh of the conversation wiped it, so the message seemed to vanish for no reason.
   assert.match(source, /setLoadError\(null\); if \(!refused\.current\) setSendError\(null\);/, "a refresh leaves a refusal where it is");
   assert.doesNotMatch(source, /setLoadError\(null\); setSendError\(null\);/);
-  assert.equal(source.match(/refused\.current = refusedByServer\(e\)/g)?.length, 2, "both ways a message is sent (now, and waiting behind a reply) remember a refusal");
-  assert.equal(source.match(/refused\.current = false;/g)?.length, 2, "and the next send starts clean");
+  assert.equal(source.match(/refused\.current = refusedByServer\(e\)/g)?.length, 3, "every way a message is sent (now, waiting behind a reply, to people only) remembers a refusal");
+  assert.equal(source.match(/refused\.current = false;/g)?.length, 3, "and the next send starts clean");
 });

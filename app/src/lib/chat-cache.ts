@@ -15,15 +15,16 @@ const kept = createScreenCache<ChatSnapshot>(30, { name: "agent-chats", keep: 12
 const early = createEarlyRequests<ChatLoad>();
 const key = (account: Account, id: string) => `${accountId(account)}:${account.user.id}:${id}`;
 
-/** A chat's turns. A chat that has never had one (or an older server) answers 404: that is no turns, not an error. */
+/** A chat's turns. A chat that has never had one (or an older server) answers 404: that is no turns, not an error.
+ *  A server from before others could follow along refuses them (403): none to show. */
 export const chatTurns = (account: Account, id: string): Promise<AgentTurn[]> => api.agentTurns(account, id).catch(e => {
-  if (e instanceof ServerError && e.status === 404) return [];
+  if (e instanceof ServerError && [403, 404].includes(e.status)) return [];
   throw e;
 });
 
-/** Everything a chat's screen needs, asked for at once. Someone else's chat has no turns to follow. */
-function fetchChat(account: Account, id: string, readOnly: boolean): ChatLoad {
-  const load = { info: api.chat(account, id), messages: api.messages(account, id), turns: readOnly ? Promise.resolve([]) : chatTurns(account, id) };
+/** Everything a chat's screen needs, asked for at once. */
+function fetchChat(account: Account, id: string): ChatLoad {
+  const load = { info: api.chat(account, id), messages: api.messages(account, id), turns: chatTurns(account, id) };
   // The screen may never open, or may use only part of it; whoever awaits a part sees that part's failure.
   load.info.catch(() => {}); load.messages.catch(() => {}); load.turns.catch(() => {});
   return load;
@@ -47,7 +48,7 @@ export function warmChats(account: Account, chats: readonly Chat[]) {
     const have = kept.peek(id);
     if (have?.info && have.info.updatedAt >= chat.updatedAt) continue;
     warm.add(`${id}:${chat.updatedAt}`, async () => {
-      const load = fetchChat(account, chat.id, false);
+      const load = fetchChat(account, chat.id);
       const [info, messages, turns] = await Promise.all([load.info, load.messages, load.turns]);
       // A reply being written is never kept: it shows when the server says there is one.
       if (messages.some(message => message.pending)) return;
@@ -57,12 +58,12 @@ export function warmChats(account: Account, chats: readonly Chat[]) {
 }
 
 /** Call when a chat's row is pressed, before navigating: its requests leave now. */
-export function openingChat(account: Account, id: string, readOnly = false) {
-  early.start(key(account, id), 0, () => fetchChat(account, id, readOnly));
+export function openingChat(account: Account, id: string) {
+  early.start(key(account, id), 0, () => fetchChat(account, id));
 }
 /** The requests for a chat that is opening: the ones started at the press, or started now. Left for the screen to take. */
-export function chatLoad(account: Account, id: string, readOnly = false): ChatLoad {
-  openingChat(account, id, readOnly);
+export function chatLoad(account: Account, id: string): ChatLoad {
+  openingChat(account, id);
   return early.peek(key(account, id))!.result;
 }
 /** The requests for a chat that is opening, if any were started, left for the screen to take. */

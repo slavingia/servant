@@ -44,3 +44,9 @@ export function insertMention(text: string, match: MentionQuery, name: string) {
   const inserted = mentionText(name) + (/^[,!?;:)]/.test(suffix) ? "" : " ");
   return { text: text.slice(0, match.start) + inserted + suffix.replace(/^ /, ""), cursor: match.start + inserted.length };
 }
+
+const MENTION_TOKEN = /(@[\p{L}\p{M}\p{N}_’'.-]+)/gu;
+/** The text in pieces, each name here (lower case with the @) a piece of its own, for drawing it in blue. */
+export const mentionParts = (text: string, names: Set<string>) =>
+  text.split(MENTION_TOKEN).map(t => ({ text: t, mention: t.startsWith("@") && names.has(t.toLowerCase().replace(/[.,;:!?)'’]+$/, "")) }));
+export const hasMention = (text: string, names: Set<string>) => text.includes("@") && mentionParts(text, names).some(p => p.mention);

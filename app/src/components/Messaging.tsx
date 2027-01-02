@@ -10,7 +10,7 @@ import { router } from "expo-router";
 import { accountId, api, ServerError, type Conversation, type Person, type Post, type Upload } from "../lib/server";
 import { useDictation } from "../lib/dictation";
 import { insertDictation } from "../lib/dictation-text";
-import { activeMention, agentMentionNames, AGENT_HANDLES, insertMention, mentionMatches, mentionText } from "../lib/mentions";
+import { activeMention, agentMentionNames, AGENT_HANDLES, hasMention, insertMention, mentionMatches, mentionParts, mentionText } from "../lib/mentions";
 import { caretAfterDraft, type DraftBox } from "../lib/composer-caret";
 import { parseSlash, queuedMessage, slashMatches } from "../lib/slash-commands";
 import { SUGGESTIONS_MAX_HEIGHT, SUGGESTION_ROW_HEIGHT, activeOption, suggestionKey, suggestionsHeight } from "../lib/suggestion-list";
@@ -186,10 +186,6 @@ function ForwardedPost({ text }: { text: string }) {
   </>;
 }
 
-const MENTION_TOKEN = /(@[\p{L}\p{M}\p{N}_’'.-]+)/gu;
-const mentionParts = (text: string, names: Set<string>) =>
-  text.split(MENTION_TOKEN).map(t => ({ text: t, mention: t.startsWith("@") && names.has(t.toLowerCase().replace(/[.,;:!?)'’]+$/, "")) }));
-const hasMention = (text: string, names: Set<string>) => text.includes("@") && mentionParts(text, names).some(p => p.mention);
 
 type PostProps = {
   post: Post;

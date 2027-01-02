@@ -114,7 +114,7 @@ export function Sidebar() {
   // Opening a channel or DM from the sidebar puts the cursor in its message box, ready to type.
   const open = (c: Conversation) => { openingConversation(account, c.id); go(pathname, { pathname: "/c/[id]", params: { id: c.id, compose: "1" } }); };
   const openChat = (chat: Chat) => {
-    openingChat(account, chat.id, chat.readOnly === true);
+    openingChat(account, chat.id);
     go(pathname, { pathname: "/chat/[id]", params: { id: chat.id, title: chat.title, ...(chat.readOnly ? { readOnly: "1", author: chat.author?.name ?? "" } : { mine: "1" }) } });
   };
 

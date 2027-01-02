@@ -1,4 +1,4 @@
-import type { ChatHistory, ChatMember } from "./chat-members";
+import type { ChatMember } from "./chat-members";
 import { termsAcceptance, type TermsAcceptance } from "./terms";
 import { piiFlags, type PiiChoice } from "./pii-warning";
 import { Platform } from "react-native";
@@ -29,7 +29,7 @@ export type { StreamEvent } from "./agent-events";
 
 export type Role = "owner" | "member";
 // shared: the author chose to let the rest of the server read it (off when a chat starts). author/readOnly: someone else's chat.
-export type ChatLastMessage = { role: "user" | "assistant"; text: string; at: number; attachments: number; pending?: boolean };
+export type ChatLastMessage = { role: "user" | "assistant"; text: string; at: number; attachments: number; pending?: boolean; /** Who wrote it, when that is someone else; `mine` when it is you. */ by?: { id: string; name: string }; mine?: boolean };
 export type PrototypeChanges = { edits: { from: string; to: string }[]; styles: { selector: string; css: Record<string, string> }[] };
 export type ProjectLevel = "read" | "write" | "merge";
 export type ProjectPerson = { key: string; id?: string; name: string; github?: string; level: ProjectLevel; owner: boolean };
@@ -83,7 +83,7 @@ export type ProjectRelease = { id: string; name: string; date: string; items: Re
 export type LiveState = { state: "preparing" | "installing" | "starting" | "running" | "waiting" | "stopped" | "failed" | "merging" | "merged" | "discarded"; error?: string; stoppedFor?: string; /** With stoppedFor "idle": how long this server lets one go unused. */ idleMinutes?: number; /** Whether there is anything to merge yet; absent when it can't be told. */ changed?: boolean; branch: string; workflow: "main" | "pr"; viewers?: number; path?: string; url?: string; expiresAt?: number; projectName?: string; /** The app is made for a wide screen: the preview fills the panel instead of a phone's outline. */ frame?: "desktop"; /** While merging: what it is doing now. */ step?: string; canMerge?: boolean; canDiscard?: boolean; /** The access Merge needs, when this person lacks it. */ mergeNeeds?: "write" | "merge"; result?: LiveResult; /** The last Merge did not finish. */ failed?: { step: string; error: string; output?: string; at: number } };
 /** How a live prototype ended: pushed to main, a pull request opened, or discarded. */
 export type LiveResult = { kind: "main" | "pr" | "discarded"; sha?: string; url?: string; branch?: string; by: string; at: number };
-export type Chat = { usage?: { input: number; output: number; total: number; turns: number }; projectId?: string; projectShared?: boolean; project?: { id: string; name: string }; mode?: "vibe" | "live"; previewUrl?: string; /** A live prototype: open while it is worked on, then merged or discarded. */ live?: { status: "open" | "merging" | "merged" | "discarded"; branch: string; result?: LiveResult }; files?: boolean; id: string; title: string; titledBy?: "user" | "agent"; createdAt: number; updatedAt: number; lastMessage?: ChatLastMessage | null; unread?: number; shared?: boolean; author?: { id: string; name: string }; readOnly?: boolean; /** Someone added you to this chat of theirs. */ invited?: boolean; archived?: boolean; latestTurn?: AgentTurn | null; members?: ChatMember[] };
+export type Chat = { usage?: { input: number; output: number; total: number; turns: number }; projectId?: string; projectShared?: boolean; project?: { id: string; name: string }; mode?: "vibe" | "live"; previewUrl?: string; /** A live prototype: open while it is worked on, then merged or discarded. */ live?: { status: "open" | "merging" | "merged" | "discarded"; branch: string; result?: LiveResult }; files?: boolean; id: string; title: string; titledBy?: "user" | "agent"; createdAt: number; updatedAt: number; lastMessage?: ChatLastMessage | null; unread?: number; shared?: boolean; author?: { id: string; name: string }; readOnly?: boolean; /** Someone added you to this chat of theirs. */ invited?: boolean; archived?: boolean; latestTurn?: AgentTurn | null; members?: ChatMember[]; /** The people it is shared with may write in it (chats shared before they could say false). */ together?: boolean; /** Someone else's chat: whether you may write in it. */ canWrite?: boolean };
 export type Reaction = { emoji: string; userIds: string[] };
 export type Message = { /** The form the agent asked for, to connect a tool of your own (docs/connections.md). */ connect?: ConnectPart[]; id: string; role: "user" | "assistant"; text: string; reactions?: Reaction[]; at?: number | string | null; attachments?: Attachment[]; pending?: boolean; interrupted?: boolean; sourceDevice?: SourceDevice; postedBy?: { id: string; name: string } };
 
@@ -386,6 +386,7 @@ export async function request(account: Account, path: string, init: RequestInit 
 }
 
 // Sends a message and yields the agent's reply as it streams in.
+const sentFiles = (attachments: Upload[]) => attachments.map(({ name, data, upload, width, height }) => upload ? { name, upload } : { name, data, ...(width && height ? { width, height } : {}) });
 export async function sendMessage(
   account: Account,
   chatId: string,
@@ -397,13 +398,14 @@ export async function sendMessage(
   requestId?: string,
   forward?: string,
   confirmPii: PiiChoice = false,
+  mentions: string[] = [],
 ): Promise<void> {
   if (!validServerKey(account.serverKey)) throw new ServerError("Encryption setup required. Open a new invite from your admin.", 0, "encryption_required");
   const go = (base: string) =>
     secureFetch(base, account.serverKey, `/v1/chats/${chatId}/messages`, {
       method: "POST",
       headers: { Authorization: `Bearer ${account.token}`, "Content-Type": "application/json", Accept: "text/event-stream" },
-      body: JSON.stringify({ text, attachments: attachments.map(({ name, data, upload, width, height }) => upload ? { name, upload } : { name, data, ...(width && height ? { width, height } : {}) }), requestId, ...(forward ? { forward } : {}), ...piiFlags(confirmPii) }),
+      body: JSON.stringify({ text, attachments: sentFiles(attachments), requestId, ...(mentions.length ? { mentions } : {}), ...(forward ? { forward } : {}), ...piiFlags(confirmPii) }),
       signal,
     });
   let res = await go(account.serverUrl).catch(() => null);
@@ -534,7 +536,8 @@ export const api = {
   endPrototypeShare: (a: Account, id: string, shareId: string) => request(a, `/v1/chats/${encodeURIComponent(id)}/prototype/shares/${encodeURIComponent(shareId)}`, { method: "DELETE" }).then(json<{ shares: PrototypeShare[]; suggested?: OutsideReviewer[] }>),
   // Edit mode in the prototype preview: save the changed page over the prototype's file.
   savePrototype: (a: Account, id: string, path: string, changes: PrototypeChanges) => request(a, `/v1/chats/${encodeURIComponent(id)}/prototype`, { method: "POST", body: JSON.stringify({ path, ...changes }) }).then(json<{ ok: true; path: string; missed: string[] }>),
-  setChatShared: (a: Account, id: string, shared: boolean) => request(a, `/v1/chats/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ shared }) }).then((r) => r.json()).then((d) => d.chat as Chat),
+  /** Who can open a chat: everyone on the server, everyone in its project, or the people in it. */
+  openChatTo: (a: Account, id: string, to: { shared?: boolean; projectShared?: boolean; together?: boolean }) => request(a, `/v1/chats/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(to) }).then((r) => r.json()).then((d) => d.chat as Chat),
   // Projects: shared bodies of work with notes, files, rules and who can read, write or merge (docs/projects.md).
   projects: (a: Account) => request(a, "/v1/projects").then(json<{ projects: Project[]; vibeCoder: boolean; vibe: boolean; vibeProject?: string; vibeLinks?: { primary: string; backup: string } }>),
   project: (a: Account, id: string) => request(a, `/v1/projects/${encodeURIComponent(id)}`).then(json<{ project: Project; sharedChats: Chat[]; appPreview?: { path: string; url: string; builtAt: string | null; commit: string | null } | null }>),
@@ -564,7 +567,6 @@ export const api = {
   deleteReleasePart: (a: Account, id: string, rid: string, iid: string, pid: string) => request(a, `/v1/projects/${encodeURIComponent(id)}/releases/${encodeURIComponent(rid)}/items/${encodeURIComponent(iid)}/parts/${encodeURIComponent(pid)}`, { method: "DELETE" }).then(json<{ project: Project }>).then(d => d.project),
   setReleaseShipped: (a: Account, id: string, rid: string, shipped: boolean) => request(a, `/v1/projects/${encodeURIComponent(id)}/releases/${encodeURIComponent(rid)}`, { method: "PATCH", body: JSON.stringify({ shipped }) }).then(json<{ project: Project }>).then(d => d.project),
   setStageCell: (a: Account, id: string, rid: string, iid: string, change: { stage: string; status?: StageStatus; owner?: string | null; note?: string }) => request(a, `/v1/projects/${encodeURIComponent(id)}/releases/${encodeURIComponent(rid)}/items/${encodeURIComponent(iid)}/stages`, { method: "PATCH", body: JSON.stringify(change) }).then(json<{ project: Project }>).then(d => d.project),
-  shareChatWithProject: (a: Account, id: string, projectShared: boolean) => request(a, `/v1/chats/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ projectShared }) }).then((r) => r.json()).then((d) => d.chat as Chat),
   renameChat: (a: Account, id: string, title: string) => request(a, `/v1/chats/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ title }) }).then((r) => r.json()).then((d) => d.chat as Chat),
   moveChat: (a: Account, id: string, projectId: string | null) => request(a, `/v1/chats/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ projectId }) }).then((r) => r.json()).then((d) => d.chat as Chat),
   // A live prototype (docs/live-prototyping.md): where its development server is at, and, with open, start it if it
@@ -604,13 +606,19 @@ export const api = {
   setAgentTier: (a: Account, userId: string, agentTier: number) => request(a, `/v1/people/${encodeURIComponent(userId)}`, { method: "PATCH", body: JSON.stringify({ agentTier }) }).then(json<{ person: Person }>),
   setVibeCoder: (a: Account, userId: string, vibeCoder: boolean) => request(a, `/v1/people/${encodeURIComponent(userId)}`, { method: "PATCH", body: JSON.stringify({ vibeCoder }) }).then(json<{ person: Person }>),
   // Invite people to read an agent chat, with how much of the past they see; take someone out again.
-  addChatMembers: (a: Account, id: string, userIds: string[], history: ChatHistory) => request(a, `/v1/chats/${encodeURIComponent(id)}/members`, { method: "POST", body: JSON.stringify({ userIds, history }) }).then((r) => r.json()).then((d) => d.chat as Chat),
+  addChatMembers: (a: Account, id: string, userIds: string[]) => request(a, `/v1/chats/${encodeURIComponent(id)}/members`, { method: "POST", body: JSON.stringify({ userIds, history: "all" }) }).then((r) => r.json()).then((d) => d.chat as Chat),
+  leaveChat: (a: Account, id: string) => request(a, `/v1/chats/${encodeURIComponent(id)}/members/${encodeURIComponent(a.user.id)}`, { method: "DELETE" }).then(() => undefined),
   removeChatMember: (a: Account, id: string, userId: string) => request(a, `/v1/chats/${encodeURIComponent(id)}/members/${encodeURIComponent(userId)}`, { method: "DELETE" }).then((r) => r.json()).then((d) => d.chat as Chat),
   deleteChat: (a: Account, id: string) => request(a, `/v1/chats/${id}`, { method: "DELETE" }),
   archiveChat: (a: Account, id: string) => request(a, `/v1/chats/${encodeURIComponent(id)}/archive`, { method: "POST", body: "{}" }),
   restoreChat: (a: Account, id: string) => request(a, `/v1/chats/${encodeURIComponent(id)}/restore`, { method: "POST", body: "{}" }),
   messages: (a: Account, id: string) => request(a, `/v1/chats/${id}/messages`).then((r) => r.json()).then((d) => d.messages as Message[]),
   agentTurns: (a: Account, id: string) => request(a, `/v1/chats/${encodeURIComponent(id)}/turns`).then(json<{ turns: unknown[] }>).then(d => d.turns.map(parseAgentTurn).filter((t): t is AgentTurn => t !== null)),
+  /** The turns, and when the newest message was sent: one written to people only changes no turn. */
+  chatNow: (a: Account, id: string) => request(a, `/v1/chats/${encodeURIComponent(id)}/turns`).then(json<{ turns: unknown[]; lastAt?: number }>).then(d => ({ turns: d.turns.map(parseAgentTurn).filter((t): t is AgentTurn => t !== null), lastAt: typeof d.lastAt === "number" ? d.lastAt : 0 })),
+  /** Written to the people in the chat: the agent doesn't answer it. */
+  tellChat: (a: Account, id: string, message: { text: string; attachments: Upload[]; requestId: string; mentions: string[] }, confirmPii: PiiChoice = false) => request(a, `/v1/chats/${encodeURIComponent(id)}/messages`, { method: "POST",
+    body: JSON.stringify({ ...message, attachments: sentFiles(message.attachments), agent: false, ...piiFlags(confirmPii) }) }).then(json<{ message: Message }>).then(d => d.message),
   /** One turn with every step it took, for a finished reply's summary when it is opened. */
   agentTurn: (a: Account, chatId: string, turnId: string) => request(a, `/v1/chats/${encodeURIComponent(chatId)}/turns/${encodeURIComponent(turnId)}`).then(json<{ turn: unknown }>).then(d => parseAgentTurn(d.turn)),
   steerAgent: (a: Account, chatId: string, turnId: string) => request(a, `/v1/chats/${encodeURIComponent(chatId)}/turns/${encodeURIComponent(turnId)}/steer`, { method: 'POST', body: '{}' }),

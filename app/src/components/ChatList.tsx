@@ -143,7 +143,7 @@ export function ChatList({ title: heading }: { title: string }) {
   // A chat from your own list: the screen is told whose it is (it need not ask) and its requests leave at the
   // press, before the screen has been built (lib/chat-cache.ts). The list says when a chat is someone else's.
   const openChat = (chat: Chat, extra: { compose?: string } = {}) => {
-    openingChat(account, chat.id, chat.readOnly === true);
+    openingChat(account, chat.id);
     router.push({ pathname: "/chat/[id]", params: { id: chat.id, title: chat.title, ...(chat.readOnly ? { readOnly: "1", author: chat.author?.name ?? "" } : { mine: "1" }), ...extra } });
   };
 
@@ -295,7 +295,7 @@ export function ChatList({ title: heading }: { title: string }) {
                 onPress={() => {
                   // Opening it reads it; the server records that when the chat loads.
                   if (unread) setShared(list => list.map(chat => chat.id === item.id ? { ...chat, unread: 0 } : chat));
-                  openingChat(account, item.id, true);
+                  openingChat(account, item.id);
                   router.push({ pathname: "/chat/[id]", params: { id: item.id, title: item.title, readOnly: "1", author: item.author?.name ?? "" } });
                 }}
                 style={({ pressed }) => [styles.row, styles.rowWrap, pressed && { backgroundColor: colors.surface }]}>

@@ -41,10 +41,12 @@ test("a project lists your chats in it and the shared ones, and never a private 
 });
 
 test("the line under a name says who spoke last", () => {
-  const last = (role: "user" | "assistant", text: string, attachments?: number) => ({ lastMessage: { role, text, attachments } as Chat["lastMessage"] });
+  const last = (role: "user" | "assistant", text: string, rest?: number | object) => ({ lastMessage: { role, text, ...(typeof rest === "object" ? rest : { attachments: rest }) } as Chat["lastMessage"] });
   assert.equal(chatLine(chat("a", 1)), "");
   assert.equal(chatLine(chat("a", 1, last("user", "Hello"))), "You: Hello");
   assert.equal(chatLine(chat("a", 1, { ...last("user", "Hello"), readOnly: true, author: { id: "usr_jo", name: "Jo Park" } })), "Jo Park: Hello");
+  assert.equal(chatLine(chat("a", 1, last("user", "Hello", { by: { id: "usr_ana", name: "Ana Ruiz" } }))), "Ana Ruiz: Hello", "someone else can write in yours");
+  assert.equal(chatLine(chat("a", 1, { ...last("user", "Hello", { mine: true }), readOnly: true, author: { id: "usr_jo", name: "Jo Park" } })), "You: Hello", "and you in theirs");
   assert.equal(chatLine(chat("a", 1, last("assistant", "Done"))), "Agent: Done");
   assert.equal(chatLine(chat("a", 1, last("user", "", 2))), "You: 2 attachments");
   assert.equal(chatLine(chat("a", 1, { ...last("user", "Hello"), ...turn("failed") })), "The agent didn't finish");
