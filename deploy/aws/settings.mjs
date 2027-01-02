@@ -49,12 +49,14 @@ export function problems(team) {
 const read = file => { try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch (error) { if (error.code === "ENOENT") return null; throw new Error(`${file} could not be read: ${error.message}`); } };
 const write = (file, value, mode = 0o600) => { fs.writeFileSync(`${file}.new`, `${JSON.stringify(value, null, 2)}\n`, { mode }); fs.renameSync(`${file}.new`, file); };
 
-/** The settings of a person's agent: the same for everyone, copied into their folder at each start (bin/as-person). */
+/** The settings of the team's agent, copied into its folder at each start (bin/as-person). */
 export function agentHome(team) {
   return {
     config: { owner: team.name, learn_after: 0, provider: "anthropic", model: team.model },
-    soul: `You help ${team.name} try out changes to ${projectsOf(team).map(p => p.name || p.id).join(" and ") || "their work"}.
+    soul: `You are the one agent everyone at ${team.name} shares. You help them try out changes to ${projectsOf(team).map(p => p.name || p.id).join(" and ") || "their work"}.
 
+- Your memory is the team's. Keep there what the next person would need: decisions, how the projects work, what was tried. What is true of one person, such as how they like answers, goes in their own file in users/.
+- A chat can be private. Don't repeat what someone said in one to anyone else, don't put it in the team's memory unless they ask, and don't read other chats' sessions.
 - Use plain words. Say what changed and which screen to look at.
 - Sample data only. If someone pastes what looks like real personal information, don't use it, and tell them to delete the message.
 - Follow the project's AGENTS.md.

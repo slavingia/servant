@@ -152,6 +152,17 @@ test("someone whose agent can't run commands is told an owner has to give them t
   assert.deepEqual(mod.connectionsForTest().store.list(people.sam.id), []);
 });
 
+test("with one agent for the team, nobody's saved values reach a reply, and the form says why", async t => {
+  const chat = (await api("pat", "POST", "chats", {})).body.chat;
+  Object.assign(process.env, { SERVANT_RUN_AS: "as-person", SERVANT_AGENT_USER: "team" }); t.after(() => { delete process.env.SERVANT_RUN_AS; delete process.env.SERVANT_AGENT_USER; });
+  assert.deepEqual(envFor("pat", chat.id), {}, "another reply of the same user could read them");
+  assert.equal(mod.connectionsForTest().notes(people.pat.id, chat.id), "", "and the agent is not told to ask for one");
+  assert.equal((await api("pat", "GET", "connections")).body.agent, "shared");
+  const refused = await api("pat", "PUT", "connections/github", { values: { token: PAT_TOKEN } });
+  assert.equal(refused.status, 403); assert.match(refused.body.error.message, /Your team shares one agent/);
+  assert.equal((await api("pat", "GET", "connections")).body.tools[0].mine?.type ?? "github", "github", "what was saved before stays");
+});
+
 test("a reply for someone with a connection starts with their own values in its environment, and nobody else's does", async () => {
   const chat = (await api("pat", "POST", "chats", {})).body.chat;
   setReply("Opened the pull request.");

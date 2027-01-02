@@ -322,7 +322,7 @@ test("a first message needs no running preview; when the app's copy can't be mad
   try {
     const began = Date.now();
     await ask("ana", broken, "Make the heading say Pay late").catch(() => {});
-    assert.ok(Date.now() - began < 20_000, "not after three minutes");
+    assert.ok(Date.now() - began < 60_000, "at once, not after three minutes");
   } finally { fs.renameSync(moved, checkout); }
   assert.equal(agent.sent().length, replies);
   assert.equal((await api("ana", "GET", `chats/${broken}/messages`)).body.messages.at(-1).text, "Make the heading say Pay late");

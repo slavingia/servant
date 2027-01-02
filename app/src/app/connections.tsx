@@ -7,7 +7,7 @@ import { ConfirmDialog } from "../components/ConfirmDialog";
 import { ConnectionCard } from "../components/ConnectionCard";
 import { api, ServerError } from "../lib/server";
 import { useSession } from "../lib/session";
-import { NO_AGENT_LINE, RESTRICTED_LINE, standingLine, timesLine, type ConnectionsPage } from "../lib/connections";
+import { unusableLine, standingLine, timesLine, type ConnectionsPage } from "../lib/connections";
 import { createThemedStyles, radius, space, typography, useTheme } from "../lib/theme";
 
 // Connections (docs/connections.md): your own logins for the tools your agent works with, so it acts as you, with
@@ -52,7 +52,7 @@ export default function ConnectionsScreen() {
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled"
       refreshControl={<BallRefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); try { await load(); } finally { setRefreshing(false); } }} />}>
       <Text style={styles.intro}>Your own logins for the tools your agent works with, so it acts as you, with only your access. A saved token is kept out of chat and is never shown again, to you or to anyone else.</Text>
-      {page && !full ? <Text testID="connections-restricted" style={styles.note}>{page.agent === "none" ? NO_AGENT_LINE : RESTRICTED_LINE}</Text> : null}
+      {page && !full ? <Text testID="connections-restricted" style={styles.note}>{unusableLine(page.agent)}</Text> : null}
       {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
       {!page && !error ? <ActivityIndicator color={colors.blue} style={styles.spinner} /> : null}
       {page ? <View style={styles.list}>

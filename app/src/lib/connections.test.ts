@@ -1,7 +1,7 @@
 // The connection form's rules and words (connections.ts).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cardLine, cardState, createHost, fieldProblem, fieldValid, formValid, formValues, KEPT_OUT_LINE, openLabel, parseConnectParts, parseTool, savedLine, standingLine, timesLine, type ConnectTool } from "./connections.ts";
+import { cardLine, cardState, createHost, fieldProblem, fieldValid, formValid, formValues, KEPT_OUT_LINE, openLabel, parseConnectParts, parseTool, savedLine, standingLine, timesLine, unusableLine, type ConnectTool } from "./connections.ts";
 
 // Made-up values in the shapes the real ones have, put together here so no file holds one whole.
 const CLASSIC = "ghp_" + "x".repeat(32) + "a1b2";
@@ -59,6 +59,8 @@ test("what the card is: a form for the person asked, a line for anyone else, and
   assert.equal(cardState({ mine: true, status: "open" }), "form");
   assert.equal(cardState({ mine: true, status: "open", agent: "restricted" }), "restricted");
   assert.equal(cardState({ mine: true, status: "open", agent: "none" }), "restricted");
+  assert.equal(cardState({ mine: true, status: "open", agent: "shared" }), "restricted");
+  assert.match(unusableLine("shared"), /shares one agent/); assert.match(unusableLine("none"), /don't have an agent/); assert.match(unusableLine("restricted"), /can't run commands/);
   assert.equal(cardState({ mine: true, status: "saved", agent: "full" }), "saved");
   assert.equal(cardState({ mine: true, status: "declined", agent: "full" }), "declined");
   assert.equal(cardState({ mine: true, status: "removed", agent: "full" }), "removed");

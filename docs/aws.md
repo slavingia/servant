@@ -15,7 +15,7 @@ instance, in a private network, with no address of its own
    gate      checks the signature and your list of people
    Servant   messages and chats, on the encrypted data disk
    broker    the only service that uses the instance's role: Bedrock, and GitHub for one repository
-   one user of the computer per person: their agent, their copy of the code, their preview
+   one more user of the computer: the team's agent, its copies of the code, the previews
 ```
 
 - **No way in but the load balancer.** There is no SSH and no open port. You run the server through AWS Systems Manager.
@@ -102,15 +102,30 @@ SNAPSHOT=snap-... deploy/aws/deploy.sh team.json
 
 Stop the instance and detach its data disk first (`aws ec2 stop-instances`, `aws ec2 detach-volume`): the stack can't attach the new disk while the old one is there. The same goes for a new `AMI`, which makes a new instance. Try this once before you depend on it.
 
-## How people are kept apart
+## One agent for the team
 
-Agents run code from the repository, and code its packages bring, so what they may reach is set by the system and not by asking them nicely.
+Everyone shares one agent. It has one user of the computer, made the first time anyone uses it ([as-person](../deploy/aws/bin/as-person)), and one folder, `/srv/servant/people/team`:
+
+- **One memory** (`mote/BODY.md`): what one person has it remember, it knows for everyone.
+- **A file for each person** (`<account id>.md` in the `users` folder of `mote`): how they like to work. Servant says who is writing, and mote reads that person's file and no other.
+- **One conversation for a chat**, however many people write in it.
+
+What that means for the people on the list:
+
+- **Private chats are private from people, and not from the agent.** Teammates can't open them in Servant. The agent keeps its copy of every chat in its folder, and it is told not to read or repeat another chat. That is an instruction and not a wall. Put on one server only people who may see each other's work.
+- **The agent doesn't use anyone's own logins.** [Connections](connections.md) are off here, because one person's reply could read what another's was given.
+- **Everyone's agent can read every project on the server**, whatever their access to it in Servant.
+
+A server set up before 2027-01-01 gave each person an agent of their own. Their chats are still there, and the shared agent is given the last of what was said in each. What the old agents remembered is not carried over: it was each person's. A prototype already open stays in its person's folder, with their user, until it is merged or discarded.
+
+## What the agent is kept from
+
+Agents run code from the repository, and code its packages bring, so what they may reach is set by the system and not by asking nicely.
 
 | | How |
 | --- | --- |
-| One person's agent from another's | Each person has a user of the computer, made the first time they use the agent ([as-person](../deploy/aws/bin/as-person)). Their code, previews, and the agent's memory and sessions are in a folder only they and Servant can open. They don't see each other's processes. The firewall closes each person's preview ports to the others |
-| Agents from Servant's data | The messages, keys and settings belong to another user. An agent can't gain rights: `sudo` does nothing for it. A file it names is sent only if it is really in that person's folder |
-| Files meant for the agent | Attached documents, messages too long to send and a project's reference files are kept with the messages. Before a reply starts, Servant puts copies in that person's own folder, under `files/<chat>/`, and the agent is told that path. Deleting the chat deletes the copies |
+| Agents from Servant's data | The messages, keys and settings belong to another user. An agent can't gain rights: `sudo` does nothing for it. A file it names is sent only if it is really in the agent's folder |
+| Files meant for the agent | Attached documents, messages too long to send and a project's reference files are kept with the messages. Before a reply starts, Servant puts copies in the agent's folder, under `files/<chat>/`, and the agent is told that path. Deleting the chat deletes the copies |
 | Agents from the instance's role | The firewall lets only root and the broker ask for the role's credentials. IMDSv2 is required and answers go no further than the instance |
 | Agents from the keys | They ask the broker on localhost. It allows one model, one repository, and pushes only to `live/...` branches. Nobody can push to main from here |
 | Agents from your network | The instance has a network to itself, and agents can't reach private addresses at all |
@@ -118,7 +133,7 @@ Agents run code from the repository, and code its packages bring, so what they m
 What this does **not** do:
 
 - **An agent can reach the public internet** over HTTP and HTTPS, because installing packages needs it. A prompt hidden in a web page or a package could have it send the code it can see somewhere. Use sample data only. [Servant's network gate](agent-egress.md) was not tried with this setup.
-- **People share one kernel**, so a flaw in Linux could cross between them. A person who needs more distance needs an instance of their own.
+- **The agent and the server share one kernel**, so a flaw in Linux could cross between them.
 - **The repository is the team's.** Everyone on the list can read all of it and open pull requests under the one token.
 - **The agents can use the model**, as much as your limits allow.
 - **`/l/` addresses pass the load balancer without a name.** A preview's page runs in a sandbox that sends no cookies. The address holds a random token that Servant gives to someone signed in; it ends after 30 minutes without use, 12 hours at most, or when they lose the chat. Anyone they give it to in that time sees the preview.
@@ -149,6 +164,6 @@ Cognito holds the list so that nobody outside your team has to do anything. To u
 
 ## What was tested, and what was not
 
-On every change, [CI](../.github/workflows/aws.yml) installs all of this on a fresh Ubuntu 24.04 computer with the real agent, and stand-ins for Bedrock, the role, GitHub and the load balancer ([e2e.mjs](../deploy/aws/e2e.mjs)). Two people sign in, prototype and open a pull request, and one's agent tries to reach what it shouldn't. The template is linted.
+On every change, [CI](../.github/workflows/aws.yml) installs all of this on a fresh Ubuntu 24.04 computer with the real agent, and stand-ins for Bedrock, the role, GitHub and the load balancer ([e2e.mjs](../deploy/aws/e2e.mjs)). Two people sign in, share the agent and its memory, prototype and open a pull request, and the agent tries to reach what it shouldn't. The template is linted.
 
 Not tested, because it needs an account: making the stack, the real sign-in pages, a real answer from Bedrock, Systems Manager, the nightly snapshot, and going back to one. IAM Access Analyzer has not checked the policies. `deploy.sh check` and `ask-model` are there for the first two minutes with a real one.

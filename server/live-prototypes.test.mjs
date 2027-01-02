@@ -439,3 +439,19 @@ test("where people are kept apart, a chat's code is cloned, installed and run as
   const merged = await live.merge("cht_pat", f.project, { title: "Pay now" });
   assert.equal(merged.ok, true, merged.error); assert.equal(sh(f.origin, "git", "show", "main:app.txt"), "Pay now");
 });
+
+test("with one agent for the team, every chat's code is the agent's, and a prototype begun before stays with its person", async t => {
+  const f = fixture(t), as = fakeAsPerson(t, f.dir), people = { personOf: id => ({ cht_pat: "usr_pat", cht_jo: "usr_jo" })[id], marks: path.join(f.dir, "marks") };
+  const before = f.make(people);
+  before.open("cht_pat", f.project); await until(before, "cht_pat", ["running"]);
+  const mine = before.paths("cht_pat").worktree; fs.writeFileSync(path.join(mine, "app.txt"), "Pay now\n"); await before.stop("cht_pat");
+  process.env.SERVANT_AGENT_USER = "team";
+  const live = f.make(people);
+  assert.ok(live.plan("cht_new", f.project, "usr_pat").worktree.startsWith(path.join(as.people, "team", "wt")));
+  live.open("cht_jo", f.project); await until(live, "cht_jo", ["running"]);
+  assert.ok(live.paths("cht_jo").worktree.startsWith(path.join(as.people, "team", "wt")));
+  assert.ok(as.ran().at(-1).startsWith("team "));
+  assert.equal(live.paths("cht_pat").worktree, mine, "its work is where it was");
+  const merged = await live.merge("cht_pat", f.project, { title: "Pay now" });
+  assert.equal(merged.ok, true, merged.error); assert.equal(sh(f.origin, "git", "show", "main:app.txt"), "Pay now");
+});
