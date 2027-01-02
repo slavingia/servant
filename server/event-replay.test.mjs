@@ -69,9 +69,9 @@ async function fixture(t) {
     assert.ok(response.ok, `${response.status}: ${JSON.stringify(body)}`);
     return body;
   };
-  const events = async (index, { who = 'member', after } = {}) => {
+  const events = async (index, { who = 'member', after, page } = {}) => {
     const controller = new AbortController();
-    const response = await request(index, `/v1/events${after === undefined ? '' : `?after=${after}`}`, {
+    const response = await request(index, `/v1/events?${new URLSearchParams({ ...(after === undefined ? {} : { after }), ...(page ? { page } : {}) })}`, {
       method: 'POST', body: {}, who, signal: controller.signal,
     });
     assert.equal(response.status, 200);
@@ -192,6 +192,8 @@ test('a device that keeps reopening the live connection is refused until the min
   // The seventh is refused before a stream is opened, with when to come back.
   await assert.rejects(f.events(1), error => /429/.test(String(error.message)), 'the seventh open in a minute is refused');
   await assert.rejects(f.events(1), error => /429/.test(String(error.message)), 'and stays refused');
+  const tab = await f.events(1, { page: 'tab2' });
+  await tab.stop(); // another tab of the same browser
   // Someone else's device is served as usual, and the refused device's other requests still work.
   const other = await f.events(1, { who: 'outsider' });
   await other.stop();

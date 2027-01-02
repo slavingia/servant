@@ -127,6 +127,7 @@ Agents run code from the repository, and code its packages bring, so what they m
 | Agents from Servant's data | The messages, keys and settings belong to another user. An agent can't gain rights: `sudo` does nothing for it. A file it names is sent only if it is really in the agent's folder |
 | Files meant for the agent | Attached documents, messages too long to send and a project's reference files are kept with the messages. Before a reply starts, Servant puts copies in the agent's folder, under `files/<chat>/`, and the agent is told that path. Deleting the chat deletes the copies |
 | Agents from the instance's role | The firewall lets only root and the broker ask for the role's credentials. IMDSv2 is required and answers go no further than the instance |
+| Agents from skipping a check | Where [built-in entitlements](entitlements.md#built-in-entitlements) are checked, the agent's shell reads Servant's guard from `/srv/servant/guard`, which its user can read and not change. If the guard can't be read, nothing starts |
 | Agents from the keys | They ask the broker on localhost. It allows one model, one repository, and pushes only to `live/...` branches. Nobody can push to main from here |
 | Agents from your network | The instance has a network to itself, and agents can't reach private addresses at all |
 

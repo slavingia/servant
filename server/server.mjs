@@ -70,7 +70,7 @@ import { validTermsAcceptance } from "./terms.mjs";
 import { autoTitle, cleanChatTitle } from "./chat-title.mjs";
 import { stepDetail, THINKING_LINE, toolStatusLine, WRITING_LINE } from "./agent-status.mjs";
 import { agentDocuments } from "./agent-files.mjs";
-import { sharedAgent } from "./run-as.mjs";
+import { separate, sharedAgent } from "./run-as.mjs";
 import { validateUploads, normalizeMediaContent, agentInput, mediaPage, MAX_UPLOAD_BODY } from "./media.mjs";
 import { createDocumentStore, DOCUMENT_CHUNK, DOCUMENT_CHUNK_BODY } from "./documents.mjs";
 
@@ -481,6 +481,14 @@ function requireChat(state, userId, chatId) {
   if (!chat || chat.deletedAt || chat.userId !== userId) throw requestError(404, "not_found", "No such chat");
   return chat;
 }
+// Whose chat it is to share. A removed person can't, so a server owner does it for a chat they had already opened to
+// others. One they kept private stays as they left it.
+const managesChat = (chat, user, users) => !!chat && !chat.deletedAt && !!user && (chat.userId === user.id || (user.role === "owner" && isRemoved(users[chat.userId]) && openToOthers(chat)));
+function requireManagedChat(state, userId, chatId) {
+  const chat = state.chats[chatId];
+  if (!managesChat(chat, state.users[userId], state.users)) throw requestError(404, "not_found", "No such chat");
+  return chat;
+}
 function revokeDevice(device) {
   device.revokedAt = now();
   delete device.push;
@@ -633,6 +641,7 @@ function chatView(chat, viewer, users = {}) {
     // Someone else's chat. App builds from before people could write in one read this as "no composer".
     view.readOnly = true;
     view.canWrite = mayTakePart(chat, viewer);
+    if (author && managesChat(chat, viewer, users)) view.manages = true;
     // Someone added this person by name: the chat is listed with their own, not with everyone's.
     if (chatMember(chat, viewer)) view.invited = true;
   }
@@ -713,8 +722,10 @@ function preserveAgentChat(chat, actor) {
   const base = { conversation_id: chat.id, conversation_kind: "agent_chat", conversation_name: chat.title ?? null, author_id: chat.userId, actor_id: actor.id, created_at: chat.createdAt };
   // One transaction for the whole chat: if any part cannot be saved, none of it is, the chat is not deleted, and a retry starts clean.
   const entries = [[{ ...base, event: "agent_chat_deleted", text: chat.title ?? null, detail: { shared: chat.shared === true, projectId: chat.projectId ?? null, hermesSessionId: chat.hermesSessionId ?? null } }, []]];
-  for (const m of chatMediaStore().preservable(chat.id)) entries.push([{ ...base, event: "agent_chat_message", text: m.text, created_at: m.at, detail: { role: m.role, id: m.id } }, m.files.filter(f => !f.onDisk)]);
-  for (const t of agentTurns?.preservable(chat.id) ?? []) entries.push([{ ...base, event: "agent_turn", text: t.text, created_at: t.created_at, detail: { id: t.id, status: t.status, reply: t.assistant_text, userId: t.user_id } }, []]);
+  // Several people may have written in it: each message is kept under the name of whoever wrote it, and a reply under the agent's.
+  const posters = agentTurns?.messagePosters(chat.id) ?? new Map();
+  for (const m of chatMediaStore().preservable(chat.id)) entries.push([{ ...base, author_id: m.role === "assistant" ? "agent" : posters.get(m.id) ?? chat.userId, event: "agent_chat_message", text: m.text, created_at: m.at, detail: { role: m.role, id: m.id } }, m.files.filter(f => !f.onDisk)]);
+  for (const t of agentTurns?.preservable(chat.id) ?? []) entries.push([{ ...base, author_id: t.user_id ?? chat.userId, event: "agent_turn", text: t.text, created_at: t.created_at, detail: { id: t.id, status: t.status, reply: t.assistant_text, userId: t.user_id } }, []]);
   team.keepAll(entries);
 }
 let documentStore;
@@ -1123,8 +1134,15 @@ function turnEnv(cfg, userId, scope, { connections = true } = {}) {
     console.error("[servant] connections: this turn starts without the person's own credentials:", error.message);
   }
   // The guard is what reads all of the above before each command (agent-guard.mjs).
-  return Object.keys(env).length ? { ...env, BASH_ENV: guardFile(path.join(DATA_DIR, "agent")) } : env;
+  return Object.keys(env).length ? { ...env, BASH_ENV: guardFile(guardDir()) } : env;
 }
+// Where the agent is another user of the computer it can't open the data folder, and a shell that can't open its guard
+// runs without one. There the guard is in a folder that user can read and only Servant can write (docs/aws.md).
+const guardDir = () => {
+  if (!separate()) return path.join(DATA_DIR, "agent");
+  if (!process.env.SERVANT_GUARD_DIR) throw requestError(503, "agent_unavailable", "This server doesn't say where the agent's guard is kept (SERVANT_GUARD_DIR). Ask an owner to update it");
+  return process.env.SERVANT_GUARD_DIR;
+};
 /**
  * A checked person's reply on the full agent gets a shell and connectors, and none of mote's own file tools: those
  * work inside the agent, where the guard is not. Without them every file the agent reads or changes is a command, and
@@ -2375,6 +2393,9 @@ async function handle(req, res, cfg) {
   // What everyone who may write in a chat can do there. Its name, who can open it, archiving and deleting are its starter's.
   const joining = !!visible && visible.userId !== user.id && mayTakePart(visible, viewer, currentState.users)
     && ((parts.length === 3 && method === "GET") || ["messages", "uploads", "turns", "media", "read"].includes(parts[3]));
+  // Who can open it and write in it, for a chat whose starter was removed.
+  const managing = !!visible && visible.userId !== user.id && managesChat(visible, viewer, currentState.users)
+    && ((parts.length === 3 && method === "PATCH") || (parts[3] === "members" && parts[4] !== user.id));
   // Someone added to a chat can leave it.
   if (visible && visible.userId !== user.id && chatMember(visible, viewer) && method === "DELETE" && parts[3] === "members" && parts[4] === user.id && parts.length === 5) {
     mutateAuthenticated(req, (state, current) => {
@@ -2386,7 +2407,7 @@ async function handle(req, res, cfg) {
   }
   // A live prototype's preview, for anyone who can read the chat and see its project (docs/live-prototyping.md).
   if (visible && parts[3] === "live" && canReadChat(visible, viewer)) return handleLive(req, res, { chat: visible, viewer, device, parts, method, cfg, readAuthorizedBody });
-  if (visible && visible.userId !== user.id && !joining && canReadChat(visible, viewer)) {
+  if (visible && visible.userId !== user.id && !joining && !managing && canReadChat(visible, viewer)) {
     // Someone else's shared chat (or any chat, for the owner): read only.
     // They see the agent work as it happens, like everyone else there.
     const from = chatVisibleFrom(visible, viewer), turnsSeen = () => agentTurns.latest(visible.id).filter(t => t.createdAt >= from);
@@ -2421,7 +2442,7 @@ async function handle(req, res, cfg) {
     history.push(...draftMessages(visible.id).filter(m => m.at >= from));
     return send(res, 200, { chat: chatView(visible, viewer, currentState.users), messages: history.map(message => withConnect(privateMessageView(message, viewer, sources, posters), connects)), latestTurn: turnView(turnsSeen()[0], viewer, currentState.users, false), upstreamUnavailable: false });
   }
-  const chat = joining ? visible : mine.find((c) => c.id === parts[2]);
+  const chat = joining || managing ? visible : mine.find((c) => c.id === parts[2]);
   if (!chat) return fail(res, 404, "not_found", "No such chat");
 
   if (method === "GET" && parts.length === 3) return send(res, 200, { chat: chatView(chat, viewer, currentState.users) });
@@ -2443,10 +2464,11 @@ async function handle(req, res, cfg) {
     if (hasProject && nextProject !== null && !validProjectId(nextProject)) return fail(res, 400, "bad_request", "projectId must be a project or null");
     // Its worktree is a copy of that project's repository.
     if (hasProject && liveOpen(chat) && nextProject !== chat.projectId) return fail(res, 409, "live_open", "This chat is prototyping the project's app. Merge or discard it before moving the chat");
+    if (managing && (hasProject || hasTitle)) return fail(res, 403, "forbidden", "Only the person who started this chat can rename it or move it");
     if (body.shared && chat.privateForward) return fail(res, 409, "forward_private", "This chat includes a message from a private conversation, so it stays private");
     let updated;
     mutateAuthenticated(req, (state, current) => {
-      updated = requireChat(state, current.user.id, chat.id);
+      updated = requireManagedChat(state, current.user.id, chat.id);
       if (typeof body.shared === "boolean") updated.shared = body.shared;
       if (typeof body.together === "boolean") updated.together = body.together;
       // Named by hand: the agent never renames it after this.
@@ -2465,7 +2487,7 @@ async function handle(req, res, cfg) {
         if (nextShared) updated.projectShared = true; else delete updated.projectShared;
       }
     });
-    return send(res, 200, { chat: chatView(updated, user) });
+    return send(res, 200, { chat: chatView(updated, user, readState().users) });
   }
   // Add people to the chat, with how much of what came before they see:
   // none, the last day, the last week or all of it. Only the author invites or removes.
@@ -2476,7 +2498,7 @@ async function handle(req, res, cfg) {
     const history = body.history ?? "all";
     if (!Object.hasOwn(CHAT_HISTORY, history)) return fail(res, 400, "bad_request", "history must be none, day, week or all");
     const updated = mutateAuthenticated(req, (state, current) => {
-      const active = requireChat(state, current.user.id, chat.id);
+      const active = requireManagedChat(state, current.user.id, chat.id);
       if (active.privateForward) throw requestError(409, "forward_private", "This chat includes a message from a private conversation, so it stays private");
       const at = now(), span = CHAT_HISTORY[history];
       const since = span === Infinity ? 0 : span === null ? at : at - span;
@@ -2497,7 +2519,7 @@ async function handle(req, res, cfg) {
   }
   if (method === "DELETE" && parts[3] === "members" && parts.length === 5) {
     const updated = mutateAuthenticated(req, (state, current) => {
-      const active = requireChat(state, current.user.id, chat.id);
+      const active = requireManagedChat(state, current.user.id, chat.id);
       active.members = (active.members || []).filter(m => m.userId !== parts[4]);
       if (!active.members.length) delete active.members;
       return { chat: { ...active }, users: state.users };
@@ -2807,7 +2829,7 @@ async function executePrivateTurn(turn, hooks, cfg) {
   const deltas = createTextStream(piece => stripConnectMarkers(hide(piece)), hide);
   // A live prototype's agent works in the chat's own worktree, never in the project's checkout or the agent's own folder.
   const workdir = full && liveOpen(chat) ? await liveWorkdir(chat, cfg) : undefined;
-  const instructions = [chatContext(chat, turn.user_id, handover.at), viaNote(turn), personal ? connectionNotes(turn.user_id, turn.chat_id) : "", openToOthers(chat) ? SHARED_CHAT_NOTE : ""].filter(Boolean).join("\n\n");
+  const instructions = [chatContext(chat, turn.user_id, handover.at), viaNote(turn), personal ? connectionNotes(turn.user_id, turn.chat_id) : "", openToOthers(chat) ? SHARED_CHAT_NOTE : ""].filter(Boolean);
   let assistantMessage;
   const saveAssistant = content => {
     if (assistantMessage) return;

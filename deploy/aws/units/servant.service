@@ -15,6 +15,8 @@ Environment=PATH=/usr/local/bin:/usr/bin:/bin AGENT_BROKER=http://127.0.0.1:7001
 Environment="SERVANT_RUN_AS=/usr/bin/sudo -n /usr/local/libexec/servant/as-person" SERVANT_RUN_AS_DIR=/run/servant/env SERVANT_PEOPLE=/srv/servant/people
 # The team has one agent: one user, one memory and one set of files, whoever is writing (server/run-as.mjs).
 Environment=SERVANT_AGENT_USER=team
+# What the agent's shell reads before each command: its user can read it, and only this one can write it.
+Environment=SERVANT_GUARD_DIR=/srv/servant/guard
 ExecStart=/usr/local/bin/node --disable-warning=ExperimentalWarning server.mjs
 Restart=always
 RestartSec=2

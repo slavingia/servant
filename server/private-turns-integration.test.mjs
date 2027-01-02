@@ -1,5 +1,6 @@
 // Encrypted phone API + independent worker + real SQLite, with a stand-in for mote that the test drives.
 // Killing the API must not lose or repeat a reply; killing the worker ends the reply it was running.
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -435,4 +436,43 @@ test('everyone in a shared chat watches the reply and can stop it; a waiting mes
   assert.equal((await stop(running.id, 'member')).status, 200);
   await until(async () => (await turns('owner')).find(turn => turn.id === running.id).stoppedBy?.name === 'Member');
   assert.equal((await stop(waiting.id, 'owner')).status, 200);
+});
+
+test("a removed person's shared chat is an owner's to share; one they kept private stays as it was", { timeout: 15000 }, async t => {
+  const f = await fixture(t);
+  const change = (patch, user = 'owner') => f.api('/v1/chats/memberchat', 'PATCH', patch, user);
+  const seen = async () => (await body(await f.api('/v1/chats/memberchat'))).chat;
+  assert.equal((await change({ shared: true }, 'member')).status, 200);
+  assert.equal((await seen()).manages, undefined);
+  assert.equal((await change({ together: true })).status, 403, 'while they are here it is theirs');
+  const made = (await body(await f.api('/v1/chats', 'POST', {}, 'member'))).chat;
+  assert.equal((await f.api('/v1/people/member', 'DELETE')).status, 200);
+  assert.deepEqual((({ manages, canWrite, together }) => [manages, canWrite, together])(await seen()), [true, true, false]);
+  const after = await change({ together: true });
+  assert.equal(after.status, 200);
+  const view = (await body(after)).chat;
+  assert.deepEqual([view.together, view.author.name, view.manages], [true, 'Member', true]);
+  assert.equal((await change({ title: 'Mine now' })).status, 403, 'its name stays');
+  assert.equal((await f.api('/v1/chats/memberchat', 'DELETE')).status, 403, 'and it is not deleted for them');
+  assert.equal((await f.api(`/v1/chats/${made.id}`, 'PATCH', { shared: true })).status, 403, 'a private chat is not opened by someone else');
+});
+
+test('a deleted chat is archived with each message under the name of whoever wrote it', { timeout: 15000 }, async t => {
+  const f = await fixture(t);
+  fs.writeFileSync(path.join(f.dir, 'config.json'), JSON.stringify({ ...JSON.parse(fs.readFileSync(path.join(f.dir, 'config.json'), 'utf8')), recordsPreservation: { enabled: true } }));
+  await f.restartApi();
+  await share(f, { shared: true, together: true });
+  await send(f, 'Draft it'); f.finish(await f.run(0), 'Drafted');
+  await until(async () => (await f.latest()).status === 'completed');
+  await send(f, 'Check the dates', { user: 'member' }); f.finish(await f.run(1), 'Checked');
+  await until(async () => (await f.latest()).status === 'completed');
+  await send(f, 'Thanks all', { user: 'member', agent: false });
+  assert.equal((await f.api('/v1/chats/chat', 'DELETE')).status, 200);
+  const db = new DatabaseSync(path.join(f.dir, 'messages.db'));
+  try {
+    const rows = db.prepare('SELECT event, author_id, actor_id, text FROM records_archive ORDER BY id').all();
+    assert.deepEqual(rows.filter(r => r.event === 'agent_chat_message').map(r => [r.author_id, r.text]), [['owner', 'Draft it'], ['agent', 'Drafted'], ['member', 'Check the dates'], ['agent', 'Checked'], ['member', 'Thanks all']]);
+    assert.deepEqual(rows.filter(r => r.event === 'agent_turn').map(r => [r.author_id, r.text]).sort(), [['member', 'Check the dates'], ['member', 'Thanks all'], ['owner', 'Draft it']]);
+    assert.ok(rows.every(r => r.actor_id === 'owner'), 'who deleted it');
+  } finally { db.close(); }
 });

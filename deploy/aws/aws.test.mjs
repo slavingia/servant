@@ -110,6 +110,10 @@ test("the team file is checked in plain words, and becomes Servant's settings wi
   assert.equal(agentHome(example).config.model, example.model);
   assert.match(agentHome(example).soul, /one agent everyone[\s\S]*users\/[\s\S]*A chat can be private/);
   assert.match(fs.readFileSync(new URL("./units/servant.service", import.meta.url), "utf8"), /^Environment=SERVANT_AGENT_USER=team$/m);
+  // The guard is somewhere that user can read, and no command starts if it can't be.
+  assert.match(fs.readFileSync(new URL("./units/servant.service", import.meta.url), "utf8"), /^Environment=SERVANT_GUARD_DIR=\/srv\/servant\/guard$/m);
+  assert.match(fs.readFileSync(new URL("./install.sh", import.meta.url), "utf8"), /^install -d -o servant -g servant -m 0755 \/srv\/servant\/guard$/m);
+  assert.match(fs.readFileSync(new URL("./bin/as-person", import.meta.url), "utf8"), /if "BASH_ENV" in env and not os\.access\(env\["BASH_ENV"\], os\.R_OK\):\n\s+stop\(/);
 });
 
 // A stand-in for the aws command: what deploy.sh asks for, and nothing that exists.

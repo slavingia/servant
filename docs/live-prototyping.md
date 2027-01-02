@@ -158,7 +158,7 @@ The reply's commands start in the worktree (the app's folder in it), not in the 
 - Then it shows the app as a true phone, 390 by 844. It is drawn smaller to fit, never under 80%, and made shorter only after that. What a comment points at is always in the app's own window, whatever size it is drawn.
 - One toolbar is above it: **Comment**, **Edit**, •••, and **Merge** or **Open pull request**. With neither Comment nor Edit on, you are using the app; Esc stops either. A line over the app says what clicking does, then fades. ••• has **Reload**, **Go to a screen** (by its path), **Full width** or **Phone size**, and **Discard changes**. A comment, or edits made on the screen, are sent as a message in this chat: the agent is told which screen and what was pointed at, never the preview's address.
 - On a phone the chat and the app are two tabs, **Chat** and **Preview**. The app stays loaded while the chat is showing.
-- A development server that stopped for lack of use says after how long, with this server's own number, and shows **Start again**. An open panel does not restart it by itself, so a chat left open overnight does not hold one of the places.
+- A development server that stopped for lack of use says after how long, with this server's own number, and shows **Start again**. An open panel does not restart it by itself, so a chat left open overnight does not hold one of the places. One that stopped because Servant itself was restarted does come back by itself in a panel that is open.
 - Someone else's chat that a person can read shows them the app to use; Comment and Edit are the chat's owner's.
 
 The frame and its three modes are in `components/AppFrame.tsx`. On iOS and Android the panel is a web view pointed at the same address.
