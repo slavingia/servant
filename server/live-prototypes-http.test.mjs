@@ -95,6 +95,7 @@ test("the preview is reached only with a token from the signed-in API, and is se
   assert.ok(["preparing", "installing", "starting", "running"].includes(before.body.live.state));
   assert.equal(before.body.live.workflow, "main");
   mine = await opened("pat", chatId);
+  assert.equal(mine.changed, false, "nothing to land yet");
   assert.match(mine.path, /^\/l\/[a-f0-9]{32}\/$/);
   assert.equal(mine.url, `https://team.example.gov${mine.path}`);
   const page = await fetch(`${base}${mine.path}`);
@@ -140,6 +141,8 @@ test("the agent works in the chat's worktree, and what it saves is what the prev
   assert.equal(fs.readFileSync(path.join(worktree, "app.txt"), "utf8"), "Pay now\n");
   assert.equal(fs.readFileSync(path.join(checkout, "app.txt"), "utf8"), "What do you need?\n", "the project's own checkout is as it was");
   assert.match(await (await fetch(`${base}${mine.path}`)).text(), /Pay now/);
+  let has; for (let i = 0; i < 100 && !has; i++) { has = (await api("pat", "GET", `chats/${chatId}/live`)).body.live.changed; if (!has) await sleep(50); }
+  assert.equal(has, true, "and the button that lands it can be pressed");
   const [prompt] = agent.sent();
   assert.match(prompt.text, new RegExp(`You work in a git worktree made for this chat, ${worktree} \\(branch live/${liveShort(chatId)}\\)`));
   assert.match(prompt.text, /Don't start another development server/);
@@ -321,7 +324,10 @@ test("a first message needs no running preview; when the app's copy can't be mad
   fs.renameSync(checkout, moved);
   try {
     const began = Date.now();
-    await ask("ana", broken, "Make the heading say Pay late").catch(() => {});
+    // No reply will come, so it is the failure that is waited for.
+    const sent = await testFetch(directory, `${base}/v1/chats/${broken}/messages`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${people.ana.token}` }, body: JSON.stringify({ text: "Make the heading say Pay late", requestId: "request_pay_late_1" }) });
+    await sent.text();
+    for (let i = 0; i < 600 && (await api("ana", "GET", `chats/${broken}/turns`)).body.turns[0]?.status !== "failed"; i++) await sleep(25);
     assert.ok(Date.now() - began < 20_000, "not after three minutes");
   } finally { fs.renameSync(moved, checkout); }
   assert.equal(agent.sent().length, replies);

@@ -3,31 +3,38 @@
 // the development server is at, the size the app is shown at, and the message a comment or an edit on the screen
 // becomes in this chat. Unlike an App preview's asks (app-preview.ts), these never carry the preview's address:
 // it holds a token that is one person's own.
-import type { PreviewChanges, PreviewSpot } from "./app-preview";
+import type { PreviewChanges, PreviewMode, PreviewSpot } from "./app-preview";
 import type { LiveState } from "./server";
 
 export const LIVE_PHONE = { width: 390, height: 844 } as const;
+/** The panel beside the chat, and what the chat keeps of the window: less than LIVE_CHAT and the panel gives way first. */
+export const LIVE_PANE = 480;
+export const LIVE_CHAT = 380;
+/** What the chat is given beside an app at full width: the app has all the rest. */
+export const LIVE_CHAT_BESIDE_FULL = 420;
 
-/** How often the panel asks the server where the development server is at: quickly while it starts, slowly once it runs. */
-export const livePollMs = (state: LiveState["state"] | undefined) => (state === "running" ? 15_000 : state === "merged" || state === "discarded" ? 0 : 2_000);
+/**
+ * How often the panel asks the server where the development server is at: quickly while it starts, slowly once it
+ * runs. While nothing has changed yet it looks a little oftener, so the button that lands the work wakes up soon after the agent saves.
+ */
+export const livePollMs = (state: LiveState["state"] | undefined, changed?: boolean) => (state === "running" ? (changed === false ? 5_000 : 15_000) : state === "merged" || state === "discarded" ? 0 : 2_000);
 
 /** The words for where the development server is at, and whether a button to start it again belongs under them. */
-export function liveStatus(live: LiveState | null, error?: string | null, { main = false }: { main?: boolean } = {}): { line: string; detail?: string; again?: boolean; busy?: boolean } {
+export function liveStatus(live: LiveState | null, error?: string | null, { main = false }: { main?: boolean } = {}): { line: string; detail?: string; again?: boolean; busy?: boolean; /** The agent may be able to put it right. */ fix?: boolean } {
   if (error && !live) return { line: "Couldn't reach the preview", detail: error, again: true };
   if (!live) return { line: "Opening the preview", busy: true };
   switch (live.state) {
-    case "preparing": return { line: main ? "Getting the app ready" : "Making a copy of the app for this chat", busy: true };
-    case "installing": return { line: "Installing what the app needs", detail: "This takes a few minutes the first time", busy: true };
-    case "starting": return { line: "Starting the app", detail: "The first start can take a minute", busy: true };
+    // Copying the code, installing and starting are one wait to the person waiting.
+    case "preparing": case "installing": case "starting": return { line: "Starting the app", detail: `The first start takes a few minutes.${main ? "" : " You can keep writing."}`, busy: true };
     case "running": return live.path ? { line: "Running" } : { line: "Opening the preview", busy: true };
     case "waiting": return { line: "Waiting for room", detail: live.error || "Other live previews are running. This one starts when one of them is closed" };
-    case "failed": return { line: "The app didn't start", detail: live.error, again: true };
+    case "failed": return { line: "The app didn't start", detail: live.error, again: true, ...(main ? {} : { fix: true }) };
     case "merging": return { line: live.workflow === "pr" ? "Opening a pull request" : "Merging", detail: `${live.step ? `${live.step}. ` : ""}The result is posted in the chat`, busy: true };
     case "merged": return { line: "Merged" };
     case "discarded": return { line: "Discarded" };
     default: return {
-      line: live.stoppedFor === "idle" ? "Stopped after 30 minutes without use" : live.stoppedFor === "room" ? "Stopped to make room for another preview" : "The preview is stopped",
-      ...(main ? {} : { detail: "Your changes are kept" }), again: true,
+      line: live.stoppedFor === "idle" ? `Stopped after ${live.idleMinutes ? `${live.idleMinutes} minutes` : "a while"} without use` : live.stoppedFor === "room" ? "Stopped to make room for another preview" : "The preview is stopped",
+      ...(main ? {} : { detail: "Your changes are kept." }), again: true,
     };
   }
 }
@@ -48,10 +55,39 @@ export const liveSizeSwitch = (size: LiveSize): { to: LiveSize; label: string } 
 /** The widest a "desktop" app is shown: past this a website is only more margin. */
 export const LIVE_DESKTOP_MAX = 1440;
 
-/** The size the app is shown at: a phone, made smaller only when the panel is. A "desktop" app (a website) fills the panel instead. */
-export function liveFrame(room: { width: number; height: number }, frame?: LiveSize) {
-  if (frame === "desktop") return { width: Math.round(Math.max(240, Math.min(LIVE_DESKTOP_MAX, room.width))), height: Math.round(Math.max(320, room.height)) };
-  return { width: Math.round(Math.max(240, Math.min(LIVE_PHONE.width, room.width))), height: Math.round(Math.max(320, Math.min(LIVE_PHONE.height, room.height))) };
+export type LiveFrame = {
+  /** What it takes on the screen. */
+  width: number; height: number;
+  /** The window the app itself has, and how much smaller that is drawn. */
+  page: { width: number; height: number }; scale: number;
+  /** It fills the panel edge to edge, with no outline. */
+  fill: boolean;
+};
+/** Never drawn smaller than this: the words in the app stay readable. Past it the phone is made shorter instead. */
+export const LIVE_MIN_SCALE = 0.8;
+/** The space around a phone's outline. */
+export const LIVE_MARGIN = 12;
+
+/**
+ * The size the app is shown at, in a panel of `room`. A phone is a true 390 by 844, drawn smaller to fit and then
+ * made shorter. On a phone (`stacked`) the panel is the phone, and a "desktop" app (a website) fills the panel too.
+ */
+export function liveFrame(room: { width: number; height: number }, size: LiveSize = "phone", { stacked = false }: { stacked?: boolean } = {}): LiveFrame {
+  const whole = (width: number) => { const page = { width: Math.round(width), height: Math.round(room.height) }; return { ...page, page, scale: 1, fill: true }; };
+  if (size === "desktop") return whole(Math.min(LIVE_DESKTOP_MAX, room.width));
+  if (stacked && room.width < LIVE_PANE) return whole(room.width);
+  const inside = { width: Math.max(1, room.width - LIVE_MARGIN * 2), height: Math.max(1, room.height - LIVE_MARGIN * 2) };
+  const scale = Math.max(LIVE_MIN_SCALE, Math.min(1, inside.width / LIVE_PHONE.width, inside.height / LIVE_PHONE.height));
+  // A panel narrower than the smallest phone drawn: the app's own window is narrower too, so nothing is cut off.
+  const page = { width: Math.round(Math.min(LIVE_PHONE.width, inside.width / scale)), height: Math.round(Math.min(LIVE_PHONE.height, inside.height / scale)) };
+  return { width: Math.round(page.width * scale), height: Math.round(page.height * scale), page, scale, fill: false };
+}
+
+/** The line over the app that says what clicking does, shown for a moment when that changes. Nothing while the app is simply used. */
+export function liveHint(mode: PreviewMode, { touch = false }: { touch?: boolean } = {}): string | null {
+  if (mode === "comment") return touch ? "Tap anything to comment on it" : "Click anything to comment on it. Esc to stop";
+  if (mode === "edit") return touch ? "Tap words to change them" : "Click words to change them. Esc to stop";
+  return null;
 }
 
 const quote = (s: string) => `"${s.replace(/"/g, "'")}"`;
@@ -82,8 +118,14 @@ export function liveEditsAsk({ changes, note }: { changes: PreviewChanges; note?
   return lines.join("\n");
 }
 
-/** What the Merge button is called: it pushes to main, or it opens a pull request. */
-export const liveMergeLabel = (live: Pick<LiveState, "workflow"> | null) => (live?.workflow === "pr" ? "Open pull request" : "Merge");
+/** "Ask the agent to fix it", when the app would not start: what it printed, as a message in this chat. */
+export function liveFixAsk(error?: string): string {
+  const said = error?.trim().replace(/`{3}/g, "'''");
+  return said ? `The app didn't start. Find out why and fix it. This is what it said:\n\n\`\`\`\n${said}\n\`\`\`` : "The app didn't start. Find out why and fix it.";
+}
+
+/** What the Merge button is called: it pushes to main, or it opens a pull request. `short` is for a panel with no room for three words. */
+export const liveMergeLabel = (live: Pick<LiveState, "workflow"> | null, { short = false }: { short?: boolean } = {}) => (live?.workflow === "pr" ? (short ? "Pull request" : "Open pull request") : "Merge");
 
 /** What Merge asks before it starts. It says what will happen in this project, and that the preview closes. */
 export function liveMergeConfirm(live: Pick<LiveState, "workflow">, projectName?: string): { title: string; description: string; confirmLabel: string } {
@@ -94,10 +136,13 @@ export function liveMergeConfirm(live: Pick<LiveState, "workflow">, projectName?
 }
 export const LIVE_DISCARD_CONFIRM = { title: "Discard this prototype?", description: "The changes made in this chat are thrown away and the preview closes. The conversation stays.", confirmLabel: "Discard" } as const;
 
-/** Under the app: why Merge is not offered, or that the last one did not finish. Nothing when there is nothing to say. */
-export function liveMergeNote(live: LiveState | null): string | null {
-  if (!live || live.state === "merged" || live.state === "discarded" || live.state === "merging") return null;
-  if (live.failed) return "Merge did not finish. The chat says why";
-  if (!live.canMerge && live.mergeNeeds) return live.workflow === "pr" ? "Opening a pull request needs write access to the project" : "Merging to main needs merge access to the project";
-  return null;
+/**
+ * Why the button that lands the work can't be pressed, or null when it can. The button stays where it is and says
+ * this when it is pressed or pointed at. An older server doesn't say whether anything changed: then it can be pressed,
+ * and Merge itself answers.
+ */
+export function liveMergeOff(live: LiveState | null): string | null {
+  if (!live) return "The app isn't ready yet";
+  if (!live.canMerge) return live.workflow === "pr" ? "Opening a pull request needs write access to the project" : "Merging to main needs merge access to the project";
+  return live.changed === false ? "Nothing has changed yet" : null;
 }

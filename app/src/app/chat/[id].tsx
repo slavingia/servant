@@ -13,6 +13,7 @@ import { ConversationKeyboardView } from "../../components/ConversationKeyboardV
 import { Avatar, Composer, when } from "../../components/Messaging";
 import { ProjectSheet } from "../../components/ProjectSheet";
 import { LivePreview } from "../../components/LivePreview";
+import { LIVE_CHAT, LIVE_CHAT_BESIDE_FULL, type LiveSize } from "../../lib/live-preview";
 import { canShowAppFrame } from "../../components/AppFrame";
 import { PeopleSheet } from "../../components/PeopleSheet";
 import { historyLabel, peopleSummary, type ChatHistory, type ChatMember } from "../../lib/chat-members";
@@ -530,6 +531,8 @@ function ChatConversation({ account }: { account: Account }) {
   // A live prototype (docs/live-prototyping.md): the project's app runs beside the chat while it is open, and is
   // gone once the work is merged or discarded. On a phone the app and the chat are two tabs of this screen.
   const [liveMode, setLiveMode] = useState<"open" | "merging" | "merged" | "discarded" | null>(kept?.info?.mode === "live" ? kept.info.live?.status ?? "open" : null);
+  const [liveFull, setLiveFull] = useState(false);
+  const onLiveSize = useCallback((size: LiveSize) => setLiveFull(size === "desktop"), []);
   const [liveTab, setLiveTab] = useState<"chat" | "preview">("chat");
   // The panel asks the server about the chat, so it waits until the server has made it (lib/new-chat.ts).
   const [made, setMade] = useState(() => !!account && !!id && !chatBeingMade(account, id));
@@ -1194,7 +1197,7 @@ function ChatConversation({ account }: { account: Account }) {
         </Pressable>)}
       </View> : null}
       <View style={[styles.split, stacked && previewOpen && styles.splitStacked]}>
-      <View style={[styles.chatColumn, stacked && previewOpen && styles.chatColumnStacked, livePane && stacked && liveTab === "preview" && styles.liveHidden]}>
+      <View style={[styles.chatColumn, stacked && previewOpen && styles.chatColumnStacked, livePane && !stacked && (liveFull ? styles.chatBesideFull : styles.chatBesideLive), livePane && stacked && liveTab === "preview" && styles.liveHidden]}>
       <ConversationKeyboardView>
         {messages === null ? (
           <SkeletonRows label="Loading messages" count={8} style={{ flex: 1 }} />
@@ -1275,7 +1278,7 @@ function ChatConversation({ account }: { account: Account }) {
       </View>
       {previewOpen && previewUrl && canSplitPreview ? <PreviewPane url={previewUrl} version={0} stacked={stacked} onSave={savePrototype} onShare={readOnly ? undefined : () => setReviewing(true)} comments={reviewComments} /> : null}
       {livePane ? <LivePreview account={account} chatId={String(id)} stacked={stacked} readOnly={readOnly} hidden={stacked && liveTab === "chat"}
-        onAsk={text => { void send(text); }} onState={liveChanged} /> : null}
+        onAsk={text => { void send(text); }} onState={liveChanged} onSize={onLiveSize} /> : null}
       </View>
     </View>
     </MediaGalleryProvider>
@@ -1489,6 +1492,9 @@ const useStyles = createThemedStyles(({ colors, controls }) => StyleSheet.create
   liveTabOn: { borderBottomColor: colors.blue },
   liveTabText: { ...typography.captionStrong, color: colors.muted },
   liveTabTextOn: { color: colors.ink },
+  // Beside a live preview (LivePreview.tsx): the chat has the rest of the window, and keeps its own width when the app is shown at full width.
+  chatBesideLive: { flexBasis: LIVE_CHAT },
+  chatBesideFull: { flexGrow: 0, flexBasis: LIVE_CHAT_BESIDE_FULL },
   liveHidden: { display: "none" },
   split: { flex: 1, flexDirection: "row" },
   splitStacked: { flexDirection: "column-reverse" },

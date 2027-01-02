@@ -117,7 +117,7 @@ In `projects.json`, a project with a `path` gets a `live` block:
 - `app` is the folder inside the repository that holds the Expo app (`""` for the root, `"app"` for Servant's own).
 - `install` and `command` run in that folder. `{port}` is replaced with the port the server picked. Both have the defaults shown.
 - `env` is added to the development server's environment. Use it to make the app run on sample data: a live preview must never sign in to real accounts. The server also sets `EXPO_NO_TELEMETRY=1`, `EXPO_NO_DOTENV=1` (a `.env` on the server is not read) and `BROWSER=none`, passes none of its own `SERVANT_` variables, and removes `CI`: with `CI` set, Expo does not watch files and nothing would update.
-- `"frame": "desktop"` is for an app made for a wide screen, such as a website: its preview opens filling the panel (up to 1,440 wide) instead of held to a phone's outline. Without it the app opens at phone size. Either way **Full width** / **Phone size** above the preview switches, so a responsive app can be looked at both ways; the choice lasts until the panel is closed.
+- `"frame": "desktop"` is for an app made for a wide screen, such as a website: its preview opens filling the panel (up to 1,440 wide) instead of held to a phone's outline. Without it the app opens at phone size. Either way **Full width** / **Phone size** in the preview's ••• menu switches, so a responsive app can be looked at both ways; the choice lasts until the panel is closed.
 - `"cookies": true` is for an app that answers with whole pages and signs people in with cookies, such as a Rails one. See [Isolation](#isolation). Without it the app's cookies are dropped.
 - `checks` run, in order, before a merge to main. Each has a `command` and an optional `name` and `cwd` (a folder inside the repository; the app's folder unless set).
 
@@ -154,10 +154,11 @@ The reply's commands start in the worktree (the app's folder in it), not in the 
 
 **Prototype a change** is on the project's Preview tab, and **Prototype the app** in the list a new chat's **About** opens, for a project with a `live` block, for someone who can write in it. It opens a chat with a panel beside the conversation (`components/LivePreview.tsx`):
 
-- While the app starts the panel says how far along it is: getting a copy of the code, installing what the app needs, starting the app. When no more can run at once it says so and keeps trying.
-- Then it shows the app at phone size. Above it are **Use**, **Comment** and **Edit**, a box to go to another screen by its path, and **Reload**. A comment, or edits made on the screen, are sent as a message in this chat: the agent is told which screen and what was pointed at, never the preview's address.
+- While the app starts the panel says so, and that you can keep writing. When no more can run at once it says so and keeps trying. An app that would not start shows what it printed, with **Start again** and **Ask the agent to fix it**, which sends that as a message in this chat.
+- Then it shows the app as a true phone, 390 by 844. It is drawn smaller to fit, never under 80%, and made shorter only after that. What a comment points at is always in the app's own window, whatever size it is drawn.
+- One toolbar is above it: **Comment**, **Edit**, •••, and **Merge** or **Open pull request**. With neither Comment nor Edit on, you are using the app; Esc stops either. A line over the app says what clicking does, then fades. ••• has **Reload**, **Go to a screen** (by its path), **Full width** or **Phone size**, and **Discard changes**. A comment, or edits made on the screen, are sent as a message in this chat: the agent is told which screen and what was pointed at, never the preview's address.
 - On a phone the chat and the app are two tabs, **Chat** and **Preview**. The app stays loaded while the chat is showing.
-- A development server that stopped for lack of use shows **Start again**. An open panel does not restart it by itself, so a chat left open overnight does not hold one of the places.
+- A development server that stopped for lack of use says after how long, with this server's own number, and shows **Start again**. An open panel does not restart it by itself, so a chat left open overnight does not hold one of the places.
 - Someone else's chat that a person can read shows them the app to use; Comment and Edit are the chat's owner's.
 
 The frame and its three modes are the ones App preview uses (`components/AppFrame.tsx`). On iOS and Android the panel is a web view pointed at the same address.
@@ -166,7 +167,7 @@ The frame and its three modes are the ones App preview uses (`components/AppFram
 
 ## Merge
 
-**Merge** is under the app, beside **Discard**. Both ask first. Neither runs while the agent is still working in the chat.
+**Merge** is at the end of the toolbar over the app, and **Discard changes** in its ••• menu. Both ask first. Neither runs while the agent is still working in the chat.
 
 What Merge does follows the project's `workflow`:
 
@@ -175,7 +176,7 @@ What Merge does follows the project's `workflow`:
 | `main` | **Merge** | Everything changed in the chat becomes one commit on top of the default branch as `origin` has it now. The project's `checks` run in order. If they all pass, the commit is pushed to the default branch | **merge** access to the project, or an owner |
 | `pr` | **Open pull request** | The same one commit, pushed as the chat's branch (`live/<short>`), and `gh pr create` opens a pull request for it. Nothing is merged, and the checks are the pull request's to run | **write** access to the project |
 
-Anyone who can read the chat and has that access can press it, so someone who can write but not merge can prototype and a colleague who can merge can land it. The app says which access is missing instead of offering the button.
+Anyone who can read the chat and has that access can press it, so someone who can write but not merge can prototype and a colleague who can merge can land it. For anyone else, and while nothing has changed yet, the button is off, and pressing or pointing at it says why.
 
 - The commit's title is the chat's title; its author is the person who pressed Merge (their verified email if they have one). Whatever the agent committed along the way is folded into it. A pull request's description says only who prototyped it: nothing from the conversation is sent to GitHub.
 - Merge answers at once and runs behind the chat. The panel says which step it is on; the result is written in the chat: the commit and the checks that passed, or the pull request's address.
@@ -198,7 +199,7 @@ Signed in, under the encrypted `/v1/` API, for anyone who can read the chat and 
 | Request | What |
 | --- | --- |
 | `POST /v1/chats` `{ "projectId", "mode": "live" }` | Start one (write access to the project). The chat comes back with `mode: "live"` and `live: { status, branch }`. |
-| `GET /v1/chats/<id>/live` | `{ live: { state, branch, workflow, projectName, viewers, canMerge, canDiscard, mergeNeeds?, error?, stoppedFor? } }`. `state` is `preparing`, `installing`, `starting`, `running`, `waiting` (no room), `stopped`, `failed`, `merging`, or `merged` / `discarded` once the chat is finished with. |
+| `GET /v1/chats/<id>/live` | `{ live: { state, branch, workflow, projectName, viewers, canMerge, canDiscard, mergeNeeds?, changed?, error?, stoppedFor?, idleMinutes? } }`. `changed` is whether there is anything to merge, left out when it can't be told. `idleMinutes` comes with `stoppedFor: "idle"`. `state` is `preparing`, `installing`, `starting`, `running`, `waiting` (no room), `stopped`, `failed`, `merging`, or `merged` / `discarded` once the chat is finished with. |
 | `POST /v1/chats/<id>/live/open` | The chat is on screen: start the development server if it is not running. Once it runs, the answer also has `path` (`/l/<token>/`), `url` and `expiresAt` for this person's frame. The app asks again every few seconds until it does. |
 | `POST /v1/chats/<id>/live/merge` | Land the work. `202` with `state: "merging"` and `step`; ask `GET …/live` until it is `merged` (with `result: { kind: "main" or "pr", sha, url?, branch, by, at }`) or back to where it was with `failed: { step, error, output? }`. `403` without the access, `409` while the agent works or once it has ended. |
 | `POST /v1/chats/<id>/live/discard` | Throw the work away. `200` with `state: "discarded"`. |
