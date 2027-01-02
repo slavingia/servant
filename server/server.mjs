@@ -37,7 +37,6 @@ import { normalizeTheme } from "./theme.mjs";
 import { piiWarningEnabled, screenText } from "./pii-gate.mjs";
 import { screenMessage } from "./business-gate.mjs";
 import { recordsPreservationEnabled, listPreserved, preservedFile, verifyChain } from "./records-preserve.mjs";
-import { inDeepWork, setDeepWork } from "./deep-work.mjs";
 import { createOta } from "./ota.mjs";
 import os from "node:os";
 import { createBusinessReports, reportFalseAlarm, reportingEnabled } from "./business-reports.mjs";
@@ -1522,7 +1521,7 @@ async function handle(req, res, cfg) {
     if (method === "POST" && parts.length === 4 && parts[3] === "poll") {
       const body = await readBody(req);
       const result = mutateState(state => pollDeviceLink(state, parts[2], body?.secret));
-      return send(res, 200, result.status === "approved" ? { ...result, server: { name: cfg.name }, features: normalizeFeatures(cfg.features), banner: cfg.banner ?? null, theme: normalizeTheme(cfg.theme), deepWork: inDeepWork(readState().users[result.user?.id]) } : result);
+      return send(res, 200, result.status === "approved" ? { ...result, server: { name: cfg.name }, features: normalizeFeatures(cfg.features), banner: cfg.banner ?? null, theme: normalizeTheme(cfg.theme) } : result);
     }
     if (method === "GET" && parts.length === 3) {
       const state = readState();
@@ -1655,7 +1654,7 @@ async function handle(req, res, cfg) {
     // The app opens it straight away: onboarding is a conversation with the agent (onboarding-note.mjs).
     let welcome = null;
     if (isNew) { try { welcome = messaging?.welcomeFromAgent(user.id) ?? null; } catch (error) { console.error("[servant] welcome", error); } }
-    return send(res, 201, { token, user: { id: user.id, name: user.name, role: user.role }, server: { name: cfg.name }, hub: { name: cfg.name }, banner: cfg.banner ?? null, features: normalizeFeatures(cfg.features), theme: normalizeTheme(cfg.theme), deepWork: inDeepWork(user), ...(welcome?.id ? { welcome: { conversationId: welcome.id } } : {}) });
+    return send(res, 201, { token, user: { id: user.id, name: user.name, role: user.role }, server: { name: cfg.name }, hub: { name: cfg.name }, banner: cfg.banner ?? null, features: normalizeFeatures(cfg.features), theme: normalizeTheme(cfg.theme), ...(welcome?.id ? { welcome: { conversationId: welcome.id } } : {}) });
   }
 
   // Build scripts on this Mac post release notes. Tunnel traffic always carries
@@ -1722,7 +1721,7 @@ async function handle(req, res, cfg) {
   if (method === "GET" && url.pathname === "/v1/me") {
     mutateAuthenticated(req, (_state, current) => { current.device.lastSeenAt = now(); });
     return send(res, 200, { user: { id: user.id, name: user.name, role: user.role, ...(user.emailVerifiedAt ? { emailVerified: true } : {}), ...(jobRoleOf(user) ? { jobRole: jobRoleOf(user) } : {}) },
-      emailRequired: emailSettings(cfg).enabled && !user.emailVerifiedAt, device: { id: device.id, label: device.label }, session: sessions.view(device, user), server: { name: cfg.name }, hub: { name: cfg.name }, features: normalizeFeatures(cfg.features), banner: cfg.banner ?? null, theme: normalizeTheme(cfg.theme), deepWork: inDeepWork(user), ...(recordsPreservationEnabled(cfg.recordsPreservation) ? { recordsKept: true } : {}) });
+      emailRequired: emailSettings(cfg).enabled && !user.emailVerifiedAt, device: { id: device.id, label: device.label }, session: sessions.view(device, user), server: { name: cfg.name }, hub: { name: cfg.name }, features: normalizeFeatures(cfg.features), banner: cfg.banner ?? null, theme: normalizeTheme(cfg.theme), ...(recordsPreservationEnabled(cfg.recordsPreservation) ? { recordsKept: true } : {}) });
   }
 
   if (method === "POST" && url.pathname === "/v1/signout") {
@@ -2165,18 +2164,14 @@ async function handle(req, res, cfg) {
     return send(res, 200, { ok: true });
   }
   // Everyone changes their own name. Names stay unique so @mentions and the roster stay clear.
-  // The same route flips their own deep work switch (deep-work.mjs): `deepWork: true|false`, with or without a name.
-  // Only the person themself can set it; the owner's PATCH /v1/people/:id below doesn't take it.
   if (method === "PATCH" && parts[1] === "people" && parts[2] === "me" && parts.length === 3) {
     const body = await readAuthorizedBody(req);
     const name = typeof body.name === "string" ? body.name.replace(/\s+/g, " ").trim().slice(0, 40) : "";
-    const focus = "deepWork" in body;
-    if (focus && typeof body.deepWork !== "boolean") return fail(res, 400, "bad_request", "deepWork is true or false"), undefined;
     // The role someone says they have (job-roles.mjs): one from the list, or null for none. It only describes them.
     const roleSet = "jobRole" in body;
     if (roleSet && body.jobRole !== null && !validJobRole(body.jobRole)) return fail(res, 400, "bad_role", "Choose a role from the list"), undefined;
-    if (!name && !focus && !roleSet) return fail(res, 400, "name_required", "Enter a name"), undefined;
-    const since = mutateAuthenticated(req, (state, auth) => {
+    if (!name && !roleSet) return fail(res, 400, "name_required", "Enter a name"), undefined;
+    mutateAuthenticated(req, (state, auth) => {
       const me = state.users[auth.user.id];
       if (roleSet) { if (body.jobRole === null) delete me.jobRole; else me.jobRole = body.jobRole; }
       if (name) {
@@ -2184,14 +2179,10 @@ async function handle(req, res, cfg) {
         if (clash) throw requestError(409, "name_taken", "Someone already uses that name. Try another");
         me.name = name;
       }
-      const was = me.deepWorkSince;
-      if (focus) setDeepWork(me, body.deepWork, now());
-      return was;
     });
-    try { if (name || roleSet) messaging?.personChanged(user.id); if (focus) messaging?.presenceChanged(user.id); } catch (e) { console.error("[servant] person update", e); }
-    const deepWork = focus ? body.deepWork : inDeepWork(user);
+    try { messaging?.personChanged(user.id); } catch (e) { console.error("[servant] person update", e); }
     const jobRole = jobRoleOf(roleSet ? { jobRole: body.jobRole } : user);
-    return send(res, 200, { user: { id: user.id, name: name || user.name, role: user.role, ...(jobRole ? { jobRole } : {}) }, deepWork });
+    return send(res, 200, { user: { id: user.id, name: name || user.name, role: user.role, ...(jobRole ? { jobRole } : {}) } });
   }
   // Someone who joined before email codes attaches a confirmed work email to their account. Once it is on file,
   // joining with that email on a new device signs in as them, and no one else can claim the address.

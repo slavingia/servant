@@ -1,13 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ALL_FEATURES, anyTalk, conversationHidden, landingHref, normalizeFeatures, sameFeatures, withDeepWork } from "./features.ts";
+import { ALL_FEATURES, anyTalk, conversationHidden, landingHref, normalizeFeatures, sameFeatures } from "./features.ts";
 
-// Everything a server can turn off; People is not a server flag and stays.
-const off = { channels: false, directMessages: false, people: true, home: false };
-// Deep work hides that and People.
-const deepOff = { ...off, people: false };
-// ...and keeps Home (projects) where the server has channels.
-const deepHome = { ...deepOff, home: true };
+// Everything a server can turn off.
+const off = { channels: false, directMessages: false, home: false };
 
 test("every flag is on unless the server said exactly false", () => {
   assert.deepEqual(normalizeFeatures(undefined), ALL_FEATURES);
@@ -16,24 +12,13 @@ test("every flag is on unless the server said exactly false", () => {
   assert.deepEqual(normalizeFeatures([]), ALL_FEATURES);
   assert.deepEqual(normalizeFeatures({ channels: "false", directMessages: 0 }), ALL_FEATURES);
   assert.deepEqual(normalizeFeatures({ ...off, other: false }), off);
-  assert.deepEqual(normalizeFeatures({ people: false }), ALL_FEATURES, "a server cannot hide People; only Deep work does");
+  assert.deepEqual(normalizeFeatures({ people: false }), ALL_FEATURES, "a server cannot hide People");
   assert.ok(sameFeatures(normalizeFeatures({}), ALL_FEATURES));
   assert.ok(!sameFeatures(normalizeFeatures({ channels: false }), ALL_FEATURES));
 });
 
 test("every server opens on the agent", () => {
-  for (const features of [ALL_FEATURES, off, withDeepWork(ALL_FEATURES, true), withDeepWork(normalizeFeatures({ channels: false }), true)]) assert.equal(landingHref(features), "/agent");
-});
-
-test("deep work hides channels and DMs on top of the server's flags, keeps Home, and never turns one back on", () => {
-  assert.deepEqual(withDeepWork(ALL_FEATURES, true), deepHome);
-  assert.equal(withDeepWork(ALL_FEATURES, false), ALL_FEATURES, "off: the server's flags, untouched");
-  assert.deepEqual(withDeepWork(off, true), deepOff);
-  const serverSaysNoChannels = { ...ALL_FEATURES, channels: false, home: false };
-  assert.deepEqual(withDeepWork(serverSaysNoChannels, false), serverSaysNoChannels, "switching deep work off never grants what the server has off");
-  assert.ok(conversationHidden("ch_abc", withDeepWork(ALL_FEATURES, true)) && conversationHidden("dm_abc", withDeepWork(ALL_FEATURES, true)));
-  assert.ok(!conversationHidden("cht_abc", withDeepWork(ALL_FEATURES, true)), "agent chats stay");
-  assert.ok(!anyTalk(withDeepWork(ALL_FEATURES, true)));
+  for (const features of [ALL_FEATURES, off]) assert.equal(landingHref(features), "/agent");
 });
 
 test("conversation ids the app must not open, and whether there is anywhere left to talk", () => {
@@ -47,8 +32,7 @@ test("conversation ids the app must not open, and whether there is anywhere left
   assert.ok(!anyTalk(off));
 });
 
-test("Deep work keeps Home; a server without channels has none", () => {
+test("Home follows channels", () => {
   assert.equal(normalizeFeatures({ channels: false }).home, false);
-  assert.equal(withDeepWork(ALL_FEATURES, true).home, true);
-  assert.equal(withDeepWork(ALL_FEATURES, true).channels, false);
+  assert.equal(normalizeFeatures({}).home, true);
 });

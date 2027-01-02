@@ -132,7 +132,6 @@ const ChannelRows = memo(function ChannelRows({ archived, conversations, error, 
         rows.push({ kind: "action", id: "new-project" });
       }
     }
-    // Deep work keeps Home for projects and hides the channels and chats under them.
     if (features.channels) rows.push({ kind: "section", id: "channels-section" });
     if (features.channels && channelsOpen) {
       if (shownChannels.length) rows.push({ kind: "channels", id: "channels", channels: shownChannels });

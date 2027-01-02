@@ -1,7 +1,7 @@
 // One switch (docs/design-system.md, "Components"). The switch a browser draws is 40 by 20 points and takes no hit
 // slop, so eight settings rows had a control under half the size of everything around it, each repeating the same
-// colors. Toggle is that row's control everywhere: the phone's own switch on a phone, and in a browser the track
-// and thumb the Deep work switch already drew, inside a 44-point target that Enter and Space flip.
+// colors. Toggle is that row's control everywhere: the phone's own switch on a phone, and in a browser a track
+// and thumb inside a 44-point target that Enter and Space flip.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -20,5 +20,4 @@ test("there is one switch, and in a browser it is a 44-point control", () => {
   assert.match(toggle, /onKeyDown/, "Space flips it, as it flips a checkbox");
   const own = screens.filter(file => file !== "components/Toggle.tsx" && /<Switch\b/.test(read(file)));
   assert.deepEqual(own, [], "use Toggle: the switch a browser draws is 40 by 20");
-  assert.match(read("components/DeepWorkSwitch.tsx"), /<SwitchPicture on=\{deepWork\}/, "the Deep work row shows the same track and thumb");
 });

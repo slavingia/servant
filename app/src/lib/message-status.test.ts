@@ -14,11 +14,6 @@ const post: Post = {
 
 test("presence uses known times, handles clock skew and never implies online while disconnected", () => {
   assert.equal(presenceLabel({ online: true, lastSeenAt: now }, now), "Online");
-  // Deep work (deep-work.ts) outranks online and last-seen, and holds while this app is offline.
-  assert.equal(presenceLabel({ online: true, lastSeenAt: now, deepWork: true }, now), "Deep work");
-  assert.equal(presenceLabel({ online: false, lastSeenAt: now - 3 * 24 * 60 * 60_000, deepWork: true }, now), "Deep work");
-  assert.equal(presenceLabel({ deepWork: true }, now, false), "Deep work");
-  assert.equal(presenceLabel({ online: true, lastSeenAt: now, deepWork: false }, now), "Online");
   assert.equal(presenceLabel({ online: true, lastSeenAt: now }, now, false), "Last seen recently");
   assert.equal(presenceLabel({}, now), "");
   assert.equal(presenceLabel({ lastSeenAt: null }, now), "");
@@ -31,16 +26,13 @@ test("presence uses known times, handles clock skew and never implies online whi
   assert.equal(presenceLabel({ lastSeenAt: now - 30 * 24 * 60 * 60_000 }, now), "Last seen a while ago");
 });
 
-test("the avatar badge: green only for someone available, a moon for deep work whether or not they're online", () => {
+test("the avatar badge: green only for someone available, nothing for anyone else", () => {
   assert.equal(presenceDot({ online: true, lastSeenAt: now }), "online");
-  assert.equal(presenceDot({ online: true, lastSeenAt: now, deepWork: true }), "deepWork");
-  assert.equal(presenceDot({ online: false, deepWork: true }), "deepWork");
   assert.equal(presenceDot({ online: true, lastSeenAt: now }, false), "off", "never online while disconnected");
   assert.equal(presenceDot({ online: false, lastSeenAt: now }), "off");
   assert.equal(presenceDot({}), "off");
-  // A group: anyone available shows green; otherwise anyone quiet shows the moon.
-  assert.equal(groupPresenceDot([{ online: false }, { online: true, deepWork: true }, { online: true }]), "online");
-  assert.equal(groupPresenceDot([{ online: false }, { deepWork: true }]), "deepWork");
+  // A group: anyone available shows green.
+  assert.equal(groupPresenceDot([{ online: false }, { online: true }]), "online");
   assert.equal(groupPresenceDot([{ online: false }, {}]), "off");
   assert.equal(groupPresenceDot([]), "off");
 });

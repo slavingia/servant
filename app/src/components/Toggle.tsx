@@ -33,19 +33,10 @@ export function Toggle({ label, hint, value, onValueChange, disabled, offColor, 
   return (
     <Pressable testID={testID} accessibilityRole="switch" accessibilityLabel={label} accessibilityHint={hint} aria-checked={value} aria-disabled={!!disabled}
       disabled={!!disabled} onPress={() => onValueChange(!value)} {...space} style={({ pressed }) => [styles.target, disabled && styles.off, pressed && pressedDim]}>
-      <SwitchPicture on={value} offColor={offColor} />
+      <View style={[styles.track, { backgroundColor: value ? colors.primary : offColor ?? colors.borderStrong, alignItems: value ? "flex-end" : "flex-start" }]}>
+        <View style={styles.thumb} />
+      </View>
     </Pressable>
-  );
-}
-
-/** The track and thumb alone, for a row that is itself the switch (Deep work). */
-export function SwitchPicture({ on, offColor }: { on: boolean; offColor?: string }) {
-  const styles = useStyles();
-  const { colors } = useTheme();
-  return (
-    <View style={[styles.track, { backgroundColor: on ? colors.primary : offColor ?? colors.borderStrong, alignItems: on ? "flex-end" : "flex-start" }]}>
-      <View style={styles.thumb} />
-    </View>
   );
 }
 

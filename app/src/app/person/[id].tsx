@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
-import { Redirect, router, Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { router, Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { Avatar } from "../../components/Messaging";
 import { Button, ButtonGroup } from "../../components/Button";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
@@ -13,7 +13,7 @@ import { canChangeManager, managerChoices } from "../../lib/org-chart";
 import { orgAround, sharedChats } from "../../lib/person-page";
 import { presenceDot, presenceLabel } from "../../lib/message-status";
 import { useSession } from "../../lib/session";
-import { landingHref, useFeature, useFeatures } from "../../lib/features";
+import { useFeature } from "../../lib/features";
 import { emailLine } from "../../lib/person-email";
 import { EmailNote } from "../../components/EmailNote";
 import { AGENT_ROLES, roleLabel } from "../../lib/agent-roles";
@@ -58,9 +58,8 @@ export default function PersonPage() {
   const styles = useStyles();
   const { colors } = useTheme();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { account, deepWork } = useSession();
+  const { account } = useSession();
   const dms = useFeature("directMessages");
-  const features = useFeatures();
   const { presence, connected } = useLivePresence();
   const now = useStatusNow();
   const [directory, setDirectory] = useState<{ token: string; people: Person[]; emailChecks?: boolean; roleLimits?: RoleLimits; roleCosts?: RoleCosts } | null>(null);
@@ -85,7 +84,6 @@ export default function PersonPage() {
   }, [account]);
   useFocusEffect(useCallback(() => { void load(); }, [load]));
   if (!account) return null;
-  if (!features.people) return <Redirect href={landingHref(features)} />;
   const people = directory?.token === account.token ? directory.people : null;
   const person = people?.find(p => p.id === id) ?? null;
   if (!people) return <View style={styles.root}>{error ? <Text accessibilityRole="alert" style={[styles.error, styles.pad]}>{error}</Text> : <ServeLoader />}</View>;
@@ -101,7 +99,7 @@ export default function PersonPage() {
   const viewer = { id: account.user.id, owner };
   const ownerManages = owner && !self && !person.owner;
   const mayHandOn = !self && canChangeManager(person, viewer);
-  const status = self ? (deepWork ? "Deep work" : "") : presenceLabel(presence[person.id] ?? { ...person, online: false }, now, connected);
+  const status = self ? "" : presenceLabel(presence[person.id] ?? { ...person, online: false }, now, connected);
   const email = owner && !person.owner ? emailLine(person, directory?.emailChecks === true) : null;
   const org = orgAround(people, person.id);
   const manager = org.above[org.above.length - 1] ?? null;
@@ -263,7 +261,7 @@ export default function PersonPage() {
       <View style={styles.hero}>
         <View>
           <Avatar name={person.name} userId={person.id} size={72} />
-          <PresenceDot status={self ? (deepWork ? "deepWork" : "off") : presenceDot(presence[person.id] ?? { ...person, online: false }, connected)} size={16} ring={colors.background} />
+          <PresenceDot status={self ? "off" : presenceDot(presence[person.id] ?? { ...person, online: false }, connected)} size={16} ring={colors.background} />
         </View>
         <View style={styles.heroCopy}>
           <Text accessibilityRole="header" style={styles.name}>{person.name}</Text>

@@ -14,7 +14,6 @@ import { PhotoCropper, type CropSource } from "../../components/PhotoCropper";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { ServerSwitcher } from "../../components/ServerSwitcher";
 import { AppIcon } from "../../components/AppIcon";
-import { DeepWorkSwitch } from "../../components/DeepWorkSwitch";
 import { useSession } from "../../lib/session";
 import { useFeatures } from "../../lib/features";
 import { useWideLayout } from "../../lib/layout";
@@ -31,7 +30,7 @@ function Row({ label, detail, onPress }: { label: string; detail: string; onPres
 }
 
 export default function Settings() {
-  const { account, setAccount, signOut, deepWork } = useSession();
+  const { account, setAccount, signOut } = useSession();
   const features = useFeatures(), wide = useWideLayout();
   const { colors } = useTheme();
   const styles = useStyles();
@@ -245,8 +244,6 @@ export default function Settings() {
           </ButtonGroup>
         </>}
       </View> : null}
-      {/* Someone who switched Deep work on from an earlier version needs the way back. */}
-      {deepWork ? <DeepWorkSwitch /> : null}
       <Row label="Notifications" detail="When the agent finishes or someone writes to you" onPress={() => router.push("/notifications")} />
       {settingsPlaces({ features, owner }).map(place => <Row key={place.id} label={place.label} detail={place.settings!} onPress={() => router.push(place.path as Href)} />)}
       <Row label="Link a computer" detail="Sign in on another device" onPress={() => router.push("/link-computer")} />
