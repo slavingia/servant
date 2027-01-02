@@ -9,9 +9,11 @@ import { ConversationKeyboardView } from "../../components/ConversationKeyboardV
 import { Avatar, Composer, when } from "../../components/Messaging";
 import { ProjectSheet } from "../../components/ProjectSheet";
 import { LivePreview } from "../../components/LivePreview";
-import { LIVE_CHAT, LIVE_CHAT_BESIDE_FULL, type LiveSize } from "../../lib/live-preview";
+import { LIVE_CHAT, LIVE_CHAT_BESIDE_FULL, liveStacked, type LiveSize } from "../../lib/live-preview";
 import { canShowAppFrame } from "../../components/AppFrame";
 import { SharePanel } from "../../components/SharePanel";
+import { SIDEBAR_RAIL, SIDEBAR_WIDTH } from "../../components/Sidebar";
+import { useSidebarHidden } from "../../lib/sidebar-hidden";
 import { agentAnswers, mayWrite, mentionedPeople, openToOthers, peopleHere, whyReadOnly } from "../../lib/chat-members";
 import { mentionParts, mentionText } from "../../lib/mentions";
 import { Attachments, documentReader, PendingAttachments } from "../../components/Attachments";
@@ -305,9 +307,10 @@ function ChatConversation({ account, theirs }: { account: Account; /** Someone e
   const [switching, setSwitching] = useState(false);
   const [aboutError, setAboutError] = useState<string | null>(null);
   const { width: winWidth } = useWindowDimensions();
-  // On a phone the app and the chat are two tabs; folds, tablets, landscape and wide windows show them side by side.
-  const stacked = winWidth < 600;
-  const wide = useWideLayout();
+  const wide = useWideLayout(), noSidebar = useSidebarHidden();
+  // The app and the chat are side by side where both fit, and two tabs where they don't: a phone, or a narrow window
+  // with the sidebar open.
+  const stacked = liveStacked(winWidth - (wide ? (noSidebar ? SIDEBAR_RAIL : SIDEBAR_WIDTH) : 0));
   // Links, pushes and the sidebar may open a chat without its title: read it from the server.
   useEffect(() => {
     if (!account || !id) return;
@@ -579,7 +582,7 @@ function ChatConversation({ account, theirs }: { account: Account; /** Someone e
   };
 
   // Sent while the agent is working. Text joins the reply in progress: the agent reads it at its next step.
-  // Files, "/queue …" and a held Send wait instead (`later`) and are sent once that reply is done. Either way
+  // Files and "/queue …" wait instead (`later`) and are sent once that reply is done. Either way
   // the server takes it as a waiting message first. Its reply isn't followed here; the regular refresh shows it.
   const queue = async (body: string, attachments: Upload[], later: boolean) => {
     // Same draft retried after an uncertain send reuses its key: no duplicate.
@@ -647,7 +650,7 @@ function ChatConversation({ account, theirs }: { account: Account; /** Someone e
 
   // The composer frees itself once the Mac accepts the message (or it fails
   // before that); the reply keeps streaming here without holding the box.
-  // `how` is "queue" for a held Send or "/queue …": the message waits for the reply in progress to finish.
+  // `how` is "queue" for "/queue …": the message waits for the reply in progress to finish.
   const send = (text: string, attachments: Upload[] = [], how?: "queue") => new Promise<boolean>(resolve => {
     let settled = false;
     const settle = (value: boolean) => { if (!settled) { settled = true; resolve(value); } };
@@ -1051,7 +1054,7 @@ function ChatConversation({ account, theirs }: { account: Account; /** Someone e
         </View> : null}
         {messages !== null && !loadError ? <>{canWrite ? <Composer key={boxes} draftKey={`chat:${id}`} autoFocus={(wide && Platform.OS === "web") || compose === "1"} commands placeholder={!withOthers ? "Message the agent" : answers ? "Ask the agent, or @ someone" : "Message people here"} onSend={write}
           members={here} me={me.id} mentionAgent={withOthers} onTyping={withOthers ? setTyped : undefined} chips={withOthers ? <AnswersChip on={answers} onPress={flipAnswers} /> : undefined}
-          holdToQueue={answers && (busy || activeAgentTurn(turn))} onStop={stoppable ? () => { void stop(); } : undefined} />
+          onStop={stoppable ? () => { void stop(); } : undefined} />
           : info ? <Text testID="read-only" style={styles.readOnlyNote}>{whyReadOnly(info, me)}</Text> : null}</> : null}
         </View>
       </ConversationKeyboardView>

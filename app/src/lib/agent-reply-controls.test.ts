@@ -1,5 +1,5 @@
 // While the agent replies there is one control: the composer. A message sent then joins the reply (or waits,
-// when it can't), a held Send or "/queue" waits on purpose, and with nothing typed the Send button is Stop.
+// when it can't), "/queue" waits on purpose, and with nothing typed the Send button is Stop.
 // There was a red Stop button beside the live line and a Steer pill under every waiting message.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -14,8 +14,7 @@ test("the chat draws no Stop or Steer button of its own", () => {
   assert.doesNotMatch(chat, /label="Stop"/);
   assert.doesNotMatch(chat, /label="Steer"|Steer:/);
   assert.doesNotMatch(chat, /api\.steerAgent\([^)]*\)[^\n]*onPress/, "steering is never a tap");
-  // The composer is told when a reply is running and how to stop it; /stop still works for a keyboard.
-  assert.match(chat, /holdToQueue=\{answers && \(busy \|\| activeAgentTurn\(turn\)\)\}/);
+  // The composer is told how to stop a reply; /stop still works for a keyboard.
   assert.match(chat, /onStop=\{stoppable \? \(\) => \{ void stop\(\); \} : undefined\}/);
   assert.match(chat, /case "stop":/);
 });
@@ -30,14 +29,12 @@ test("a message sent mid-reply joins it when it can, and otherwise waits with a 
   assert.match(chat, /\{!queued\.steerRequested && !queued\.by \? <Pressable testID="take-back"/, "only your own message, while it is still waiting, can be taken back");
 });
 
-test("Send says what holding it does, and becomes Stop when there is nothing to send", () => {
-  assert.match(composer, /holdHint \? "Hold to queue" : /);
-  assert.match(composer, /onLongPress=\{holdToQueue \? sendOnLongPress : undefined\}/, "a hold only means something while a reply is running");
-  assert.match(composer, /void send\("queue"\);/);
+test("Send does one thing, and becomes Stop when there is nothing to send", () => {
+  // Holding it used to send the message after the reply instead, with "Hold to queue" beside it. "/queue" does that.
+  assert.doesNotMatch(composer, /hold to queue|holdToQueue|onPressOut/i);
+  assert.match(composer, /onLongPress=\{canStop \? sendOnLongPress : undefined\}/, "a slow press on Stop is still Stop");
   assert.match(composer, /canStop \? "Stop the agent"/);
   assert.match(composer, /const canStop = !!onStop && empty && !busy && !picking;/);
-  // A screen reader gets the hold as an action, since it can't touch and hold.
-  assert.match(composer, /accessibilityActions=\{holdHint \? \[\{ name: "longpress", label: "Send after the current reply" \}\] : undefined\}/);
   // "/queue …" is a message: it goes through the same send, marked to wait.
   assert.match(composer, /const later = commands \? queuedMessage\(body\) : null;/);
 });

@@ -1,7 +1,6 @@
 import { useId, useLayoutEffect, useEffect, useRef, useState, type ComponentRef, type ReactNode } from "react";
 import { Image, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import * as Clipboard from "expo-clipboard";
-import * as Haptics from "expo-haptics";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { accountId, type Person, type Upload } from "../lib/server";
 import { useDictation } from "../lib/dictation";
@@ -11,7 +10,7 @@ import { caretAfterDraft, type DraftBox } from "../lib/composer-caret";
 import { queuedMessage, slashMatches } from "../lib/slash-commands";
 import { SUGGESTIONS_MAX_HEIGHT, SUGGESTION_ROW_HEIGHT, activeOption, suggestionKey, suggestionsHeight } from "../lib/suggestion-list";
 import { backInBox } from "../lib/send-queue";
-import { newSendTouch, pressed, touchDown, touchHeld, touchUp } from "../lib/send-press";
+import { newSendTouch, pressed, touchDown, touchHeld } from "../lib/send-press";
 import { useSession } from "../lib/session";
 import { usePhotos } from "../lib/photos";
 import { useWideLayout } from "../lib/layout";
@@ -73,15 +72,17 @@ export function Composer({
   autoFocus = false,
   mentionAgent = false,
   commands = false,
-  holdToQueue = false,
   onStop,
   draftKey: conversationDraftKey,
   chips,
+  chipsAbove = false,
 }: {
   /** What this message will be about, beside "+": a project, a preview. */
   chips?: ReactNode;
+  /** They have a row of their own over the buttons: a phone that offers several. */
+  chipsAbove?: boolean;
   placeholder: string;
-  /** `how` is "queue" when the message should wait for the reply in progress to finish (a held Send, or "/queue …"). */
+  /** `how` is "queue" when the message should wait for the reply in progress to finish ("/queue …"). */
   onSend: (text: string, attachments?: Upload[], how?: "queue") => Promise<boolean>;
   members?: Person[];
   me?: string;
@@ -91,8 +92,6 @@ export function Composer({
   mentionAgent?: boolean;
   /** "/" commands: the list shows while typing "/…" at the start. */
   commands?: boolean;
-  /** The agent is replying: a tap on Send adds the message to that reply, touch and hold sends it after. */
-  holdToQueue?: boolean;
   /** With nothing typed, Send becomes Stop while the agent can be stopped. */
   onStop?: () => void;
   /** Keeps the unsent text for this conversation when you leave and come back. */
@@ -182,7 +181,7 @@ export function Composer({
     return () => cancelAnimationFrame(frame);
   }, [restored]);
   const [copiedSelected, setCopiedSelected] = useState(false);
-  // The phone's own Copy toolbar did not appear for some people, so highlighted text also gets a Copy button.
+  // The phone's own Copy toolbar did not appear for some people, so highlighted text also gets a Copy button there.
   const copySelected = async () => {
     const part = text.slice(selection.start, selection.end);
     if (!part) return;
@@ -310,24 +309,15 @@ export function Composer({
   const off = empty || busy || picking;
   // With nothing to send while the agent works, the button stops it.
   const canStop = !!onStop && empty && !busy && !picking;
-  // Something is ready to go while a reply is running: say that holding the button sends it after instead.
-  const holdHint = holdToQueue && !off && !dictation.listening;
   // After swipe typing, iOS can cancel the first touch on Send before it
   // lifts, and the rendered text can trail the native box by a frame. So
   // Send goes on touch down, judged by the latest native text rather than
   // the rendered state. Taps from VoiceOver or a keyboard still use onPress.
   const ready = () => !!latest.current.text.trim() || !!files.length || dictation.listening;
-  // While the agent replies (holdToQueue), a tap on Send adds the message to that reply and a hold sends it
-  // after, so a touch waits to see which it is. With nothing typed, the same button stops the reply.
-  const sendOnPressIn = () => { if (touchDown(touch.current, { ready: !busy && !picking && ready(), holdToQueue, now: Date.now() })) void send(); };
-  const sendOnLongPress = () => {
-    const act = touchHeld(touch.current, { canStop, now: Date.now() });
-    if (act === "stop") { onStop?.(); return; }
-    if (act !== "queue") return;
-    if (Platform.OS !== "web") void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-    void send("queue");
-  };
-  const sendOnPressOut = () => { if (touchUp(touch.current)) void send(); };
+  const sendOnPressIn = () => { if (touchDown(touch.current, { ready: !busy && !picking && ready(), now: Date.now() })) void send(); };
+  // A slow, firm press is followed by no press event, so a hold on Stop has to stop the reply itself.
+  const sendOnLongPress = () => { if (touchHeld(touch.current, { canStop, now: Date.now() })) onStop?.(); };
+  const chipRow = chips ? <ScrollView horizontal keyboardShouldPersistTaps="always" showsHorizontalScrollIndicator={false} style={styles.composerChips} contentContainerStyle={styles.composerChipsRow}>{chips}</ScrollView> : null;
   const sendOnPress = () => {
     const act = pressed(touch.current, { ready: ready(), canStop, now: Date.now() });
     if (act === "send") void send();
@@ -446,22 +436,22 @@ export function Composer({
             <AppIcon name="paperclip" size={18} color={colors.ink} /><Text style={styles.attachmentText}>Documents</Text>
           </Pressable>
         </View> : null}
+        {chipsAbove && chipRow ? <View style={styles.chipsAbove}>{chipRow}</View> : null}
         <View style={styles.composerToolbar}>
           <Pressable accessibilityRole="button" accessibilityLabel={attachmentMenu ? "Close attachment options" : "Add attachments"} accessibilityState={{ disabled: busy || picking, expanded: attachmentMenu }} aria-expanded={attachmentMenu} disabled={busy || picking} onPress={() => setAttachmentMenu(open => !open)} style={({ pressed }) => [styles.attachmentButton, attachmentMenu && styles.attachmentButtonSelected, pressed && pressedDim]}>
               <AppIcon name={attachmentMenu ? "close" : "plus"} size={21} color={colors.muted} />
           </Pressable>
-          {chips ? <View style={styles.composerChips}>{chips}</View> : null}
-          {selection.end > selection.start && !dictation.listening ? <Pressable testID="composer-copy" accessibilityRole="button" accessibilityLabel="Copy the highlighted text" onPress={copySelected} style={({ pressed }) => [styles.copySelected, pressed && pressedDim]}>
+          {chipsAbove ? null : chipRow}
+          {!enterSends && selection.end > selection.start && !dictation.listening ? <Pressable testID="composer-copy" accessibilityRole="button" accessibilityLabel="Copy the highlighted text" onPress={copySelected} style={({ pressed }) => [styles.copySelected, pressed && pressedDim]}>
             <AppIcon name="copy" size={17} color={colors.blue} /><Text style={styles.copySelectedText}>{copiedSelected ? "Copied" : "Copy"}</Text>
           </Pressable> : null}
-          <Text style={[styles.composerHint, holdHint && styles.composerHintEnd]} numberOfLines={1} accessibilityLiveRegion="polite">{dictation.listening ? (dictation.partial || "Listening…") : picking ? "Adding attachment…" : holdHint ? "Hold to queue" : ""}</Text>
+          <Text style={styles.composerHint} numberOfLines={1} accessibilityLiveRegion="polite">{dictation.listening ? (dictation.partial || "Listening…") : picking ? "Adding attachment…" : ""}</Text>
           {dictation.available ? <Pressable testID="composer-dictate" accessibilityRole="button" accessibilityLabel={dictation.listening ? "Stop dictation" : "Dictate a message"} accessibilityState={{ disabled: busy, selected: dictation.listening }} aria-pressed={dictation.listening} disabled={busy} onPress={dictation.toggle} style={[styles.dictate, dictation.listening && styles.dictateOn]}>
             <AppIcon name={dictation.listening ? "stop" : "mic"} size={21} color={dictation.listening ? colors.onPrimary : colors.muted} />
           </Pressable> : null}
           <Pressable testID={canStop ? "composer-stop" : "composer-send"} accessibilityRole="button" accessibilityLabel={busy ? "Sending message" : canStop ? "Stop the agent" : "Send message"}
-            accessibilityHint={canStop ? "Stops the reply in progress. What it wrote so far stays" : holdHint ? "Adds it to the reply in progress. Touch and hold to send it after that reply instead" : undefined}
-            accessibilityState={{ disabled: off && !canStop, busy }} onPressIn={sendOnPressIn} onPressOut={sendOnPressOut} onPress={sendOnPress} onLongPress={holdToQueue ? sendOnLongPress : undefined} delayLongPress={400}
-            accessibilityActions={holdHint ? [{ name: "longpress", label: "Send after the current reply" }] : undefined} onAccessibilityAction={event => { if (event.nativeEvent.actionName === "longpress" && ready()) void send("queue"); }}
+            accessibilityHint={canStop ? "Stops the reply in progress. What it wrote so far stays" : undefined}
+            accessibilityState={{ disabled: off && !canStop, busy }} onPressIn={sendOnPressIn} onPress={sendOnPress} onLongPress={canStop ? sendOnLongPress : undefined} delayLongPress={400}
             disabled={busy || picking} style={styles.sendTarget} /* SendBall shows it pressed */>
             {/* While a message is on its way the button stays filled with a white spinner on it; the stop square
                 stays when a reply is already running (what it is again once this is sent). */}
@@ -512,12 +502,13 @@ const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   composerWide: { borderColor: colors.line, borderRadius: radius.lg + 4, boxShadow: "0 1px 2px rgba(16,24,40,0.04), 0 4px 16px rgba(16,24,40,0.06)" },
   composerWideFocused: { borderColor: colors.borderStrong },
   composerToolbar: { flexDirection: "row", alignItems: "center", paddingHorizontal: space.xxs, paddingBottom: space.xxs, minHeight: 48 },
-  composerChips: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.xxs, flexShrink: 1, minWidth: 0 },
+  // One row whatever is in it: on a phone three chips made the box three rows tall. What does not fit scrolls.
+  composerChips: { flexGrow: 0, flexShrink: 1, minWidth: 0 },
+  chipsAbove: { flexDirection: "row", paddingHorizontal: space.sm },
+  composerChipsRow: { alignItems: "center", gap: space.xxs },
   copySelected: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: space.xxs, paddingHorizontal: space.xs },
   copySelectedText: { ...typography.label, color: colors.blue, ...linkUnderline },
-  composerHint: { ...typography.meta, color: colors.muted, flex: 1, minWidth: 0, paddingHorizontal: space.xs },
-  // "Hold to queue" is about the Send button, so it sits against it.
-  composerHintEnd: { textAlign: "right" },
+  composerHint: { ...typography.meta, color: colors.muted, flexGrow: 1, flexShrink: 1, minWidth: 0, paddingHorizontal: space.xs },
   // In a browser the box grows with what is in it (up to maxHeight), so a message put there for you (a live preview's
   // asks, a forwarded quote) shows whole lines instead of one and a half.
   input: { ...typography.typed, minHeight: 44, maxHeight: 144, paddingHorizontal: space.sm, paddingTop: space.sm, paddingBottom: space.xs, color: colors.ink, backgroundColor: colors.background,

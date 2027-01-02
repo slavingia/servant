@@ -6,7 +6,7 @@ import { Button } from "./Button";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { contextMenuSupported, useContextMenu, type ContextMenuItem } from "./ContextMenu";
 import { cleanPreviewPath, type PreviewChanges, type PreviewMode, type PreviewSpot } from "../lib/app-preview";
-import { LIVE_DISCARD_CONFIRM, LIVE_PANE, liveCommentAsk, liveEditsAsk, liveFixAsk, liveFrame, liveHint, liveMergeConfirm, liveMergeLabel, liveMergeOff, livePollMs, liveSize, liveSizeSwitch, liveSrc, liveStatus, type LiveSize } from "../lib/live-preview";
+import { LIVE_DISCARD_CONFIRM, LIVE_PANE, LIVE_PANE_MIN, liveCommentAsk, liveEditsAsk, liveFixAsk, liveFrame, liveHint, liveMergeConfirm, liveMergeLabel, liveMergeOff, livePollMs, liveSize, liveSizeSwitch, liveSrc, liveStatus, type LiveSize } from "../lib/live-preview";
 import { api, ServerError, type Account, type LiveState } from "../lib/server";
 import { createThemedStyles, pressedDim, radius, space, typography, useTheme } from "../lib/theme";
 
@@ -38,6 +38,7 @@ export function LivePreview({ account, chatId, projectId, stacked, readOnly, hid
   const bridge = useAppFrame();
   const [live, setLive] = useState<LiveState | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [shut, setShut] = useState(false);
   // The frame's address. Set once per start and kept: every ask for one makes a new token, and a new address would
   // load the app again.
   const [src, setSrc] = useState<string | null>(null);
@@ -54,7 +55,7 @@ export function LivePreview({ account, chatId, projectId, stacked, readOnly, hid
   // Starting is asked for once: when the chat is opened, and on Start again. After that the panel only looks, so a
   // development server that stopped for lack of use, or failed, stays that way while the panel is merely open.
   const start = useRef(true);
-  const revived = useRef(false);
+  const revived = useRef(false), closed = useRef(false);
   const last = useRef<LiveState["state"] | null>(null);
   const failed = useRef<number | undefined>(undefined);
   const address = useRef<string | null>(null);
@@ -74,7 +75,7 @@ export function LivePreview({ account, chatId, projectId, stacked, readOnly, hid
       if (next.state === "stopped" && !next.stoppedFor && !open && !revived.current) { revived.current = true; next = await opening(); }
       if (next.state === "running") revived.current = false;
       last.current = next.state;
-      setLive(next); setError(null); told.current?.(next);
+      setLive(next); setError(null); closed.current = false; setShut(false); told.current?.(next);
       // A merge that did not finish is said once, when it is first seen; the chat has the whole story.
       if (next.failed && next.failed.at !== failed.current) say("Merge did not finish. The chat says why");
       failed.current = next.failed?.at;
@@ -82,6 +83,10 @@ export function LivePreview({ account, chatId, projectId, stacked, readOnly, hid
       else if (address.current) show(null);
       return next;
     } catch (e) {
+      const gone = e instanceof ServerError && (e.status === 404 || e.status === 403);
+      // Not theirs to see, or not any more: what was on the screen goes, and asking again would say the same.
+      if (gone) { show(null); setLive(null); }
+      closed.current = gone; setShut(gone);
       setError(e instanceof ServerError ? e.message : "Check your connection and try again");
       return null;
     }
@@ -95,7 +100,7 @@ export function LivePreview({ account, chatId, projectId, stacked, readOnly, hid
     const loop = async () => {
       const next = AppState.currentState === "active" ? await check() : null;
       if (!alive) return;
-      const wait = next ? livePollMs(next.state, next.changed) : 2000;
+      const wait = next ? livePollMs(next.state, next.changed) : closed.current ? 30_000 : 2000;
       if (wait) timer = setTimeout(() => { void loop(); }, wait);
     };
     void loop();
@@ -143,7 +148,7 @@ export function LivePreview({ account, chatId, projectId, stacked, readOnly, hid
   const look = async () => { const next = await check(); const still = liveMergeOff(next ?? live); if (still) say(still); else { setEndError(null); setAsking("merge"); } };
   const { mode } = bridge;
 
-  const status = liveStatus(live, error, { main: !!projectId });
+  const status = liveStatus(live, error, { main: !!projectId, shut });
   const size = liveSize(picked, live), other = liveSizeSwitch(size);
   useEffect(() => { onSize?.(size); }, [size, onSize]);
   const frame = liveFrame(room, size, { stacked });
@@ -155,7 +160,7 @@ export function LivePreview({ account, chatId, projectId, stacked, readOnly, hid
   const items = (): ContextMenuItem[] => [
     ...(running ? [{ label: "Reload", onPress: again }, { label: "Go to a screen", onPress: () => setGoing(true) }] : []),
     // On a phone the panel is already phone-sized: there is nothing wider to switch to.
-    ...(running && !stacked ? [{ label: other.label, onPress: () => { bridge.setSpot(null); setPicked(other.to); } }] : []),
+    ...(running && (!stacked || room.width >= LIVE_PANE) ? [{ label: other.label, onPress: () => { bridge.setSpot(null); setPicked(other.to); } }] : []),
     ...(canDiscard ? [...(running ? [{ separator: true as const }] : []), { label: "Discard changes", destructive: true, onPress: () => { setEndError(null); setAsking("discard" as const); } }] : []),
   ];
   // Icons only where there is room for them: a phone, and a panel squeezed by a small window, keep the words.
@@ -163,7 +168,7 @@ export function LivePreview({ account, chatId, projectId, stacked, readOnly, hid
   const land = liveMergeLabel(live);
   return <View testID="live-preview" style={[styles.pane, chatId && !stacked && (size === "desktop" ? styles.paneFull : styles.paneBeside), stacked && styles.paneStacked, hidden && styles.hidden]}>
     <View testID="live-bar" style={[styles.bar, stacked && styles.barStacked]} onLayout={e => { const { width } = e.nativeEvent.layout; if (width) setBar(width); }}>
-      {readOnly ? <Text accessibilityRole="header" style={styles.title}>Preview</Text> : <>
+      {readOnly || shut ? <Text accessibilityRole="header" style={styles.title}>Preview</Text> : <>
         <Tool testID="preview-mode-comment" icon={tight ? undefined : "chat"} label="Comment" on={mode === "comment"} disabled={!running} onPress={() => toggle("comment")} />
         <Tool testID="preview-mode-edit" icon={tight ? undefined : "pencil"} label="Edit" on={mode === "edit"} disabled={!running} onPress={() => toggle("edit")} />
       </>}
@@ -256,7 +261,7 @@ function GoToScreen({ page, onGo, onClose }: { page: string; onGo: (to: string) 
 }
 
 const useStyles = createThemedStyles(({ colors, controls }) => StyleSheet.create({
-  pane: { flex: 1, minWidth: 320, borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: colors.line, backgroundColor: colors.surface },
+  pane: { flex: 1, minWidth: LIVE_PANE_MIN, borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: colors.line, backgroundColor: colors.surface },
   // Beside the chat: its own width, and the first to give way in a small window. At full width it takes all the chat leaves.
   paneBeside: { flexGrow: 0, flexShrink: 1000, flexBasis: LIVE_PANE },
   paneFull: { flexGrow: 1, flexShrink: 1, flexBasis: LIVE_PANE },

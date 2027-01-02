@@ -16,29 +16,19 @@ What Servant does once it is running, in the words of the people who built it. T
 
 Three models need no `usdPerMillion`, because their published prices are built in: `claude-sonnet-5-5` ($2 in, $10 out), `claude-opus-5-5` ($4, $20) and `claude-fable-5-2` ($8, $40). These are list prices with no discount; give your own `usdPerMillion` if you pay something else. Any other model named without a price uses the usage report's figures above. The owner has no daily limit, so the owner's own use is never priced in the sheet. The split between tokens in and out is this server's own over the last 30 days, or one in ten out until there is enough use to go by. These two fields only price an estimate: they change neither a limit nor the model the agent runs, and it is not a bill.
 
-Agent chats start private: only you and the owner (admin) can read a new one. Share one with people you name, with everyone in its project, or with everyone on the server, and stop again at any time.
+Agent chats start private: only you and the owner (admin) can read a new one. Share one with people you name, with everyone in its project, or with everyone on the server, and stop again at any time. Once a person is removed from the server, an owner can change who opens and writes in the chats they had shared. The ones they kept private stay as they were.
 
 **Everyone you share a chat with can write in it** and watch the agent work. There is one agent for everyone there. Each reply uses the access of the person it answers, never the access of whoever started the chat, and no reply in a shared chat uses anyone's own [connections](connections.md). Anyone in the chat can stop a reply, and the chat says who did; a message that is still waiting is only its writer's to take back. A message can also be written to the people only: the agent doesn't answer it, and is told of it when it next answers someone. The chat's name, who can open it, archiving and deleting stay with the person who started it. Someone added can leave.
 
-Three cases stay read-only: a chat shared before people could write in each other's (December 2026), until its starter lets them; someone who was given only part of the history, because the agent remembers all of it; and the owner looking at a chat that wasn't shared with everyone. In a [live prototype](live-prototyping.md) chat, asking the agent takes write access to the project. Chats that quote a DM or private channel can never be shared.
+Three cases stay read-only: a chat shared before people could write in each other's (December 2026), until its starter lets them; someone who was given only part of the history, because the agent remembers all of it; and the owner looking at a chat that wasn't shared with everyone. In a [live prototype](live-prototyping.md) chat, asking the agent takes write access to the project. A chat made before January 2027 by asking the agent about a direct message or a private channel can never be shared.
 
 Private agent requests and incremental replies are journaled on the Mac. The independent worker owns the turn, so locking the phone, leaving a conversation or restarting the API does not cancel it. Reopening the conversation catches up from saved history. Request IDs prevent retries of the same draft from starting duplicate work.
 
-A chat shows a working indicator while the agent prepares its reply. The finished text and attachments appear together, instead of word by word. The indicator is one plain line ("Thinking", "Reading a file", "Writing") that opens to the steps so far, and the finished reply keeps a short summary such as "Worked for 12 seconds". A message you send while the agent is replying joins that reply; touch and hold Send, or type `/queue`, to send it afterwards instead. With nothing typed, Send becomes Stop.
+A chat shows a working indicator while the agent prepares its reply. The finished text and attachments appear together, instead of word by word. The indicator is one plain line ("Thinking", "Reading a file", "Writing") that opens to the steps so far, and the finished reply keeps a short summary such as "Worked for 12 seconds". A message you send while the agent is replying joins that reply; type `/queue` and the message to send it afterwards instead. With nothing typed, Send becomes Stop.
 
 **Stop** ends the agent itself: the worker runs mote for each reply ([the agent](agent.md)) and tells it to stop. The agent does not pause to ask before a command; what it may do for a person is their [entitlements](entitlements.md), asked about before every command when the server checks them. A reply that was running when the worker restarted is marked interrupted, keeps what it had written, and is never sent again by itself. See [agent turns](agent-turns.md).
 
 Agent replies render headings, lists, bold text, quotations and code. Native notifications show who sent the message and what they said; Settings → Notifications → Show sender and message turns that off. See [notifications](notifications.md) for what Apple and Google can see.
-
-### Working with the agent: images
-
-Send the agent a photo, and its reply can come back with an image.
-
-| 1. Send a photo with a request | 2. The reply, with an image |
-| --- | --- |
-| ![Agent conversation with a whiteboard photo attached and a request typed](readme/01-agent-photo-draft.jpg) | ![Agent reply summarizing the whiteboard, with a clean timeline image](readme/04-agent-image-reply.jpg) |
-
-These are the Servant web build (`3c56025`) at 1280 by 860 against a throwaway local server, with made-up people and sample images. The agent is a scripted stand-in, so the screens are real but the agent's reply is staged.
 
 ## Who is online
 

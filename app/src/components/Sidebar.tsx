@@ -10,9 +10,11 @@ import { chatMark, chatTitle, markWords, sidebarChats } from "../lib/sidebar-cha
 import { openingChat } from "../lib/chat-cache";
 import { useSession } from "../lib/session";
 import { listEdges, NO_EDGES, sameEdges } from "../lib/list-edges";
+import { hideSidebar, useSidebarHidden } from "../lib/sidebar-hidden";
 import { useSessionExpiry } from "../lib/session-expiry";
 import { radius, space, typography, useTheme, createThemedStyles } from "../lib/theme";
 import { AppIcon, type AppIconName } from "./AppIcon";
+import { IconButton } from "./Button";
 import { ChatMarks, chatPeople } from "./ChatMark";
 import { Avatar } from "./Messaging";
 import { NewProjectDialog } from "./NewProjectDialog";
@@ -22,6 +24,8 @@ import { EmailNudge } from "./EmailNudge";
 import { SidebarRowsSkeleton } from "./HomeSkeleton";
 
 export const SIDEBAR_WIDTH = 264;
+/** What is left of it when it is put away. */
+export const SIDEBAR_RAIL = 52;
 
 // Top-level destinations live in tabs; everything else is pushed on the stack.
 const TAB_PATHS = ["/agent", "/members", "/you"];
@@ -85,6 +89,7 @@ export function Sidebar() {
   const projectsAnswered = useProjectsAnswered();
   const lists = useChatLists();
   useEffect(() => { if (account) void refreshProjects(account); }, [pathname, account]);
+  const put = useSidebarHidden();
   if (!account) return null;
 
   const chats = lists ? sidebarChats(lists.mine, lists.others, chatId) : null;
@@ -93,10 +98,19 @@ export function Sidebar() {
     go(pathname, { pathname: "/chat/[id]", params: { id: chat.id, title: chat.title, ...(chat.readOnly ? { readOnly: "1", author: chat.author?.name ?? "" } : { mine: "1" }) } });
   };
 
-  return (
-    <View style={styles.root}>
+  return (<>
+    {put ? <View testID="sidebar-rail" style={styles.rail}>
       {isDesktop() ? <View {...drag} style={styles.titlebar} /> : null}
-      <View style={[styles.workspace, !isDesktop() && styles.workspaceBrowser]}><ServerSwitcher sidebar /></View>
+      <IconButton testID="sidebar-show" icon="sidebar" label="Show sidebar" onPress={() => hideSidebar(false)} />
+      <IconButton icon="compose" label="New chat" onPress={() => go(pathname, "/agent")} />
+    </View> : null}
+    {/* Put away it is only out of sight: search still opens with its keys, and it comes back as it was. */}
+    <View style={[styles.root, put && styles.put]}>
+      {isDesktop() ? <View {...drag} style={styles.titlebar} /> : null}
+      <View style={[styles.workspace, !isDesktop() && styles.workspaceBrowser]}>
+        <View style={styles.server}><ServerSwitcher sidebar /></View>
+        <IconButton testID="sidebar-hide" icon="sidebar" label="Hide sidebar" onPress={() => hideSidebar(true)} />
+      </View>
       <View style={styles.start}>
         <NavItem icon="compose" label="New chat" selected={pathname === "/agent" || pathname === "/"} onPress={() => go(pathname, "/agent")} />
         <Omnibar variant="sidebar" />
@@ -133,7 +147,7 @@ export function Sidebar() {
       </View>
       <NewProjectDialog visible={naming} onClose={() => setNaming(false)} onCreated={id => go(pathname, { pathname: "/project", params: { id } })} />
     </View>
-  );
+  </>);
 }
 
 const YOUR_PAGES = ["/you", "/notifications", "/usage", "/entitlements", "/connections", "/access-tokens"];
@@ -185,9 +199,12 @@ function ChatItem({ chat, selected, onPress }: { chat: Chat; selected: boolean; 
 
 const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   root: { width: SIDEBAR_WIDTH, flexShrink: 0, backgroundColor: colors.surface, borderRightWidth: StyleSheet.hairlineWidth, borderRightColor: colors.line },
+  put: { display: "none" },
+  rail: { width: SIDEBAR_RAIL, flexShrink: 0, alignItems: "center", paddingTop: space.xxs, backgroundColor: colors.surface, borderRightWidth: StyleSheet.hairlineWidth, borderRightColor: colors.line },
+  server: { flex: 1, minWidth: 0 },
   // Clears the inset macOS traffic lights and doubles as the window drag handle.
   titlebar: { height: 38 },
-  workspace: { flexDirection: "row", alignItems: "center", paddingLeft: space.md, paddingRight: space.sm },
+  workspace: { flexDirection: "row", alignItems: "center", paddingLeft: space.md, paddingRight: space.xxs },
   workspaceBrowser: { paddingTop: space.xxs },
   start: { paddingHorizontal: space.xs, paddingBottom: space.xs },
   // The list's frame: a line at an end that has rows past it. The lines are always there and only take a color,

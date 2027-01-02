@@ -36,6 +36,8 @@ Read this first: **most of these controls ship turned off**, so that a small tea
 
 ## 3. "Last 24 hours" evidence
 
+*The diagram was removed in January 2027, once the changes it showed were no longer recent. What it said about the action record is in the [architecture notes](../README.md#2-agent-governance-and-network-gate).*
+
 **Asked:** link the code behind the diagram and confirm it reflects enforced activity, not a best-effort log.
 
 **Done:** the architecture notes say what the diagram is (a summary of changes in the repository, not a runtime log) and link each item to its code and tests. `server/activity-record.test.mjs` shows the agent action record cannot fall behind what agents did: a checked tool call is written before it is answered, and one that cannot be recorded is refused.

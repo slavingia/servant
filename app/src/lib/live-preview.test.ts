@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { LIVE_DISCARD_CONFIRM, LIVE_MARGIN, LIVE_MIN_SCALE, LIVE_PANE, liveCommentAsk, liveEditsAsk, liveFixAsk, liveFrame, liveHint, liveMergeConfirm, liveMergeLabel, liveMergeOff, livePollMs, liveSize, liveSizeSwitch, liveSrc, liveStatus } from "./live-preview.ts";
+import { LIVE_DISCARD_CONFIRM, LIVE_MARGIN, LIVE_MIN_SCALE, LIVE_PANE, liveCommentAsk, liveEditsAsk, liveFixAsk, liveFrame, liveHint, liveMergeConfirm, liveMergeLabel, liveMergeOff, livePollMs, liveSize, liveSizeSwitch, liveSrc, liveStacked, liveStatus } from "./live-preview.ts";
 import type { LiveState } from "./server.ts";
 
 const live = (state: LiveState["state"], extra: Partial<LiveState> = {}): LiveState => ({ state, branch: "live/0123456789", workflow: "main", ...extra });
@@ -100,9 +100,11 @@ test("one toolbar: no hint row, path field or row of buttons under the app", () 
 
 test("a comment on the live preview says the screen and what was pointed at, and never the preview's address", () => {
   const text = liveCommentAsk({ comment: " Make this green ", spot: { page: "/refund-status", x: 120.4, y: 300.6, w: 390, h: 844, anchor: 'Make a "payment"', role: "button" } });
-  assert.equal(text, `Make this green\n\nThis is about the screen /refund-status in the live preview. I pointed at the button "Make a 'payment'" (120, 301 in a 390×844 window).`);
+  assert.equal(text, `Make this green\n\nOn the button "Make a 'payment'", on the screen /refund-status of the live preview.`);
   assert.equal(liveCommentAsk({ comment: "Too much space here", spot: { page: "/", x: 10, y: 20, w: 390, h: 844, anchor: "", role: "" } }),
-    "Too much space here\n\nThis is about the first screen in the live preview. I pointed at (10, 20 in a 390×844 window).");
+    "Too much space here\n\nNear the top left, on the first screen of the live preview.");
+  const near = (x: number, y: number) => liveCommentAsk({ comment: "Here", spot: { page: "/", x, y, w: 300, h: 900, anchor: "", role: "" } }).split("\n")[2];
+  assert.deepEqual([near(150, 450), near(150, 899), near(299, 450)].map(line => line.replace(", on the first screen of the live preview.", "")), ["Near the middle", "Near the bottom", "Near the middle right"]);
   assert.doesNotMatch(text, /https?:|\/l\//);
 });
 
@@ -159,4 +161,21 @@ test("an open preview comes back by itself after the server restarts, once, and 
   const panel = fs.readFileSync(path.join(import.meta.dirname, "..", "components/LivePreview.tsx"), "utf8");
   assert.match(panel, /if \(next\.state === "stopped" && !next\.stoppedFor && !open && !revived\.current\) \{ revived\.current = true; next = await opening\(\); \}/);
   assert.match(panel, /if \(next\.state === "running"\) revived\.current = false;/);
+});
+
+test("the chat and the preview take turns where both don't fit, sidebar counted", () => {
+  assert.deepEqual([390, 699, 700, 1176].map(liveStacked), [true, true, false, false]);
+  const screen = fs.readFileSync(path.join(import.meta.dirname, "..", "app/chat/[id].tsx"), "utf8");
+  assert.match(screen, /const stacked = liveStacked\(winWidth - \(wide \? \(noSidebar \? SIDEBAR_RAIL : SIDEBAR_WIDTH\) : 0\)\);/);
+});
+
+test("someone outside the project is told whose app it is, with nothing to press that can't help", () => {
+  const shut = liveStatus(null, "That project is no longer available", { shut: true });
+  assert.equal(shut.line, "You can't see this app"); assert.match(shut.detail!, /Ask one of the project's owners to add you/); assert.equal(shut.again, undefined);
+});
+
+test("the sidebar can be put away and brought back, and search still opens with its keys", () => {
+  const sidebar = fs.readFileSync(path.join(import.meta.dirname, "..", "components/Sidebar.tsx"), "utf8");
+  assert.match(sidebar, /label="Hide sidebar" onPress=\{\(\) => hideSidebar\(true\)\}/); assert.match(sidebar, /label="Show sidebar" onPress=\{\(\) => hideSidebar\(false\)\}/);
+  assert.match(sidebar, /style=\{\[styles\.root, put && styles\.put\]\}/, "hidden, not unmounted");
 });
