@@ -12,6 +12,8 @@
 //   node server/server.mjs revoke <deviceId>   revoke a device
 //   node server/server.mjs people | remove-person <name or id>   list people / remove someone who left
 //   node server/server.mjs session-reset <name, user id or device id>   let someone back in when sessions expire (session-expiry.mjs)
+//   node server/server.mjs sign-in-link                the open join link, when people sign in with Login.gov (docs/login-gov.md)
+//   node server/server.mjs sign-in-reset <name or user id>   let someone join a different Login.gov account to theirs
 //   node server/server.mjs notify [--to <userId>] <text | ->   tell someone something, in their own "Notices" chat
 
 import { joinPage } from "./join-page.mjs";
@@ -25,6 +27,8 @@ import { whyPage } from "./why-page.mjs";
 import { termsPage } from "./terms-page.mjs";
 import { createEmailVerifier, commandSender, emailSettings, emailSetupWarning, normalizeEmail } from "./email-verify.mjs";
 import { createSessions } from "./session-expiry.mjs";
+import { CALLBACK_PATH, createSignIn, personFor, signInSettings, signInWarning } from "./oidc.mjs";
+import { signedInPage } from "./signed-in-page.mjs";
 import http from "node:http";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -177,6 +181,8 @@ export function loadConfig() {
     defaultAgentTier: [0, 1, 2, 3, 4, 5].includes(cfg.defaultAgentTier) ? cfg.defaultAgentTier : 0,
     // Email code sign-in (docs/email-sign-in.md). Off unless enabled.
     emailVerification: cfg.emailVerification || {},
+    // Sign in with Login.gov or another OpenID Connect provider (docs/login-gov.md). Off unless set.
+    signIn: cfg.signIn,
     // Sessions end after this many hours and need a code sent to the work email on file (session-expiry.mjs). 0/absent: never.
     sessionMaxHours: cfg.sessionMaxHours,
     sessionGraceHours: cfg.sessionGraceHours,
@@ -314,7 +320,8 @@ function makeJoinLink(state, { fresh, createdBy }) {
 // `local` links point at this computer's loopback port, so the Mac app on the
 // server's own Mac can join with no tunnel, discovery file or phone.
 export function pairLink(code, cfg = loadConfig(), { local = false } = {}) {
-  const params = new URLSearchParams({ code });
+  // No code is the open link of a server people sign in to with Login.gov: an address and a public key, nothing secret.
+  const params = new URLSearchParams(code ? { code } : {});
   params.set("key", serverIdentity(DATA_DIR).publicKey);
   if (local) params.set("server", `http://127.0.0.1:${cfg.port}`);
   else if (cfg.discoveryUrl) params.set("d", cfg.discoveryUrl);
@@ -402,8 +409,25 @@ function inviteProblem(invite, users) {
   return null;
 }
 
+// With a sign-in provider on, everyone who joins uses it, and so does a sign-in link made on someone's own device.
+// What is left is made at the server itself: an invite for a person already here, or for an owner. That is the way
+// back in when the provider can't be used (docs/login-gov.md).
+const signInNeeded = (provider, invite) => provider.on && (!invite || invite.kind === "sign-in-link" || (!invite.userId && invite.role !== "owner"));
+// The person a sign-in belongs to, or null for someone new. Throws when it may not be used with this link.
+function signInPerson(state, invite, identity) {
+  const { person, removed } = personFor(state.users, identity);
+  if (invite?.userId) {
+    const meant = state.users[invite.userId];
+    if (person ? person.id !== meant.id : meant.signIn) throw requestError(403, "sign_in_mismatch", `This link is for ${meant.name}, and that sign-in belongs to someone else`);
+    return meant;
+  }
+  if (removed && (!invite || invite.reusable)) throw requestError(403, "person_removed", "You were taken off this team. Ask an owner for a new invite made for you");
+  return person;
+}
+
 // Per-IP limiter on failed pairing codes. Successful pairings don't count, so
 const emailVerifier = createEmailVerifier({ now: () => now(), send: (m, settings) => (globalThis.__servantEmailSend || commandSender)(m, settings) });
+const signIns = createSignIn({ now: () => now() });
 const sessions = createSessions({ dir: DATA_DIR, now: () => now(), config: loadConfig, emailVerifier });
 
 // a whole team can pair from one office network.
@@ -1561,6 +1585,14 @@ async function handle(req, res, cfg) {
     return fail(res, 404, "not_found", "Not found");
   }
 
+  // Login.gov sends people back here (oidc.mjs). What they get is useless without the secret the app kept.
+  if (method === "GET" && url.pathname === CALLBACK_PATH) {
+    const back = await signIns.callback(url.searchParams, signInSettings(cfg, DATA_DIR));
+    const page = signedInPage({ back, webUrl: cfg.webUrl, theme: cfg.theme });
+    res.writeHead(page.status, { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff", ...page.headers });
+    return res.end(page.body);
+  }
+
   // What an invite is for, before anyone agrees to anything: the team, whose invite it is, and what the app has to ask.
   // Says nothing to someone without a working code, and a wrong code counts toward the same limit as joining with one.
   if (method === "POST" && url.pathname === "/v1/pair/preview") {
@@ -1568,11 +1600,37 @@ async function handle(req, res, cfg) {
     if (!pairAllowed(ip)) return fail(res, 429, "rate_limited", "Too many tries. Wait ten minutes");
     const body = await readBody(req);
     const state = readState();
+    const provider = signInSettings(cfg, DATA_DIR);
+    // No code: the team's open link, for people whose email address is allowed.
+    if (provider.on && !normalizeCode(body.code)) return send(res, 200, { team: cfg.name, signIn: false, name: "", needsEmail: false, signInWith: provider.name });
     const invite = state.invites[sha256(normalizeCode(body.code))];
     const problem = inviteProblem(invite, state.users);
-    if (problem) { pairFailed(ip); return fail(res, problem.status, problem.code, problem.message, { signIn: invite?.kind === "sign-in-link" }); }
+    // Asking without a code guesses at nothing, so it doesn't count: the Mac app asks each time it opens signed out.
+    if (problem) { if (normalizeCode(body.code)) pairFailed(ip); return fail(res, problem.status, problem.code, problem.message, { signIn: invite?.kind === "sign-in-link" }); }
     const person = invite.userId ? state.users[invite.userId] : null;
-    return send(res, 200, { team: cfg.name, signIn: !!person, name: person?.name || (invite.reusable ? "" : invite.name) || "", needsEmail: !person && emailSettings(cfg).enabled });
+    return send(res, 200, { team: cfg.name, signIn: !!person, name: person?.name || (invite.reusable ? "" : invite.name) || "", needsEmail: !person && !provider.on && emailSettings(cfg).enabled, ...(signInNeeded(provider, invite) ? { signInWith: provider.name } : {}) });
+  }
+
+  if (method === "POST" && (url.pathname === "/v1/pair/sign-in" || url.pathname === "/v1/pair/sign-in/finish")) {
+    const ip = clientIp(req);
+    const provider = signInSettings(cfg, DATA_DIR);
+    if (!provider.on) return fail(res, 404, "not_found", "This server doesn't use a sign-in provider");
+    if (!pairAllowed(ip)) return fail(res, 429, "rate_limited", "Too many tries. Wait ten minutes");
+    const body = await readBody(req);
+    const state = readState();
+    const inviteKey = normalizeCode(body.code) ? sha256(normalizeCode(body.code)) : null;
+    const problem = inviteKey && inviteProblem(state.invites[inviteKey], state.users);
+    if (problem) { pairFailed(ip); return fail(res, problem.status, problem.code, problem.message); }
+    try {
+      if (url.pathname === "/v1/pair/sign-in") return send(res, 200, await signIns.start({ client: body.client, inviteKey, ip }, provider));
+      const identity = signIns.check(body, inviteKey);
+      const person = signInPerson(state, inviteKey && state.invites[inviteKey], identity);
+      return send(res, 200, { email: identity.email, name: person?.name || "", known: !!person });
+    } catch (error) {
+      if (!error.status) throw error;
+      if (error.code === "sign_in_expired") pairFailed(ip);
+      return fail(res, error.status, error.code, error.message);
+    }
   }
 
   if (method === "GET" && url.pathname === "/v1/pair/email") {
@@ -1607,8 +1665,20 @@ async function handle(req, res, cfg) {
     if (!pairAllowed(ip)) return fail(res, 429, "rate_limited", "Too many tries. Wait ten minutes");
     const body = await readBody(req);
     const emailSettingsNow = emailSettings(cfg);
-    let verifiedEmail = null;
-    if (emailSettingsNow.enabled) {
+    let verifiedEmail = null, identity = null;
+    const provider = signInSettings(cfg, DATA_DIR);
+    const openLink = provider.on && !normalizeCode(body.code);
+    if (provider.on) {
+      const inviteKey = openLink ? null : sha256(normalizeCode(body.code));
+      const invite = openLink ? null : readState().invites[inviteKey];
+      // A bad invite falls through to its own error.
+      if (openLink || (!inviteProblem(invite, readState().users) && signInNeeded(provider, invite))) {
+        if (!body.signIn) return fail(res, 400, "sign_in_required", `Sign in with ${provider.name} to join. If you don't see a way to, update Servant`);
+        try { identity = signIns.check(body.signIn, inviteKey); }
+        catch (error) { if (!error.status) throw error; pairFailed(ip); return fail(res, error.status, error.code, error.message); }
+        verifiedEmail = identity.email;
+      }
+    } else if (emailSettingsNow.enabled) {
       const inviteKey = sha256(normalizeCode(body.code));
       const inv = readState().invites[inviteKey];
       // Only check the code for a live invite; a bad invite falls through to its own error.
@@ -1622,18 +1692,19 @@ async function handle(req, res, cfg) {
       }
     }
     const { token, user, isNew } = mutateState(state => {
-      const key = sha256(normalizeCode(body.code));
-      const invite = state.invites[key];
-      const problem = inviteProblem(invite, state.users);
+      // The open link is no stored invite: an allowed email address joins as a member, and types their own name.
+      const invite = openLink ? { reusable: true, role: "member", uses: 0 } : state.invites[sha256(normalizeCode(body.code))];
+      const problem = openLink ? null : inviteProblem(invite, state.users);
       if (problem) {
         pairFailed(ip);
         throw problem;
       }
+      const bySignIn = identity && signInPerson(state, openLink ? null : invite, identity);
       // A confirmed work email that already belongs to someone signs in as them (a new device), not a second person (#41).
-      const byEmail = verifiedEmail && !invite.userId
+      const byEmail = verifiedEmail && !identity && !invite.userId
         ? Object.values(state.users).find(u => !isRemoved(u) && u.email && u.email.toLowerCase() === verifiedEmail.toLowerCase())
         : null;
-      const existing = (invite.userId && state.users[invite.userId]) || byEmail || null;
+      const existing = (invite.userId && state.users[invite.userId]) || bySignIn || byEmail || null;
       const name = invite.reusable ? String(body.name || "").replace(/\s+/g, " ").trim().slice(0, 80) : invite.name;
       if (!existing && !name) throw requestError(400, "name_required", "Enter your name");
       const terms = validTermsAcceptance(body.terms);
@@ -1654,7 +1725,10 @@ async function handle(req, res, cfg) {
       const deviceId = id("dev");
       // Every acceptance is kept: who, which version, which checks, when, on which device.
       user.termsAcceptances = [...(user.termsAcceptances || []), { ...terms, acceptedAt: now(), deviceId }];
-      if (verifiedEmail) { user.email = verifiedEmail; user.emailVerifiedAt = now(); }
+      // An address of theirs that is already on file, and still confirmed, stays.
+      if (verifiedEmail && !(identity && user.emailVerifiedAt && identity.emails.includes(normalizeEmail(user.email)))) user.email = verifiedEmail;
+      if (verifiedEmail) user.emailVerifiedAt = now();
+      if (identity) user.signIn = { issuer: identity.issuer, sub: identity.sub, at: now() };
       // Who decides this person's entitlement requests starts as whoever invited them (managerOf falls back to an owner).
       if (!existing && invite.createdBy && !invite.managerFor) user.invitedBy = invite.createdBy;
       state.users[user.id] = user;
@@ -1670,7 +1744,8 @@ async function handle(req, res, cfg) {
     });
     // Everyone else's People list shows them straight away.
     personChanged(user.id);
-    if (verifiedEmail) emailVerifier.consume(body.emailChallenge);
+    if (identity) signIns.consume(body.signIn.id);
+    else if (verifiedEmail) emailVerifier.consume(body.emailChallenge);
     return send(res, 201, { token, user: { id: user.id, name: user.name, role: user.role }, server: { name: cfg.name }, hub: { name: cfg.name }, banner: cfg.banner ?? null, features: OLD_APP_FEATURES, theme: normalizeTheme(cfg.theme) });
   }
 
@@ -2997,6 +3072,8 @@ export function createWorkerServices() {
 export function startServer(fixedCfg) {
   // Config is re-read per request so discovery changes require no restart.
   const cfg = fixedCfg || loadConfig();
+  const signInProblem = signInWarning(cfg, DATA_DIR);
+  if (signInProblem) console.warn(signInProblem);
   const emailWarning = emailSetupWarning(cfg);
   if (emailWarning) console.warn(emailWarning);
   const externalWorker = process.env.SERVANT_WORKER_MODE === "external";
@@ -3323,6 +3400,24 @@ if (isMain) {
       const [before, after] = [rows.find(r => r.agent === "hermes"), rows.find(r => r.agent === "mote")];
       if (before && after) console.log(`A reply on mote takes ${(after.perReply / before.perReply * 100).toFixed(0)}% of the tokens of one on Hermes on average, ${(after.middleReply / (before.middleReply || 1) * 100).toFixed(0)}% for the middle one.\nThe replies are not the same work, so compare like periods; Hermes rows have no cache counts.`);
     }
+  } else if (cmd === "sign-in-link") {
+    const cfg = loadConfig(), provider = signInSettings(cfg, DATA_DIR);
+    if (!provider.on) { console.error("signIn isn't set in config.json (docs/login-gov.md)"); process.exit(1); }
+    const warning = signInWarning(cfg, DATA_DIR);
+    if (warning) { console.error(warning); process.exit(1); }
+    console.log(`Link:        ${pairLink("", cfg)}`);
+    const web = joinWebLink("", cfg);
+    if (web) console.log(`Web link:    ${web}`);
+    console.log(`It doesn't expire and isn't a secret: only people who sign in with ${provider.name} and an allowed email address (${provider.allow.join(", ")}) get in.`);
+  } else if (cmd === "sign-in-reset") {
+    const query = process.argv.slice(3).join(" ").trim();
+    const done = query && mutateState(state => {
+      const people = activeUsers(state), found = Object.values(people).filter(u => u.id === query || String(u.name).toLowerCase() === query.toLowerCase());
+      if (found.length === 1) delete found[0].signIn;
+      return { count: found.length, name: found[0]?.name };
+    });
+    if (done?.count !== 1) { console.error(done?.count > 1 ? "More than one person has that name. Use the id from: server.mjs people" : "usage: server.mjs sign-in-reset <name or user id>   (list people with: server.mjs people)"); process.exit(1); }
+    console.log(`${done.name} can sign in with a different account next time, if it has their email address. Their devices stay signed in.`);
   } else if (cmd === "session-reset") {
     // server.mjs session-reset <name, user id or device id> — the person's devices count as verified now (this Mac only).
     const query = process.argv.slice(3).join(" ").trim();

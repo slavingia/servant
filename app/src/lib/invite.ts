@@ -1,3 +1,4 @@
+/** `code` is empty for the open link of a server people sign in to with Login.gov. */
 export type Invite = { code: string; server?: string; discovery?: string; serverKey?: string };
 
 const CODE = /^[0-9A-Z]{5}-?[0-9A-Z]{5}$/i;
@@ -18,7 +19,7 @@ export function parseInvite(input: string): Invite | null {
   const query = match[0].slice(match[0].indexOf("?") + 1);
   const params = new URLSearchParams(query);
   const code = params.get("code") || "";
-  if (!CODE.test(code)) return null;
+  if (code && !CODE.test(code)) return null;
   // "hub" is the link parameter older servers write; keep reading it.
   const server = params.get("server") || params.get("hub") || undefined;
   const discovery = params.get("d") || undefined;
@@ -27,5 +28,13 @@ export function parseInvite(input: string): Invite | null {
   if (discovery && !/^https:\/\//.test(discovery)) return null;
   const serverKey = params.get("key") || undefined;
   if (serverKey && !/^(02|03)[0-9a-f]{64}$/.test(serverKey)) return null;
+  // Without a code there is nothing to ask the server about except by its key.
+  if (!code && !serverKey) return null;
   return { ...(serverKey ? { serverKey } : {}), code: code.toUpperCase(), server, discovery };
+}
+
+/** servant://pair?done=…: back from signing in with Login.gov. What it carries is useless without what this device kept (sign-in.ts). */
+export function parseSignedIn(link: string): string | null {
+  const found = link.trim().match(/^servant:\/\/pair\?done=([\w-]{20,100})$/);
+  return found ? found[1] : null;
 }

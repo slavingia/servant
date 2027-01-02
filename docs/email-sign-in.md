@@ -1,6 +1,6 @@
 # Email code sign-in
 
-Joining Servant can require a six-digit code sent to a work email. Off by default.
+Joining Servant can require a six-digit code sent to a work email. Off by default. Where people [sign in with Login.gov](login-gov.md), that takes the place of this code when joining.
 
 Turn it on in `server/data/config.json`:
 

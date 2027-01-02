@@ -1,7 +1,7 @@
 // What to show when joining or signing in fails. Every problem gets a title, a
 // sentence that says what happened, and the one action that can actually fix
 // it. "Try again" is offered only when trying again can work.
-export type JoinAction = "retry" | "new-link" | "new-invite" | "back";
+export type JoinAction = "retry" | "new-link" | "new-invite" | "back" | "sign-in";
 export type JoinProblem = { title: string; message: string; action: JoinAction; actionLabel: string };
 
 const NEW_LINK = "Make a new link on the device you already use: Settings, then Link a computer, then Make a link.";
@@ -17,6 +17,20 @@ export function describeJoinError(code: string, message: string, { existing = fa
       return { title: "This link expired", message: existing ? `Sign-in links work for ten minutes. ${NEW_LINK}` : "Ask the person who invited you for a new invite link.", ...fromOtherDevice };
     case "invalid_invite":
       return { title: "This link doesn't work", message: existing ? `It isn't a link this workspace knows. ${NEW_LINK}` : "Check that you pasted the whole link, or ask the person who invited you for a new one.", ...fromOtherDevice };
+    case "sign_in_expired":
+      return { title: "Sign in again", message: "That sign-in expired, was already used, or started on another device.", action: "sign-in", actionLabel: "Sign in again" };
+    case "sign_in_cancelled":
+      return { title: "You're not signed in yet", message: "You came back before signing in.", action: "sign-in", actionLabel: "Sign in" };
+    case "email_not_allowed":
+    case "piv_required":
+    case "sign_in_failed":
+      return { title: "Couldn't sign you in", message, action: "sign-in", actionLabel: "Sign in again" };
+    case "sign_in_unavailable":
+      return { title: "Sign-in isn't working right now", message, action: "retry", actionLabel: "Try again" };
+    case "sign_in_changed":
+    case "sign_in_mismatch":
+    case "person_removed":
+      return { title: "Couldn't sign you in", message, action: "back", actionLabel: "Back" };
     case "rate_limited":
       return { title: "Too many tries", message: "Wait ten minutes, then try again.", action: "back", actionLabel: "Back" };
     case "encryption_required":
