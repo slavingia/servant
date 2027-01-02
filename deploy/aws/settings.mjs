@@ -40,6 +40,8 @@ export function problems(team) {
     need(!project.workflow || project.workflow === "pr", '"project.workflow": only "pr" here. The server can open pull requests and can\'t push to main');
   }
   need(team.ruby === undefined || /^\d{1,2}\.\d{1,2}\.\d{1,2}$/.test(team.ruby), '"ruby": a whole version, such as "3.4.10"');
+  need(team.deploySubject === undefined || /^repo:[\w.@-]+\/[\w.@-]+:environment:[\w-]+$/.test(team.deploySubject), '"deploySubject": such as "repo:example-org/servant:environment:aws", with no wildcards');
+  need(team.deployProvider === undefined || /^arn:[\w-]+:iam::\d{12}:oidc-provider\/token\.actions\.githubusercontent\.com$/.test(team.deployProvider), '"deployProvider": the ARN of the account\'s provider for token.actions.githubusercontent.com');
   for (const key of ["id", "repo"]) need(new Set(projects.map(p => String(p?.[key]).toLowerCase())).size === projects.length, `"projects": two have the same "${key}"`);
   for (const key of ["key", "token", "secret", "password"]) need(!(key in team) && !projects.some(p => p && typeof p === "object" && key in p), `"${key}" doesn't belong in this file (docs/aws.md)`);
   need(JSON.stringify(team).length < 3200, "it is too long: 3200 characters at most");
