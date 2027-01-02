@@ -32,6 +32,8 @@ const paths = {
   // A closed book: the wiki.
   book: "M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4Z M5 17a3 3 0 0 1 3-3h11",
   compose: "M14 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-9 M17 3l4 4 M10 14l1-5 8-8 4 4-8 8-5 1Z",
+  // A pencil: change what is on the screen.
+  pencil: "M4 20h4L19 9l-4-4L4 16v4Z M13 7l4 4",
   // A loudspeaker with sound waves: the Speaker chip in a call.
   speaker: "M11 5 6 9H3v6h3l5 4V5Z M15.5 8.5a5 5 0 0 1 0 7 M18.5 5.5a9 9 0 0 1 0 13",
   close: "m6 6 12 12 M18 6 6 18",

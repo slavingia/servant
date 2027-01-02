@@ -122,7 +122,7 @@ export default ({ text }) => { if (/pay now/i.test(text)) { fs.writeFileSync("ap
   const go = async (target, url) => { await target.goto(url); };
 
   // 1. The project page offers it.
-  await go(page, `${webUrl}/project?id=${PROJECT}&tab=chats`);
+  await go(page, `${webUrl}/project?id=${PROJECT}&tab=preview`);
   const start = page.locator('[data-testid="prototype-the-app"]:visible');
   await start.waitFor();
   await shot('1-project-wide');
@@ -131,6 +131,7 @@ export default ({ text }) => { if (/pay now/i.test(text)) { fs.writeFileSync("ap
   await start.click();
   await page.waitForURL(/\/chat\//);
   const chatId = page.url().match(/\/chat\/(cht_[A-Za-z0-9_-]+)/)[1];
+  await go(page, `${webUrl}/chat/${chatId}`); // on its own: the project page behind it has a preview too
   const panel = page.locator('[data-testid="live-preview"]:visible');
   await panel.waitFor();
   await shot('2-starting-wide');
@@ -144,6 +145,11 @@ export default ({ text }) => { if (/pay now/i.test(text)) { fs.writeFileSync("ap
   assert.match(address, new RegExp(`^${apiUrl}/l/[a-f0-9]{32}/$`), 'the frame is at a token address on the server');
   assert.equal(await page.locator('iframe[title="Live preview"]').getAttribute('sandbox'), 'allow-scripts allow-forms allow-popups allow-modals');
   await delay(800);
+  // Nothing has changed yet: the button that lands the work is there, and says so when it is pressed.
+  const menu = async (target, label) => { await target.locator('[data-testid="live-menu"]:visible').click(); await target.getByRole('menuitem', { name: label, exact: true }).click(); };
+  await page.getByRole('button', { name: 'Merge. Nothing has changed yet', exact: true }).click();
+  await page.locator('[data-testid="live-hint"]:visible').getByText('Nothing has changed yet', { exact: true }).waitFor();
+  assert.equal(await page.getByText('Merge to main?', { exact: true }).count(), 0);
   await shot('3-live-wide');
 
   // 3. Ask the agent for a change. It saves a file in the chat's worktree; the frame changes and does not load again.
@@ -167,15 +173,23 @@ export default ({ text }) => { if (/pay now/i.test(text)) { fs.writeFileSync("ap
   await frame.getByText('Refund status', { exact: true }).click();
   const box = page.locator('[data-testid="preview-comment"]:visible');
   await box.waitFor();
+  // The app is drawn smaller than life here, and the box is still by what was clicked, inside the app's outline.
+  const [at, where, outline] = await Promise.all([frame.getByText('Refund status', { exact: true }).boundingBox(), box.boundingBox(), page.locator('[data-testid="app-preview-frame"]:visible').boundingBox()]);
+  const away = Math.min(Math.abs(where.y - (at.y + at.height / 2)), Math.abs(where.y + where.height - (at.y + at.height / 2)));
+  assert.ok(outline.width < 389 && away < 60, `the box is ${away} from the click, with the app ${outline.width} wide`);
+  assert.ok(where.x >= outline.x && where.x + where.width <= outline.x + outline.width + 1 && where.y >= outline.y && where.y + where.height <= outline.y + outline.height + 1);
   assert.match(await box.innerText(), /About "Refund status"/);
   await page.locator('[data-testid="preview-comment-text"]:visible').fill('Make this button blue');
   await shot('5-comment-wide');
   await page.locator('[data-testid="preview-comment-send"]:visible').click();
   await page.getByText(/This is about the first screen in the live preview\. I pointed at the button "Refund status"/).first().waitFor();
   assert.match(page.url(), new RegExp(chatId), 'the comment stayed in this chat');
-  await page.locator('[data-testid="preview-mode-use"]:visible').click();
+  // Esc stops commenting, pressed here or in the app.
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('[data-testid="preview-mode-comment"]:visible').getAttribute('aria-pressed'), 'false');
 
   // 5. Go to another screen: the app's own router moves there, inside the same address.
+  await menu(page, 'Go to a screen');
   await page.locator('[data-testid="live-go"]:visible').fill('/refund-status');
   await page.locator('[data-testid="live-go"]:visible').press('Enter');
   await frame.getByText('Screen: /refund-status', { exact: true }).waitFor({ timeout: 30000 });
@@ -212,10 +226,11 @@ export default ({ text }) => { if (/pay now/i.test(text)) { fs.writeFileSync("ap
   await shot('10-merged-wide');
 
   // 8. A check that fails: nothing is merged, the chat says why, and the app is still there.
-  await go(page, `${webUrl}/project?id=${PROJECT}&tab=chats`);
+  await go(page, `${webUrl}/project?id=${PROJECT}&tab=preview`);
   await page.locator('[data-testid="prototype-the-app"]:visible').click();
   await page.waitForURL(url => /\/chat\/cht_/.test(url.pathname) && !url.pathname.includes(chatId));
   const second = page.url().match(/\/chat\/(cht_[A-Za-z0-9_-]+)/)[1];
+  await go(page, `${webUrl}/chat/${second}`);
   await frame.getByText('Pay now', { exact: true }).waitFor({ timeout: 90000 });
   const composer2 = page.locator('textarea:visible').last();
   await composer2.fill('Take the heading away');
@@ -226,7 +241,7 @@ export default ({ text }) => { if (/pay now/i.test(text)) { fs.writeFileSync("ap
   await page.getByText('Merge to main?', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Merge', exact: true }).last().click();
   await page.getByText(/Merge did not finish\. Words did not pass/).first().waitFor({ timeout: 60000 });
-  await page.locator('[data-testid="live-finish-note"]:visible').getByText('Merge did not finish. The chat says why').waitFor();
+  await page.locator('[data-testid="live-hint"]:visible').getByText('Merge did not finish. The chat says why').waitFor();
   await frame.getByText('Split bundle loaded', { exact: true }).waitFor({ timeout: 60000 });
   assert.equal(sh(scratch, 'git', '-C', origin, 'show', 'main:app.txt'), 'Pay now', 'main is as it was');
   await delay(500);
@@ -236,7 +251,7 @@ export default ({ text }) => { if (/pay now/i.test(text)) { fs.writeFileSync("ap
   const phone2 = await signedIn({ width: 390, height: 844 });
   await go(phone2, `${webUrl}/chat/${second}`);
   await phone2.locator('[data-testid="live-tab-preview"]:visible').click();
-  await phone2.locator('[data-testid="live-discard"]:visible').click();
+  await menu(phone2, 'Discard changes');
   await phone2.getByText('Discard this prototype?', { exact: true }).waitFor();
   await delay(400);
   await shot('12-discard-confirm-narrow', phone2);

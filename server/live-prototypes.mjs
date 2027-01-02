@@ -187,6 +187,8 @@ export function createLivePrototypes({ root = path.join(os.homedir(), "wt"), mar
 
   const view = s => ({
     state: s.state, ...(s.error ? { error: s.error } : {}), ...(s.stoppedFor ? { stoppedFor: s.stoppedFor } : {}),
+    // How long this server lets one go unused, so the panel says the real number.
+    ...(s.stoppedFor === "idle" ? { idleMinutes: Math.max(1, Math.round(limits.idleMs / 60_000)) } : {}),
     ...(s.state === "running" ? { startedAt: s.startedAt } : {}), viewers: s.sockets.size,
   });
   const session = chatId => {
@@ -415,6 +417,33 @@ export function createLivePrototypes({ root = path.join(os.homedir(), "wt"), mar
     return problems.join("; ");
   }
 
+  // Looks under way at whether a chat's copy differs from the branch it left: chat id -> promise.
+  const looking = new Map();
+  /**
+   * Whether there is anything to merge: what Merge itself would find (see land), looked at without writing anything.
+   * true or false, or null when it can't be told (no copy yet, a merge under way, git said no). Several
+   * panels may ask at once: they share one look.
+   */
+  function changed(chatId) {
+    const p = paths(chatId);
+    if (merging.has(chatId) || !fs.existsSync(p.ready) || !fs.existsSync(p.worktree)) return Promise.resolve(null);
+    if (looking.has(chatId)) return looking.get(chatId);
+    const look = (...args) => git(chatId, p.worktree, ["--no-optional-locks", ...args], { timeoutMs: 10_000 });
+    const asking = (async () => {
+      const base = fs.readFileSync(p.ready, "utf8").trim();
+      let fork = await look("merge-base", "HEAD", `refs/remotes/origin/${base}`);
+      if (fork.code !== 0) fork = await look("merge-base", "HEAD", `refs/heads/${base}`);
+      if (fork.code !== 0) return null;
+      const tracked = await look("diff", "--quiet", fork.out.trim(), "--");
+      if (tracked.code === 1) return true;
+      if (tracked.code !== 0) return null;
+      const added = await look("ls-files", "--others", "--exclude-standard", "--directory", "--no-empty-directory");
+      return added.code === 0 ? !!added.out : null;
+    })().catch(() => null).finally(() => looking.delete(chatId));
+    looking.set(chatId, asking);
+    return asking;
+  }
+
   // Merges under way: chat id -> { step }. One per chat at a time.
   const merging = new Map();
   // Checks running now: they are ended when the server shuts down.
@@ -520,7 +549,7 @@ export function createLivePrototypes({ root = path.join(os.homedir(), "wt"), mar
   }
 
   return {
-    plan, open, stop, remove, merge, grant, resolve, sweep, makeWorktree, defaultBranch,
+    plan, open, stop, remove, merge, changed, grant, resolve, sweep, makeWorktree, defaultBranch,
     /** Where a chat's development server is at; while its work is being merged, that and the step it is on. */
     status: chatId => { const at = view(sessions.get(chatId) || { state: "stopped", sockets: new Set() }); const m = merging.get(chatId); return m ? { ...at, state: "merging", step: m.step } : at; },
     merging: chatId => merging.has(chatId),
