@@ -24,10 +24,6 @@ import { linkParts } from "../../lib/message-format";
 import { plainText } from "../../lib/plain-text";
 import { exportChat } from "../../lib/chat-export";
 import { withoutContextSummaries } from "../../lib/context-summary";
-import { TweetEmbed } from "../../components/TweetEmbed";
-import { MediaEmbed } from "../../components/MediaEmbed";
-import { mediaEmbeds } from "../../lib/media-embed";
-import { tweetIds } from "../../lib/tweet-embed";
 import { MessageConnectCard } from "../../components/ConnectionCard";
 import { refusedByServer } from "../../lib/send-refusal";
 import { activeAgentTurn, agentTurnLabel, canRetry, inOrder, joinsReply, liveAgentLine, queuedBelow, splitTurns, withRead, workByMessage, workedFor, stopsByMessage, type AgentStep, type AgentTurn } from "../../lib/agent-turns";
@@ -1128,8 +1124,6 @@ const ChatRow = memo(function ChatRow({ item, me, starter, names, wide, work, st
       </View>
       {work ? <AgentWorked turn={work} load={loadSteps} settle={settle} /> : null}
       {mine && !working ? (item.text ? <View style={styles.said}><ForwardedText item={item} names={names} /></View> : null) : !working && item.text ? <MessageText inMenuBubble text={withoutOldPreview(item.text)} failed={item.failed} /> : null}
-      {!working && !item.failed ? tweetIds(item.text || "").map(id => <TweetEmbed key={id} id={id} />) : null}
-      {!working && !item.failed ? mediaEmbeds(item.text || "").map(embed => <MediaEmbed key={embed.key} embed={embed} />) : null}
       {!working && item.attachments?.length ? <Attachments files={item.attachments} /> : null}
       {/* The agent asked for a tool's token: a form that keeps it out of the chat (docs/connections.md). */}
       {!working && !mine ? item.connect?.map(part => <MessageConnectCard key={part.requestId} part={part} />) : null}

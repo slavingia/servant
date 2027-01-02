@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { allowedPermission, assetPath, contentSecurityPolicy, desktopPage, externalUrl, frameOrigins, inviteLink, isAppUrl, teamIdentifier, updateMode, workspaceConfig } from './policy.mjs';
+import { allowedPermission, assetPath, contentSecurityPolicy, desktopPage, externalUrl, inviteLink, isAppUrl, teamIdentifier, updateMode, workspaceConfig } from './policy.mjs';
 
 test('only servant://pair invite links reach the app', () => {
   const link = 'servant://pair?code=ABCDE-FGH23&server=http%3A%2F%2F127.0.0.1%3A8787&key=02' + 'a'.repeat(64);
@@ -47,13 +47,10 @@ test('the window may use the microphone for dictation but nothing else', () => {
   assert.equal(allowedPermission('media', { mediaType: 'audio' }), true);
   for (const [p, d] of [['media', {}], ['media', { mediaTypes: ['audio', 'screen'] }], ['clipboard-read', {}], ['geolocation', {}], ['display-capture', {}], ['media', { mediaTypes: ['audio', 'video'] }], ['notifications', {}]]) assert.equal(allowedPermission(p, d), false);
 });
-test('frame origins are bare https origins set at build time; tweets and media players can always embed', () => {
-  assert.deepEqual(frameOrigins(undefined), []);
-  assert.deepEqual(frameOrigins(' https://example-org.github.io, https://example-org.github.io/ https://b.example '), ['https://example-org.github.io', 'https://b.example']);
-  for (const bad of ['http://example-org.github.io', 'https://example-org.github.io/prototypes/', 'https://u:p@x.example', 'not a url', "https://x.example;script-src"]) assert.throws(() => frameOrigins(bad), bad);
-  const players = 'https://embed.podcasts.apple.com https://embed.music.apple.com https://open.spotify.com https://www.youtube-nocookie.com https://player.vimeo.com';
-  assert.ok(contentSecurityPolicy().includes(`frame-src https://platform.twitter.com ${players};`));
-  assert.ok(contentSecurityPolicy(['https://example-org.github.io']).includes(`frame-src https://example-org.github.io https://platform.twitter.com ${players};`));
+test('the window may frame a live preview from any server the person uses, and nothing else gets looser', () => {
+  const csp = contentSecurityPolicy();
+  assert.match(csp, /; frame-src https: http:\/\/127\.0\.0\.1:\* http:\/\/localhost:\*;/);
+  assert.match(csp, /^default-src 'self'; script-src 'self' 'wasm-unsafe-eval';/, 'only the app itself runs script in the window');
 });
 
 test('multi-server credential files cannot escape storage and the manifest selects one server', async () => {

@@ -42,7 +42,6 @@
       "ota-certificate.pem",
       "web/**/*",
       "workspace.json",
-      "frame-origins.json",
       "package.json"
     ],
     "mac": {
