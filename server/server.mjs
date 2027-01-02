@@ -71,7 +71,7 @@ import { guardFile } from "./agent-guard.mjs";
 import { createMote } from "./mote.mjs";
 import { accessTokenSettings, createAccessTokens, DEFAULT_DAYS } from "./access-tokens.mjs";
 import { apiGuide, setupEmail } from "./access-token-guide.mjs";
-import { cleanOutsideReviewers, outsideReviewers, MAX_PEOPLE, MAX_PROJECTS, VIBE_PROJECT, accessOf, rank, configureProjects, accessibleProjects, cleanDescription, cleanLevel, cleanLogin, cleanName, cleanNotes, cleanPath, cleanRepo, cleanRules, cleanUrl, cleanWorkflow, createProjectFiles, createProjectStore, expandPath, migrateFolders, needsMigration, newProject, projectInstructions, projectPeople, projectSharedWith, projectView, removeAccess, setAccess, validProjectId, vibeFolder, vibePreview } from "./projects.mjs";
+import { cleanOutsideReviewers, outsideReviewers, MAX_PEOPLE, MAX_PROJECTS, VIBE_PROJECT, accessOf, rank, configureProjects, accessibleProjects, cleanDescription, cleanLevel, cleanLogin, cleanName, cleanNotes, cleanPath, cleanRepo, cleanRules, cleanUrl, cleanWorkflow, createProjectFiles, createProjectStore, expandPath, migrateFolders, needsMigration, newProject, projectInstructions, projectPeople, projectSharedWith, projectView, removeAccess, setAccess, setEveryone, validProjectId, vibeFolder, vibePreview } from "./projects.mjs";
 import { moveDocuments } from "./moved-documents.mjs";
 import { validTermsAcceptance } from "./terms.mjs";
 import { autoTitle, cleanChatTitle } from "./chat-title.mjs";
@@ -2326,8 +2326,9 @@ async function handle(req, res, cfg) {
           outsideReviewers: value => cleanOutsideReviewers(value, reviewDomains(emailSettings(cfg))) };
         const changing = Object.keys(settings).filter(k => body[k] !== undefined);
         projects().mutate(data => {
-          const p = within(data, pid, changing.length ? "edit" : "write");
+          const p = within(data, pid, changing.length || body.everyone !== undefined ? "edit" : "write");
           for (const k of changing) p[k] = settings[k](body[k]);
+          if (body.everyone !== undefined) setEveryone(p, body.everyone);
           if (body.notes !== undefined) p.notes = cleanNotes(body.notes);
         });
         return send(res, 200, wrap(true, view(pid)));
@@ -2362,6 +2363,7 @@ async function handle(req, res, cfg) {
           const people = projectPeople(p, users(), data.people);
           if (body.key && !people.some(x => x.key === key)) throw requestError(404, "not_found", "No such person");
           if (people.length >= MAX_PEOPLE && !people.some(x => x.key === key)) throw requestError(409, "limit", `A project holds up to ${MAX_PEOPLE} people`);
+          if (body.owner === false && people.some(x => x.owner) && people.every(x => !x.owner || x.key === key || x.id === key)) throw requestError(400, "bad_request", "They're the only owner. Make someone else an owner first");
           setAccess(p, key, level, typeof body.owner === "boolean" ? body.owner : undefined);
         });
         return send(res, 200, wrap(true, view(pid)));
@@ -2391,6 +2393,16 @@ async function handle(req, res, cfg) {
         try { projects().mutate(data => { within(data, pid, "write").files.push(file); }); }
         catch (e) { projectFiles().remove(pid, file); throw e; }
         return send(res, 200, wrap(true, view(pid)));
+      }
+      // One file's bytes, in ranges like a document in a chat, for anyone who can see the project.
+      if (method === "GET" && parts[3] === "files" && parts.length === 5) {
+        const file = found(projects().read(), pid).project.files.find(f => f.id === parts[4]);
+        const offset = Number(url.searchParams.get("offset") || 0);
+        if (!file) return fail(res, 404, "not_found", "No such file");
+        if (!Number.isSafeInteger(offset) || offset < 0 || offset > file.size) return fail(res, 400, "bad_request", "Invalid offset");
+        let bytes;
+        try { bytes = projectFiles().read(pid, file); } catch { return fail(res, 404, "not_found", "That file is unavailable"); }
+        return send(res, 200, { data: bytes.subarray(offset, offset + DOCUMENT_CHUNK).toString("base64"), offset, size: bytes.length });
       }
       if (method === "DELETE" && parts[3] === "files" && parts.length === 5) {
         const file = found(projects().read(), pid).project.files.find(f => f.id === parts[4]);

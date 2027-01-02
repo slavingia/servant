@@ -17,6 +17,7 @@ const PREVIEWS: Record<string, [number, string]> = {
   "components/ChatList.tsx": [2, "an agent chat row's last line; the chat opens in full"],
   "components/Sidebar.tsx": [1, "a chat's name in the sidebar; its page shows all of it"],
   "components/ChatRow.tsx": [1, "the last message under a chat's name; the chat shows all of it"],
+  "components/ProjectDetails.tsx": [1, "the start of a project's instructions; pressing them shows all of it"],
   "components/Omnibar.tsx": [1, "a search result's snippet; the result opens in full"],
   "components/ForwardSheet.tsx": [1, "the message being forwarded"],
   "components/AgentSteps.tsx": [1, "a step's output; the chat has it in full"],

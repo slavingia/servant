@@ -233,6 +233,14 @@ export function setAccess(project, key, level, owner) {
   if (owner === true && !project.owners.includes(key)) project.owners.push(key);
   if (owner === false) project.owners = project.owners.filter(k => k !== key);
 }
+/** What everyone on the server may do here, or null when only the people listed can open it. */
+export const everyoneLevel = project => [...LEVELS].reverse().find(l => project.access[l].includes(EVERYONE)) ?? null;
+/** Open a project to everyone on the server at one level, or (null) only to the people listed. */
+export function setEveryone(project, value) {
+  const level = value === null ? null : cleanLevel(value);
+  for (const l of LEVELS) project.access[l] = project.access[l].filter(k => k !== EVERYONE);
+  if (level) project.access[level].push(EVERYONE);
+}
 /** Take someone out entirely: every key that refers to them (id, name or mapped GitHub login) goes. */
 export function removeAccess(project, target, users, people) {
   const refers = key => key === target || resolvePerson(key, users, people).id === target;
@@ -248,7 +256,7 @@ export function projectView(project, access, viewer, users, people, chats = []) 
     pages: project.pages || "", workflow: project.workflow, rules: project.rules, files: project.files.map(({ id, name, size }) => ({ id, name, size })),
     outsideReviewers: outsideReviewers(project),
     people: list.map(({ key, id, name, github, level, owner: isOwner }) => ({ key, ...(id ? { id } : {}), name, ...(github ? { github } : {}), level, owner: isOwner })),
-    access: access.level, canEdit: access.canEdit, canWrite: access.canWrite,
+    everyone: everyoneLevel(project), access: access.level, canEdit: access.canEdit, canWrite: access.canWrite,
     // Whether "Prototype the app" is offered (docs/live-prototyping.md): the project says how to run its app.
     live: !!(project.live && typeof project.live === "object" && !Array.isArray(project.live) && project.path),
     chatCount: inProject.filter(c => c.userId === viewer.id).length,
@@ -383,7 +391,7 @@ export function projectInstructions(project, { chat, asker, level, files, full, 
   if (repo && !live) lines.push(WORKFLOW_TEXT[project.workflow]);
   if (project.rules.length) lines.push(`Rules for this project, for you and for the people in it:\n${project.rules.map(r => `- ${r}`).join("\n")}`);
   if (repo && !vibe) lines.push(accessText(asker?.name || "The person asking", level));
-  if (project.notes.trim()) lines.push(`Project notes from the team:\n${project.notes.trim()}`);
+  if (project.notes.trim()) lines.push(`Instructions for this project, from the team:\n${project.notes.trim()}`);
   const list = project.files;
   if (list.length && full) {
     lines.push(`Reference files for this project (read them when they help):\n${list.map(f => `- ${JSON.stringify(f.name)} (${f.size.toLocaleString("en-US")} bytes): ${files.pathOf(project.id, f)}`).join("\n")}`);
