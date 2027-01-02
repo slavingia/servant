@@ -462,7 +462,10 @@ export function Composer({
   projectId,
   quote,
   onQuoted,
+  chips,
 }: {
+  /** What this message will be about, beside "+": a project, a preview. */
+  chips?: ReactNode;
   onQuoted?: () => void;
   /** A message to quote: its words are put ahead of what is typed. `at` tells one request from the next. */
   quote?: { text: string; at: number } | null;
@@ -936,6 +939,7 @@ export function Composer({
             : allowAttachments ? <Pressable accessibilityRole="button" accessibilityLabel={attachmentMenu ? "Close attachment options" : "Add attachments"} accessibilityState={{ disabled: busy || picking, expanded: attachmentMenu }} aria-expanded={attachmentMenu} disabled={busy || picking} onPress={() => setAttachmentMenu(open => !open)} style={({ pressed }) => [styles.attachmentButton, attachmentMenu && styles.attachmentButtonSelected, pressed && pressedDim]}>
               <AppIcon name={attachmentMenu ? "close" : "plus"} size={21} color={colors.muted} />
             </Pressable> : null}
+          {chips ? <View style={styles.composerChips}>{chips}</View> : null}
           {selection.end > selection.start && !dictation.listening ? <Pressable testID="composer-copy" accessibilityRole="button" accessibilityLabel="Copy the highlighted text" onPress={copySelected} style={({ pressed }) => [styles.copySelected, pressed && pressedDim]}>
             <AppIcon name="copy" size={17} color={colors.blue} /><Text style={styles.copySelectedText}>{copiedSelected ? "Copied" : "Copy"}</Text>
           </Pressable> : null}
@@ -1092,6 +1096,7 @@ const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   composerWide: { borderColor: colors.line, borderRadius: radius.lg + 4, boxShadow: "0 1px 2px rgba(16,24,40,0.04), 0 4px 16px rgba(16,24,40,0.06)" },
   composerWideFocused: { borderColor: colors.borderStrong },
   composerToolbar: { flexDirection: "row", alignItems: "center", paddingHorizontal: space.xxs, paddingBottom: space.xxs, minHeight: 48 },
+  composerChips: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.xxs, flexShrink: 1, minWidth: 0 },
   copySelected: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: space.xxs, paddingHorizontal: space.xs },
   copySelectedText: { ...typography.label, color: colors.blue, ...linkUnderline },
   composerHint: { ...typography.meta, color: colors.muted, flex: 1, minWidth: 0, paddingHorizontal: space.xs },

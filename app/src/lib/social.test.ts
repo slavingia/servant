@@ -28,11 +28,11 @@ test("social media shows only on a server that says it has it, and Deep work hid
   assert.equal(on.social, true);
   assert.ok(!sameFeatures(ALL_FEATURES, on), "turning it on is a change the app picks up");
   const place = DESTINATIONS.find(item => item.id === "social")!;
-  assert.deepEqual([place.label, place.path, place.group, place.sidebar, place.you], ["Social", "/social", "talk", true, true]);
+  assert.deepEqual([place.label, place.path, place.group, place.you], ["Social", "/social", "talk", true]);
   assert.equal(reachable(place, { features: ALL_FEATURES, owner: true }), false);
   assert.equal(reachable(place, { features: on, owner: false }), true);
   assert.equal(reachable(place, { features: withDeepWork(on, true), owner: false }), false);
-  assert.deepEqual(destinationGroups("sidebar", { features: on, owner: false })[0].places.map(item => item.id), ["home", "agent", "messages", "inbox", "social"]);
+  assert.deepEqual(destinationGroups({ features: on, owner: false })[0].places.map(item => item.id), ["inbox", "social"]);
   assert.equal(new Set(DESTINATIONS.map(item => item.icon)).size, DESTINATIONS.length, "no two places share an icon");
 });
 

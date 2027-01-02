@@ -709,6 +709,8 @@ function chatView(chat, viewer, users = {}) {
     const author = users[chat.userId];
     view.author = { id: chat.userId, name: author?.name || "Former member" };
     view.readOnly = true;
+    // Someone added this person by name: the chat is listed with their own, not with everyone's.
+    if (chatMember(chat, viewer)) view.invited = true;
   }
   return view;
 }

@@ -7,7 +7,7 @@ import { api, ServerError, type Account, type Chat, type Conversation, type Pers
 import { useSession } from "../lib/session";
 import { useFeatures } from "../lib/features";
 import { matchesQuery, omnibarShortcuts, searchExcerpt, SEARCH_FILTERS_HINT, splitSearch } from "../lib/omnibar";
-import { onBrandTint, radius, space, typography, useTheme, createThemedStyles, linkUnderline, nameDirection, pressedDim } from "../lib/theme";
+import { radius, space, typography, useTheme, createThemedStyles, linkUnderline, nameDirection, pressedDim } from "../lib/theme";
 import { Button } from "./Button";
 import { AppIcon, type AppIconName } from "./AppIcon";
 
@@ -201,7 +201,7 @@ function SearchBar({ account, variant }: { account: Account; variant: "bar" | "s
   return <>
     {variant === "sidebar" ? <Pressable ref={trigger} accessibilityRole="button" accessibilityLabel="Search Servant" accessibilityHint="Find channels, people, messages, and quick actions" accessibilityState={{ expanded: visible }} aria-expanded={visible} onPress={open}
       style={state => [styles.sidebarTrigger, ((state as { hovered?: boolean }).hovered || state.pressed) && styles.sidebarTriggerHovered]}>
-      <AppIcon name="search" color={colors.onBrand} size={16} />
+      <View style={styles.sidebarIcon}><AppIcon name="search" color={colors.ink} size={18} /></View>
       <Text style={styles.sidebarPlaceholder}>Search</Text>
       <Text style={styles.sidebarShortcut}>⌘K</Text>
     </Pressable> : null}
@@ -255,10 +255,12 @@ function SearchBar({ account, variant }: { account: Account; variant: "bar" | "s
 }
 
 const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
-  sidebarTrigger: { minHeight: 34, paddingLeft: space.sm, paddingRight: 6, flexDirection: "row", alignItems: "center", gap: space.xs, borderRadius: radius.pill, backgroundColor: onBrandTint.field },
-  sidebarTriggerHovered: { backgroundColor: onBrandTint.pressed },
-  sidebarPlaceholder: { ...typography.caption, color: colors.onBrand, flex: 1, minWidth: 0 },
-  sidebarShortcut: { ...typography.meta, color: colors.onBrand, paddingHorizontal: 7, paddingVertical: 1, borderRadius: radius.pill, backgroundColor: onBrandTint.pressed, overflow: "hidden" },
+  // A row like the others in the sidebar (Sidebar.tsx `item`).
+  sidebarTrigger: { minHeight: 32, flexDirection: "row", alignItems: "center", gap: space.xs, paddingHorizontal: space.xs, borderRadius: radius.sm },
+  sidebarTriggerHovered: { backgroundColor: colors.subtle },
+  sidebarIcon: { width: 20, alignItems: "center", justifyContent: "center" },
+  sidebarPlaceholder: { ...typography.body, color: colors.ink, flex: 1, minWidth: 0 },
+  sidebarShortcut: { ...typography.meta, color: colors.muted },
   modalRoot: { flex: 1 },
   overlay: { flex: 1, paddingHorizontal: space.sm, alignItems: "center", backgroundColor: colors.scrim },
   mobileOverlay: { paddingHorizontal: 0, backgroundColor: colors.background },

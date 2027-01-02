@@ -50,8 +50,8 @@ test("the sidebar measures its list and draws the lines around it", () => {
   const frame = sidebar.match(/\n  list:\s*\{([^}]*)\}/)?.[1];
   assert.ok(frame, "the frame's style is found");
   assert.match(frame, /borderTopWidth: StyleSheet\.hairlineWidth, borderBottomWidth: StyleSheet\.hairlineWidth, borderColor: "transparent"/, "both lines are always there, so the list never moves when one shows");
-  assert.match(sidebar, /rowsAbove: \{ borderTopColor: onBrandTint\.\w+ \}/);
-  assert.match(sidebar, /rowsBelow: \{ borderBottomColor: onBrandTint\.\w+ \}/);
+  assert.match(sidebar, /rowsAbove: \{ borderTopColor: colors\.line \}/);
+  assert.match(sidebar, /rowsBelow: \{ borderBottomColor: colors\.line \}/);
   // The state is set only when an end gains or loses rows: scrolling within the list draws nothing again.
   assert.match(sidebar, /if \(sameEdges\(list\.edges, now\)\) return;\s*list\.edges = now;\s*setEdges\(now\);/);
 });

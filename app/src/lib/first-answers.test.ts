@@ -65,9 +65,9 @@ test("the sidebar holds one row for the projects, as the launch screen draws it"
   const sidebar = read("components/Sidebar.tsx");
   assert.match(sidebar, /const projectsAnswered = useProjectsAnswered\(\);/);
   assert.match(sidebar, /\{!projectsAnswered \? <SidebarRowsSkeleton label="Loading projects" count=\{1\} \/> : null\}\s*\{pickable\(projects\)\.map\(/);
-  // The page's launch screen: nine places, then a section with one row (Projects), then one with three (Channels).
+  // The page's launch screen: New chat and Search, then a section with one row (Projects), then one with three (Chats).
   const page = fs.readFileSync(path.join(import.meta.dirname, "..", "..", "public/index.html"), "utf8");
-  const places = page.match(/<div class="places">([\s\S]*?)<\/div>\s*<div class="you">/)![1]!;
+  const places = page.match(/<div class="places">([\s\S]*?)<\/div>\s*<div class="foot">/)![1]!;
   const groups = places.split('<b class="section"></b>').map(group => (group.match(/<div class="r">/g) ?? []).length);
-  assert.deepEqual(groups, [9, 1, 3]);
+  assert.deepEqual(groups, [2, 1, 3]);
 });

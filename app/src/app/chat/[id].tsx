@@ -44,7 +44,9 @@ import { sendSlashFeedback } from "../../lib/slash-feedback";
 import { PiiDeclined, withPiiConfirm } from "../../lib/pii-warning";
 import { usePiiConfirm } from "../../components/PiiConfirm";
 import { chatLoad, chatTurns, forgetChat, keepChat, keptChat, peekChatLoad, takeChatLoad } from "../../lib/chat-cache";
-import { chatBeingMade, chatMade, chatStartedWith } from "../../lib/new-chat";
+import { chatBeingMade, chatMade, chatStartedWith, takeFirstMessage } from "../../lib/new-chat";
+import { setDraft } from "../../lib/drafts";
+import { accountId } from "../../lib/accounts-store";
 import { newRequestId, offlineSends, type WaitingMessage } from "../../lib/offline-sends";
 import { waitingFileId } from "../../lib/offline-files";
 import { scopeOf, useWaitingForAgent, waitWithFiles } from "../../lib/use-offline-sends";
@@ -878,12 +880,21 @@ function ChatConversation({ account }: { account: Account }) {
 
   // A message typed somewhere else to start this chat (the Log's message box) is sent once the chat is open, then
   // dropped from the address so coming back to the chat does not send it again.
+  // What was written on the New chat page is sent the same way, with its files. If it can't be, its words are in this
+  // chat's message box, which is drawn again to show them.
   const asked = useRef(false);
+  const [boxes, setBoxes] = useState(0);
   useEffect(() => {
-    if (!ask || asked.current || messages === null || loadError) return;
+    if (asked.current || messages === null || loadError) return;
+    const message = takeFirstMessage(String(id)) ?? (ask ? { text: ask, files: [] } : undefined);
+    if (!message) return;
     asked.current = true;
-    router.setParams({ ask: undefined });
-    void send(ask);
+    if (ask) router.setParams({ ask: undefined });
+    void send(message.text, message.files).then(sent => {
+      if (sent || !account || !mounted.current) return;
+      setDraft(`account:${accountId(account)}:${account.user.id}:chat:${id}`, message.text);
+      setBoxes(n => n + 1);
+    });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ask, messages === null, loadError]);
 
@@ -1269,7 +1280,7 @@ function ChatConversation({ account }: { account: Account }) {
         {/* Reviewers' comments nobody has handed to Agent yet. Handing one over makes it a message in this chat. */}
         {!readOnly && messages !== null ? <ReviewComments account={account} chatId={String(id)} comments={waitingComments(reviewComments)}
           onAsked={() => { setReviewRead(n => n + 1); void refreshTurns(); setTimeout(() => { if (mounted.current) void refreshTurns(); }, 900); }} /> : null}
-        {messages !== null && !loadError ? <Composer projectId={projectId} draftKey={`chat:${id}`} autoFocus={compose === "1"} commands={{ channel: false, agent: true }} placeholder={pendingForward ? "Message (optional)" : "Message the agent"} onSend={send} allowFileAttachments={false} allowDocuments canSendEmpty={!!pendingForward}
+        {messages !== null && !loadError ? <Composer key={boxes} projectId={projectId} draftKey={`chat:${id}`} autoFocus={compose === "1"} commands={{ channel: false, agent: true }} placeholder={pendingForward ? "Message (optional)" : "Message the agent"} onSend={send} allowFileAttachments={false} allowDocuments canSendEmpty={!!pendingForward}
           holdToQueue={busy || activeAgentTurn(turn)} onStop={stoppable ? () => { void stop(); } : undefined} /> : null}
       </ConversationKeyboardView>
       </View>

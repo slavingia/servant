@@ -71,7 +71,8 @@ export function agentHome(team) {
 export function configure({ team, publicUrl, data, memoryGb }) {
   const configFile = path.join(data, "config.json"), config = read(configFile) || {}, projects = projectsOf(team);
   write(configFile, {
-    agentName: "Agent", ...config, name: team.name, publicUrl, webUrl: publicUrl, joinUrl: publicUrl, discovery: "off", discoveryUrl: "",
+    // Projects and agent chats, and nothing beside them, until an owner turns something on.
+    agentName: "Agent", ...config, features: { channels: false, directMessages: false, secureInbox: false, ...config.features }, name: team.name, publicUrl, webUrl: publicUrl, joinUrl: publicUrl, discovery: "off", discoveryUrl: "",
     // 3, software engineer: may prototype the app. Nobody merges from here; a pull request is opened and reviewed as usual.
     defaultAgentTier: team.defaultAgentTier ?? config.defaultAgentTier ?? 3, agentAccess: "full", feedbackRepo: "",
     // A development server for a large app needs up to 3 GB. 4 GB is left for the system, the server and the agents.

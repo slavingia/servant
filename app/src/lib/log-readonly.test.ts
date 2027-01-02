@@ -63,7 +63,7 @@ test("the one thing to do is Change with Agent: a new chat with the first words 
   assert.match(screen, /<Composer draftKey="log-ask" projectId=\{project\} placeholder="Tell Agent what to change in the log" allowAttachments=\{false\} clearOnSend onSend=\{ask\} \/>/);
   assert.match(screen, /openNewChat\(account, project \? \{ projectId: project \} : \{\}, \{ ask: `\$\{logDraft\(\)\}\$\{text\.trim\(\)\}` \}\);/);
   const chatScreen = read("app/chat/[id].tsx");
-  assert.match(chatScreen, /asked\.current = true;\n    router\.setParams\(\{ ask: undefined \}\);\n    void send\(ask\);/, "sent once, and not again on coming back");
+  assert.match(chatScreen, /asked\.current = true;\n    if \(ask\) router\.setParams\(\{ ask: undefined \}\);\n    void send\(message\.text, message\.files\)/, "sent once, and not again on coming back");
   assert.match(timeline, /await changeWithAgent\(account, logDraft\(entry\), entry\?\.projectId\);/);
   assert.match(timeline, /<LogEntry key=\{opened\.id\} account=\{account\} entry=\{opened\} busy=\{busy\} onClose=\{\(\) => setOpenId\(null\)\} onChange=\{\(\) => void change\(opened\)\} \/>/);
   assert.match(list, /<Button testID="log-entry-change" label="Change with Agent" compact busy=\{busy\} onPress=\{onChange\} \/>/, "and from an entry's details, about that entry");

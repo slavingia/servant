@@ -6,7 +6,6 @@ import { validServerKey } from "../lib/tunnel-crypto";
 
 export default function Index() {
   const { ready, account } = useSession();
-  // Home when the server has channels; otherwise the agent (features.ts).
   const landing = landingHref(useFeatures());
   if (!ready) {
     return <LaunchScreen />;

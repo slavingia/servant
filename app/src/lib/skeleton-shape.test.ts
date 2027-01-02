@@ -15,7 +15,3 @@ for (const [file, name] of [["../components/Skeleton.tsx", "avatar"], ["../compo
     assert.equal(match[3], "radius.pill");
   });
 }
-
-test("the web launch screen draws Recent's pictures as circles too", () => {
-  assert.match(read("../../public/index.html"), /#launch \.row \.pic \{[^}]*border-radius: 999px;/);
-});

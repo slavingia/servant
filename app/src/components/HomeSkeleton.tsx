@@ -1,6 +1,6 @@
 import { StyleSheet, View } from "react-native";
 import shape from "../../launch-skeleton.json";
-import { onBrandTint, radius, space, createThemedStyles } from "../lib/theme";
+import { radius, space, createThemedStyles } from "../lib/theme";
 import { Pulse } from "./Skeleton";
 
 // The signed-in app's shape, drawn before its words arrive: the launch screen shows all of it
@@ -50,19 +50,19 @@ export function RecentSkeleton({ label }: { label: string }) {
   return <Pulse label={label}><RecentBars /></Pulse>;
 }
 
-/** Rows of the wide layout's sidebar: a glyph and a name, on the brand color. */
-export function SidebarRowBars({ count, offset = 0 }: { count: number; offset?: number }) {
+/** Rows of the wide layout's sidebar: a glyph and a name, or the name alone for a chat. */
+export function SidebarRowBars({ count, offset = 0, glyph = true }: { count: number; offset?: number; glyph?: boolean }) {
   const styles = useStyles();
   return <>{Array.from({ length: count }, (_, i) => (
     <View key={i} style={styles.sidebarRow}>
-      <View style={styles.sidebarGlyphBox}><View style={styles.sidebarGlyph} /></View>
-      <View style={[styles.sidebarLine, { width: 64 + (((i + offset) * 38) % 84) }]} />
+      {glyph ? <View style={styles.sidebarGlyphBox}><View style={styles.sidebarGlyph} /></View> : null}
+      <View style={[styles.line, { width: (glyph ? 64 : 110) + (((i + offset) * 38) % 84) }]} />
     </View>
   ))}</>;
 }
 
-export function SidebarRowsSkeleton({ label, count = 3 }: { label: string; count?: number }) {
-  return <Pulse label={label}><SidebarRowBars count={count} /></Pulse>;
+export function SidebarRowsSkeleton({ label, count = 3, glyph = true }: { label: string; count?: number; glyph?: boolean }) {
+  return <Pulse label={label}><SidebarRowBars count={count} glyph={glyph} /></Pulse>;
 }
 
 const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
@@ -78,6 +78,5 @@ const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   // The sidebar's own row: 32 points, a 20-point glyph box, then the name (Sidebar.tsx `item`).
   sidebarRow: { height: 32, flexDirection: "row", alignItems: "center", gap: space.xs, paddingHorizontal: space.xs },
   sidebarGlyphBox: { width: 20, alignItems: "center" },
-  sidebarGlyph: { width: 16, height: 16, borderRadius: radius.sm, backgroundColor: onBrandTint.field },
-  sidebarLine: { height: 12, borderRadius: radius.sm, backgroundColor: onBrandTint.field },
+  sidebarGlyph: { width: 16, height: 16, borderRadius: radius.sm, backgroundColor: colors.line },
 }));

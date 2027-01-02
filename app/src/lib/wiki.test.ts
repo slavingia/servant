@@ -78,12 +78,12 @@ test("the limits are the server's", () => {
 // The wiring: the sidebar's place, the old address, and the page that is the shortcuts.
 test("Documents takes Wiki's place, and the old addresses land there", () => {
   const destinations = read("lib/destinations.ts");
-  assert.match(destinations, /\{ id: "documents", label: "Documents", icon: "book", path: "\/documents", group: "team", sidebar: true, you: true,/);
+  assert.match(destinations, /\{ id: "documents", label: "Documents", icon: "book", path: "\/documents", group: "team", you: true,/);
   assert.doesNotMatch(destinations, /label: "Text shortcuts"|label: "Wiki"/);
   assert.match(read("app/lexicon.tsx"), /<Redirect href=\{\{ pathname: "\/documents", params: \{ page: "abbreviations" \} \}\} \/>/);
   assert.match(read("app/wiki.tsx"), /<Redirect href=\{\{ pathname: "\/documents", params: page \? \{ page \} : \{\} \}\} \/>/, "a link to a wiki page opens it in Documents");
   assert.match(read("app/_layout.tsx"), /<Stack\.Screen name="documents" options=\{\{ title: "Documents", \.\.\.sidebarScreen \}\} \/>/);
-  assert.match(read("app/project.tsx"), /shown === "documents" \? <Documents key=\{project\.id\} account=\{account\} projectId=\{project\.id\} \/>/, "a project has a Documents tab");
+  assert.match(read("app/project.tsx"), /part === "documents" \? <Documents key=\{project\.id\} account=\{account\} projectId=\{project\.id\} \/>/, "a link to a project's document opens it on the project's page");
   const screen = read("components/Documents.tsx");
   assert.match(screen, /open === ABBREVIATIONS_PAGE\s*\? <WikiAbbreviations account=\{account\}/, "the built-in page is the shortcuts list");
   assert.match(screen, /aria-expanded=\{row\.open\}/, "a branch says whether it is open");

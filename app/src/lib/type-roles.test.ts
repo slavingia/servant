@@ -16,8 +16,8 @@ test("the sidebar's rows, section names and counts are the body, label and capti
   const sidebar = read("components/Sidebar.tsx");
   assert.match(style(sidebar, "itemLabel"), /^ \.\.\.typography\.body,/);
   assert.match(style(sidebar, "sectionTitle"), /^ \.\.\.typography\.label,/);
-  assert.match(style(sidebar, "badge"), /^ \.\.\.typography\.captionStrong,/);
-  assert.match(style(read("components/DeepWorkSwitch.tsx"), "navyLabel"), /^ \.\.\.typography\.body /);
+  assert.match(style(sidebar, "count"), /^ \.\.\.typography\.captionStrong,/);
+  assert.match(style(read("components/DeepWorkSwitch.tsx"), "label"), /^ \.\.\.typography\.body,/);
   assert.match(style(read("components/WebTabBar.tsx"), "badgeText"), /^ \.\.\.typography\.captionStrong,/, "the tab bar's count is the same role as every other count");
   for (const file of ["components/Sidebar.tsx", "components/DeepWorkSwitch.tsx", "components/WebTabBar.tsx"]) assert.doesNotMatch(read(file), /\bfontSize: *\d/, `${file} sets a size of its own`);
 });
