@@ -46,7 +46,7 @@ export default function SignIn() {
     <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === "ios" ? "padding" : undefined}>
       <Stack.Screen options={{ title: "Link this device" }} />
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
-        <Text style={styles.instructions}>On your other device, open You → Link a computer → Make a link.</Text>
+        <Text style={styles.instructions}>On your other device, open Settings → Link a computer → Make a link.</Text>
 
         <Text style={styles.label} nativeID="signInLinkLabel">Device link</Text>
         <TextInput

@@ -131,7 +131,7 @@ For one release the old `/v1/folders` routes answer as projects under the old na
 
 ## Documents
 
-**Documents** (called Wiki before 12/4), in the sidebar and on **You**, keeps the team's written pages: handbooks and
+**Documents** (called Wiki before 12/4), found by search, keeps the team's written pages: handbooks and
 guides for the whole workspace, and each project's architecture, security notes, specs and decisions next to the
 project itself rather than in its repository. The list has one section per place: **Workspace** first (with the
 built-in Abbreviations page), then every project that has documents or that you can write to. `/project?id=<id>&tab=documents`

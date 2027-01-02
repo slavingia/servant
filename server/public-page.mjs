@@ -44,7 +44,7 @@ export function supportPage({ contactEmail, footer, theme } = {}) {
 <p>For help with the app, accessibility, or a bug, ${contact ? `email ${contact}` : "ask the administrator of your team’s server"}. Include your device, app version and what happened. Do not include passwords, invite links or private messages.</p>
 <h2>Joining your team</h2>
 <p>Your team runs its own server and sends you an invite. Open Servant, choose <strong>I'm new here</strong>, paste the invite link and tap <strong>Continue</strong>. Read the terms, check the three boxes, tap <strong>Agree and join</strong>, then enter your name.</p>
-<p>If your name is already taken, add an initial. If you already belong to this team, link your new device from <strong>You → Link a computer</strong> on a device where you are signed in.</p>
+<p>If your name is already taken, add an initial. If you already belong to this team, link your new device from <strong>Settings → Link a computer</strong> on a device where you are signed in.</p>
 <h2>Server access</h2>
 <p>Ask your team's server administrator about invitations, membership, server availability and access to team content.</p>
 <h2>Deleting your account or data</h2>

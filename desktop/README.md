@@ -81,7 +81,7 @@ To join a server run by someone else, ask the admin for an invite link and paste
 ## QR sign-in
 
 The Mac displays a short-lived QR request. A signed-in phone scans it through
-**You → Link a computer**, shows the verification number, and asks the user to
+**Settings → Link a computer**, shows the verification number, and asks the user to
 approve. Approval adds a new device to the phone’s existing user; it does not
 create a duplicate account or copy the phone’s device token.
 

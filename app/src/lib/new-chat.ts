@@ -9,7 +9,9 @@ import { keepChat } from "./chat-cache";
 import { setDraft } from "./drafts";
 import { offlineFiles } from "./offline-files-disk";
 
-type Making = { options: { projectId?: string | null; mode?: "vibe" | "live" }; promise: Promise<Chat> | null };
+/** `people` are added as the chat is made, before its first message: the agent never answers it as a private chat. */
+export type NewChatOptions = { projectId?: string | null; mode?: "vibe" | "live"; people?: string[] };
+type Making = { options: NewChatOptions; promise: Promise<Chat> | null };
 const making = new Map<string, Making>();
 const key = (account: Account, id: string) => `${accountId(account)}:${account.token}:${id}`;
 
@@ -26,8 +28,9 @@ function run(account: Account, id: string, entry: Making): Promise<Chat> {
 }
 
 // "Already exists" for the id this phone made means an earlier try got there and only its answer was lost.
-const makeChat = (account: Account, id: string, options: Making["options"]) => api.newChat(account, { ...options, id })
-  .catch(e => { if (e instanceof ServerError && e.status === 409) return api.chat(account, id); throw e; });
+const makeChat = (account: Account, id: string, { people, ...options }: NewChatOptions) => api.newChat(account, { ...options, id })
+  .catch(e => { if (e instanceof ServerError && e.status === 409) return api.chat(account, id); throw e; })
+  .then(chat => people?.length ? api.addChatMembers(account, id, people) : chat);
 
 /** What a chat was started with, for a message that has to wait for the server (lib/offline-sends.ts). */
 export const chatStartedWith = (account: Account, id: string) => making.get(key(account, id))?.options;
@@ -69,7 +72,7 @@ export function takeFirstMessage(id: string): FirstMessage | undefined {
 
 /** Starts a new chat and opens it straight away. `message` is sent as soon as it is open; a `draft` waits in its box.
     `replace` puts it in the place of the page it was written on. */
-export function openNewChat(account: Account, options: { projectId?: string | null; mode?: "vibe" | "live" } = {}, extra: Record<string, string> = {}, draft = "", message?: FirstMessage, replace = false): string {
+export function openNewChat(account: Account, options: NewChatOptions = {}, extra: Record<string, string> = {}, draft = "", message?: FirstMessage, replace = false): string {
   const id = newChatId();
   if (message) first.set(id, message);
   // A message written for them (App preview's asks) waits in the box, ready to read, change and send.

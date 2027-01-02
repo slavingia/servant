@@ -1,7 +1,7 @@
 # Multiple servers
 
 Servant keeps one signed-in account for each server. Open the server name in the
-sidebar or in You → Servers to switch, or choose **Join another server** and paste
+sidebar or in Settings to switch, or choose **Join another server** and paste
 that team's invite. Joining leaves the other servers signed in. Signing out removes
 only the selected server. Switching servers leaves an active call.
 

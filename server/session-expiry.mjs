@@ -9,7 +9,7 @@
 //
 // People with no confirmed email (they joined before email codes) cannot receive a code, so they
 // keep working for `sessionGraceHours` (default 72) after the policy starts, long enough to add
-// their email from the You tab. After that they are held like everyone else, and the way back in
+// their email from Settings. After that they are held like everyone else, and the way back in
 // is to confirm an email (allowed on a held session when there is no email yet) or the owner
 // running `servant session-reset <name>` on the Mac.
 //

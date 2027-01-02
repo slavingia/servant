@@ -1,4 +1,4 @@
-// Notifications in a browser (web push): what You → Notifications turns on and off there, and what keeps the
+// Notifications in a browser (web push): what Settings → Notifications turns on and off there, and what keeps the
 // alerts right while Servant is open. The phone apps (notifications.native.tsx) and the Mac app
 // (notifications.tsx) have their own; web-push.ts holds the browser calls and public/sw.js shows the alert.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';

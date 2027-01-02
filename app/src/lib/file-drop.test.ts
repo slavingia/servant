@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { dropFile, dropStatus, FILE_DROP_ROUTE, MAX_FILE_DROP_BYTES } from "./file-drop.ts";
 import { formatFileSize } from "./media.ts";
-import { DESTINATIONS, destinationGroups, reachable } from "./destinations.ts";
+import { DESTINATIONS, reachable } from "./destinations.ts";
 import { omnibarShortcuts } from "./omnibar.ts";
 import { reconcileAccountProfile } from "./session-profile.ts";
 import { ALL_FEATURES } from "./features.ts";
@@ -60,7 +60,7 @@ test("File drop is a place only for an owner whose server offers it", () => {
   assert.equal(reachable(place, { features: ALL_FEATURES, owner: true, fileDrop: true }), true);
   assert.equal(reachable(place, { features: ALL_FEATURES, owner: true }), false, "an owner of a server without the folder");
   assert.equal(reachable(place, { features: ALL_FEATURES, owner: false, fileDrop: true }), false, "never a member");
-  const labels = (fileDrop: boolean) => destinationGroups({ features: ALL_FEATURES, owner: true, fileDrop }).flatMap(group => group.places.map(p => p.label));
+  const labels = (fileDrop: boolean) => DESTINATIONS.filter(item => reachable(item, { features: ALL_FEATURES, owner: true, fileDrop })).map(item => item.label);
   assert.ok(labels(true).includes("File drop"));
   assert.ok(!labels(false).includes("File drop"));
   assert.ok(omnibarShortcuts("file drop", true, ALL_FEATURES, true).some(item => item.path === "/file-drop"));

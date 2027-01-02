@@ -8,7 +8,7 @@ import { AppIcon } from "./AppIcon";
 import { Button } from "./Button";
 
 // The form a person fills in to give their agent their own credentials for a tool (docs/connections.md). It is shown
-// in a chat when the agent asks for one, and from You → Connections. What is typed goes to the server once, is
+// in a chat when the agent asks for one, and from Settings → Connections. What is typed goes to the server once, is
 // cleared here the moment it is saved, and is never shown again: afterwards the card is one line with the last four
 // characters.
 type Props = {

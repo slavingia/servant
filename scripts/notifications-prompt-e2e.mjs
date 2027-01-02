@@ -150,7 +150,7 @@ try {
   await page.reload();
   await prompt.waitFor();
   await turnOn.click();
-  // Turn on runs the same step as You → Notifications → Enable notifications. A browser under automation has no
+  // Turn on runs the same step as Settings → Notifications → Enable notifications. A browser under automation has no
   // push service, so here it ends in that step's error, shown in the bar with Turn on to try again; in a person's
   // browser it subscribes and the bar goes away.
   const failed = page.getByText('Could not turn on notifications in this browser. Try again.', { exact: true });

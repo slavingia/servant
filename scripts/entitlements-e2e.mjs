@@ -131,13 +131,10 @@ try {
     await shot(you, 'before-you-phone.png');
     console.log(`entitlements-e2e: before capture saved in ${path.relative(repository, shots)}`);
   } else {
-    // You lists Entitlements.
+    // Settings lists Entitlements.
     const you = await newPage(pat, phone, '/you');
-    // You may keep Entitlements inside a section that starts closed; the capture is skipped then, not the run.
-    try {
-      await you.getByRole('link', { name: /Entitlements/ }).or(you.getByRole('button', { name: /Entitlements/ })).first().scrollIntoViewIfNeeded({ timeout: 5000 });
-      await shot(you, 'you-phone.png');
-    } catch { console.log('entitlements-e2e: Entitlements is not visible on You; you-phone.png not captured'); }
+    await you.getByRole('link', { name: /Entitlements/ }).or(you.getByRole('button', { name: /Entitlements/ })).first().scrollIntoViewIfNeeded();
+    await shot(you, 'you-phone.png');
 
     // The owner makes one. With nothing yet, the page says so, and says the gate is off.
     const owner = await newPage(ana, desktop);

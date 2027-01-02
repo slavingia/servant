@@ -30,10 +30,10 @@ export async function dismissEmailNudge(now = Date.now()): Promise<void> {
   await setItem(KEY, String(now)).catch(() => undefined);
 }
 
-// An address the person already typed (and confirmed) while claiming the account: the You tab offers it first.
+// An address the person already typed (and confirmed) while claiming the account: Settings offers it first.
 export function suggestEmail(email: string): void { set({ suggested: email, dismissedAt: null }); }
 export function takeSuggestedEmail(): string { const e = state.suggested; if (e) set({ suggested: "" }); return e; }
-// Called once the email is confirmed (You tab) and when signing out.
+// Called once the email is confirmed (Settings) and when signing out.
 export function emailConfirmed(): void { set({ needed: false, suggested: "" }); }
 export async function resetEmailNudge(): Promise<void> {
   generation++;

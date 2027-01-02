@@ -34,8 +34,8 @@ test("the setup by email names the address it goes to, and says plainly whether 
   assert.equal(emailedLine({ sent: false, to: null, error: "This server can't send email yet. Ask an owner to set up email, or copy the lines yourself" }), "The setup was not emailed. This server can't send email yet. Ask an owner to set up email, or copy the lines yourself");
 });
 
-test("Access tokens is a place on You, found by what people would type", () => {
+test("Access tokens is a place in Settings, found by what people would type", () => {
   const place = DESTINATIONS.find(item => item.id === "tokens")!;
-  assert.deepEqual([place.label, place.path, place.you], ["Access tokens", "/access-tokens", true]);
+  assert.deepEqual([place.label, place.path, place.settings], ["Access tokens", "/access-tokens", "Use Servant from a script or a shell"]);
   assert.match(place.keywords, /powershell/);
 });

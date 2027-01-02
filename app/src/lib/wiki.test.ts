@@ -78,7 +78,7 @@ test("the limits are the server's", () => {
 // The wiring: the sidebar's place, the old address, and the page that is the shortcuts.
 test("Documents takes Wiki's place, and the old addresses land there", () => {
   const destinations = read("lib/destinations.ts");
-  assert.match(destinations, /\{ id: "documents", label: "Documents", icon: "book", path: "\/documents", group: "team", you: true,/);
+  assert.match(destinations, /\{ id: "documents", label: "Documents", icon: "book", path: "\/documents", group: "team", detail:/);
   assert.doesNotMatch(destinations, /label: "Text shortcuts"|label: "Wiki"/);
   assert.match(read("app/lexicon.tsx"), /<Redirect href=\{\{ pathname: "\/documents", params: \{ page: "abbreviations" \} \}\} \/>/);
   assert.match(read("app/wiki.tsx"), /<Redirect href=\{\{ pathname: "\/documents", params: page \? \{ page \} : \{\} \}\} \/>/, "a link to a wiki page opens it in Documents");

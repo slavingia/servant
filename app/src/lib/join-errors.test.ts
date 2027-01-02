@@ -43,7 +43,7 @@ test("an outdated invite explains recovery without exposing protocol details", (
 });
 
 test("instructions and steps mention You, Link a computer and Make a link", () => {
-  assert.match(signInInstructions(), /You, then Link a computer, then Make a link/);
+  assert.match(signInInstructions(), /Settings, then Link a computer, then Make a link/);
   assert.equal(SIGN_IN_LINK_STEPS.length, 3);
   assert.match(SIGN_IN_LINK_STEPS[1], /Link a computer/);
 });

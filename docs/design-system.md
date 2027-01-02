@@ -3,8 +3,8 @@
 Servant is projects and agent chats, shared by a team, in brand blue and the
 system's own typeface. The wide layout is one sidebar (a new chat, search, your
 projects, your chats, people and you) beside one page. A page has one thing to
-do and says it first. Everything else a server has is on the **You** page and in
-search, not in the sidebar.
+do and says it first. What a person sets up once is in **Settings**, and everything
+else a server has is found by search, not in the sidebar.
 
 The source of truth is `app/src/lib/theme.tsx`, with palettes in
 `app/src/lib/theme-colors.ts`. Shared interaction components live
@@ -363,11 +363,10 @@ existing restore and delete actions remain available. `/browse` continues to
 open Home; **Add channels** opens discovery.
 
 Every other place a person can go is listed once, in
-`app/src/lib/destinations.ts`, with its one name, icon, address and group. The
-**You** page and search draw from that list, so a place is called the same thing
-everywhere and a new one is added in one line. You gives each of its three
-groups a heading: **Conversations**, **Your work** and **Team**. The sidebar does
-not draw the list: it has what every day needs and nothing more
+`app/src/lib/destinations.ts`, with its one name, icon, address and group.
+Search draws from all of it and **Settings** from the places that are settings, so
+a place is called the same thing everywhere and a new one is added in one line.
+The sidebar does not draw the list: it has what every day needs and nothing more
 (`destinations.test.ts`).
 
 The app opens on the agent: in the wide layout a question and a message box

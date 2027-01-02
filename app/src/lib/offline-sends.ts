@@ -38,7 +38,7 @@ export type WaitingMessage = {
   edit?: string;
   /** A message to the agent; `newChat` when the chat itself still has to be made, and `projectName` so a list can name
    *  its project before the projects have loaded. */
-  agent?: { newChat?: { projectId?: string | null; mode?: "vibe" | "live" }; projectName?: string; forward?: WaitingForward };
+  agent?: { newChat?: { projectId?: string | null; mode?: "vibe" | "live"; people?: string[] }; projectName?: string; forward?: WaitingForward };
 };
 export type WaitingFile = { name: string; mime: string; size: number; width?: number; height?: number };
 /** A message forwarded to the agent: its id, and what the card above the words shows. */

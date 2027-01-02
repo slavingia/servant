@@ -453,7 +453,7 @@ function readBody(req, limit = MAX_BODY) {
 // what to do next: a sign-in link is made on their other device, a team link by whoever invited them.
 function inviteProblem(invite, users) {
   const mine = invite?.kind === "sign-in-link";
-  const again = mine ? "Make a new one on your other device: You, then Link a computer" : "Ask the person who invited you for a new one";
+  const again = mine ? "Make a new one on your other device: Settings, then Link a computer" : "Ask the person who invited you for a new one";
   if (!invite) return requestError(403, "invalid_invite", "That invite link doesn't work. Ask for a new one");
   if (invite.usedAt) return requestError(403, "invite_used", mine ? `That sign-in link was already used. Each link works once. ${again}` : `That invite link was already used. ${again}`);
   if (invite.revokedAt) return requestError(403, "invite_replaced", mine ? `A newer link replaced that one. Use the newest link from your other device, or make another there` : `That invite link was replaced by a newer one. ${again}`);
@@ -1007,7 +1007,7 @@ function setupEmailState(cfg, user) {
   const to = user?.emailVerifiedAt && typeof user.email === "string" ? user.email : null;
   if (!publicOrigin(cfg)) return { to, ready: false, why: "This server has no public address yet, so there is nothing to send. Ask an owner to set one up" };
   if (!emailSettings(cfg).mailer?.command && !globalThis.__servantEmailSend) return { to, ready: false, why: "This server can't send email yet. Ask an owner to set up email, or copy the lines yourself" };
-  if (!to) return { to, ready: false, why: emailSettings(cfg).enabled ? "Your account has no confirmed work email. Add your work email in You, then it can be sent there" : "Your account has no confirmed work email, so there is nowhere to send it. Copy the lines yourself, or ask an owner to turn on work email sign-in" };
+  if (!to) return { to, ready: false, why: emailSettings(cfg).enabled ? "Your account has no confirmed work email. Add your work email in Settings, then it can be sent there" : "Your account has no confirmed work email, so there is nowhere to send it. Copy the lines yourself, or ask an owner to turn on work email sign-in" };
   return { to, ready: true, why: null };
 }
 // Sends it, or says why not. The token, when the person asked for it to be in the email, goes into that one message
@@ -1290,7 +1290,7 @@ async function handleTokenApi(req, res, url, parts, cfg) {
   const held = accessTokens().check(presented);
   const state = readState();
   const user = held && state.users[held.userId];
-  if (!held || !user || isRemoved(user)) return fail(res, 401, "unauthorized", "That token isn't valid. It may have expired or been revoked. Make a new one in Servant under You, then Access tokens");
+  if (!held || !user || isRemoved(user)) return fail(res, 401, "unauthorized", "That token isn't valid. It may have expired or been revoked. Make a new one in Servant under Settings, then Access tokens");
   if (!accessTokens().allow(held.id, settings.requestsPerMinute)) { res.setHeader("Retry-After", "60"); return fail(res, 429, "rate_limited", "Too many requests with this token. Wait a minute"); }
   const users = state.users;
   // A prototype someone built on this server. You can see your own, ones shared with everyone, and (as an owner) all.
@@ -1519,7 +1519,7 @@ async function handleTokenApi(req, res, url, parts, cfg) {
         if (res.destroyed || res.writableEnded) return undefined;
         // Anything could have changed while it waited: the token, the person, the chat.
         const still = accessTokens().check(presented), now_ = readState().users[user.id];
-        if (!still || !now_ || isRemoved(now_)) return fail(res, 401, "unauthorized", "That token isn't valid. It may have expired or been revoked. Make a new one in Servant under You, then Access tokens");
+        if (!still || !now_ || isRemoved(now_)) return fail(res, 401, "unauthorized", "That token isn't valid. It may have expired or been revoked. Make a new one in Servant under Settings, then Access tokens");
         chat = mineToRead();
         if (!chat) return fail(res, 404, "not_found", "No such chat of yours");
       }
@@ -2161,7 +2161,7 @@ async function handle(req, res, cfg) {
       // account can be reached with its work email or only from a device that is signed in.
       const sameName = !existing && invite.reusable ? Object.values(state.users).find(u => !isRemoved(u) && String(u.name).replace(/\s+/g, " ").trim().toLowerCase() === name.toLowerCase()) : null;
       if (sameName) {
-        throw Object.assign(requestError(409, "name_taken", "That name is taken here. Try adding an initial. If you already belong to this team, sign in from a device you already use: You, then Link a computer."), { extra: { existing: { hasEmail: !!sameName.emailVerifiedAt } } });
+        throw Object.assign(requestError(409, "name_taken", "That name is taken here. Try adding an initial. If you already belong to this team, sign in from a device you already use: Settings, then Link a computer."), { extra: { existing: { hasEmail: !!sameName.emailVerifiedAt } } });
       }
       if (invite.reusable) invite.uses += 1;
       else invite.usedAt = now();
