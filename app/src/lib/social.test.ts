@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { agoLabel, cellLabel, connectionLine, pictureLine, dayKey, lengthLine, monthGrid, monthRange, parseWhen, replyBadge, replyLine, replyTarget, scheduleDays, socialDayLabel, socialWhen, sourceLine, stepMonth, undrafted, whenChoices, xLength, type SocialPost, type SocialReply } from "./social.ts";
-import { DESTINATIONS, destinationGroups, reachable } from "./destinations.ts";
+import { DESTINATIONS, reachable } from "./destinations.ts";
 import { ALL_FEATURES, normalizeFeatures, sameFeatures, withDeepWork } from "./features.ts";
 import { wikiMarkLabel, wikiMarkNote, wikiRows, type WikiPageSummary } from "./wiki.ts";
 
@@ -28,11 +28,10 @@ test("social media shows only on a server that says it has it, and Deep work hid
   assert.equal(on.social, true);
   assert.ok(!sameFeatures(ALL_FEATURES, on), "turning it on is a change the app picks up");
   const place = DESTINATIONS.find(item => item.id === "social")!;
-  assert.deepEqual([place.label, place.path, place.group, place.you], ["Social", "/social", "talk", true]);
+  assert.deepEqual([place.label, place.path, place.group, place.settings], ["Social", "/social", "talk", undefined]);
   assert.equal(reachable(place, { features: ALL_FEATURES, owner: true }), false);
   assert.equal(reachable(place, { features: on, owner: false }), true);
   assert.equal(reachable(place, { features: withDeepWork(on, true), owner: false }), false);
-  assert.deepEqual(destinationGroups({ features: on, owner: false })[0].places.map(item => item.id), ["inbox", "social"]);
   assert.equal(new Set(DESTINATIONS.map(item => item.icon)).size, DESTINATIONS.length, "no two places share an icon");
 });
 

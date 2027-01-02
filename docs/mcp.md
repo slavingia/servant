@@ -16,7 +16,7 @@ node src/index.ts link "<your workspace link>" "Ana's laptop"
 
 The workspace link is any Servant invite link, or `{"server":"https://…","serverKey":"02…","discovery":"https://…"}` from the owner. The command prints a `servant://link-device?…` link and a code:
 
-1. On your phone: You → Link a computer, then scan or open the link.
+1. On your phone: Settings → Link a computer, then scan or open the link.
 2. Check that the code matches, then tap Approve.
 
 The device token is saved to `~/.config/servant-mcp/account.json` (mode 600). To sign it out, use People → your devices on your phone, or ask the owner.

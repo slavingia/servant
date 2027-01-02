@@ -1,14 +1,13 @@
-import { type ComponentRef, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
-import { router, useFocusEffect, useLocalSearchParams, useScrollToTop, type Href } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams, type Href } from "expo-router";
 import { emailConfirmed, takeSuggestedEmail } from "../../lib/email-nudge";
 import { api, saveAccount, ServerError } from "../../lib/server";
 import { usePhotos } from "../../lib/photos";
-import { PageTitle } from "../../components/Band";
 import { Button, ButtonGroup } from "../../components/Button";
-import { destinationGroups } from "../../lib/destinations";
+import { settingsPlaces } from "../../lib/destinations";
 import { Avatar } from "../../components/Messaging";
 import { pickImageOnWeb } from "../../lib/pick-image-web";
 import { PhotoCropper, type CropSource } from "../../components/PhotoCropper";
@@ -18,30 +17,22 @@ import { AppIcon } from "../../components/AppIcon";
 import { DeepWorkSwitch } from "../../components/DeepWorkSwitch";
 import { useSession } from "../../lib/session";
 import { useFeatures } from "../../lib/features";
-import { createThemedStyles, useTheme, radius, space, typography, linkUnderline } from "../../lib/theme";
+import { useWideLayout } from "../../lib/layout";
+import { createThemedStyles, useTheme, radius, space, typography } from "../../lib/theme";
 
-function Row({ label, value, onPress }: { label: string; value?: string; onPress?: () => void }) {
+// One place to go: its name, and what it is for.
+function Row({ label, detail, onPress }: { label: string; detail: string; onPress: () => void }) {
   const { colors } = useTheme();
   const styles = useStyles();
-  const content = <>
-      <Text style={styles.rowLabel}>{label}</Text>
-      {value ? <Text style={styles.rowValue}>{value}</Text> : null}
-      {onPress ? <AppIcon name="chevronRight" size={16} color={colors.muted} /> : null}
-    </>;
-  if (!onPress) return <View style={styles.row}>{content}</View>;
-  return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.subtle }]}>
-      {content}
-    </Pressable>
-  );
+  return <Pressable accessibilityRole="button" accessibilityLabel={`${label}. ${detail}`} onPress={onPress} style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surface }]}>
+    <View style={styles.rowCopy}><Text style={styles.rowLabel}>{label}</Text><Text style={styles.rowDetail}>{detail}</Text></View>
+    <AppIcon name="chevronRight" size={16} color={colors.muted} />
+  </Pressable>;
 }
 
 export default function Settings() {
-  // Tapping the tab you're already on scrolls back to the top.
-  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
-  useScrollToTop(scrollRef);
-  const { account, setAccount, signOut } = useSession();
-  const features = useFeatures();
+  const { account, setAccount, signOut, deepWork } = useSession();
+  const features = useFeatures(), wide = useWideLayout();
   const { colors } = useTheme();
   const styles = useStyles();
   const [confirming, setConfirming] = useState(false);
@@ -191,9 +182,9 @@ export default function Settings() {
 
   return (
     <View style={styles.root}>
-    <ScrollView ref={scrollRef} style={styles.root} contentContainerStyle={styles.content} contentInsetAdjustmentBehavior="automatic">
-      <PageTitle>You</PageTitle>
-      {/* The photo and the pencil beside the name are two separate buttons: a button inside a button is invalid on the
+    <ScrollView style={styles.root} contentContainerStyle={styles.content} contentInsetAdjustmentBehavior="automatic">
+      {wide ? <Text accessibilityRole="header" style={styles.title}>Settings</Text> : null}
+      {/* The photo and Edit are two separate buttons: a button inside a button is invalid on the
           web and lets the outer one swallow the inner for screen-reader users. The photo badge covers changing the photo. */}
       <View style={styles.profile}>
         <Pressable testID="profile-photo" accessibilityRole="button" accessibilityLabel={hasPhoto ? "Change your profile photo" : "Add a profile photo"} accessibilityHint="Everyone on this server sees it"
@@ -204,20 +195,17 @@ export default function Settings() {
           <View style={styles.photoBadge}>{photoBusy ? <ActivityIndicator size="small" color={colors.onPrimary} /> : <AppIcon name={hasPhoto ? "compose" : "plus"} size={12} color={colors.onPrimary} strokeWidth={2.4} />}</View>
         </Pressable>
         <View style={styles.profileCopy}>
-          <View style={styles.nameRow}>
-            <Text style={[styles.profileName, styles.nameText]}>{account.user.name}</Text>
-            <Pressable testID="change-name" accessibilityRole="button" accessibilityLabel="Change your name" style={({ pressed }) => [styles.nameEdit, pressed && { opacity: 0.6 }]}
-              onPress={() => { setNameDraft(account.user.name); setNameError(null); setEditingName(true); }}>
-              <AppIcon name="compose" size={18} color={colors.muted} />
-            </Pressable>
-          </View>
+          <Text style={styles.profileName}>{account.user.name}</Text>
           {/* The role they chose for themselves (server/job-roles.mjs) is words only; "Other" says nothing, so it isn't shown. */}
           <Text testID="profile-line" style={styles.profileRole}>{[account.serverName, owner ? "Workspace owner" : "Member", account.user.jobRole && account.user.jobRole.id !== "other" ? account.user.jobRole.label : ""].filter(Boolean).join(" · ")}</Text>
         </View>
+        {editingName ? null : <Button testID="change-name" label="Edit" accessibilityLabel="Change your name" kind="secondary" compact onPress={() => { setNameDraft(account.user.name); setNameError(null); setEditingName(true); }} />}
       </View>
-      {photoMenu && hasPhoto ? <View style={[styles.group, styles.photoMenu]}>
-        <Row label="Choose from library" onPress={() => void choosePhoto()} />
-        <Pressable accessibilityRole="button" onPress={() => void removePhoto()} style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.subtle }]}>
+      {photoMenu && hasPhoto ? <View style={styles.group}>
+        <Pressable accessibilityRole="button" onPress={() => void choosePhoto()} style={({ pressed }) => [styles.photoRow, pressed && { backgroundColor: colors.surface }]}>
+          <Text style={styles.rowLabel}>Choose from library</Text>
+        </Pressable>
+        <Pressable accessibilityRole="button" onPress={() => void removePhoto()} style={({ pressed }) => [styles.photoRow, pressed && { backgroundColor: colors.surface }]}>
           <Text style={[styles.rowLabel, { color: colors.red }]}>Remove photo</Text>
         </Pressable>
       </View> : null}
@@ -257,25 +245,14 @@ export default function Settings() {
           </ButtonGroup>
         </>}
       </View> : null}
-      <Text accessibilityRole="header" style={styles.section}>Preferences</Text>
-      <View style={styles.group}>
-        {/* On a phone there is no sidebar, so your Deep work switch (deep-work.ts) lives here. */}
-        <DeepWorkSwitch />
-        <Row label="Notifications" onPress={() => router.push("/notifications")} />
-        <Row label="Link a computer" onPress={() => router.push("/link-computer")} />
-      </View>
+      {/* Someone who switched Deep work on from an earlier version needs the way back. */}
+      {deepWork ? <DeepWorkSwitch /> : null}
+      <Row label="Notifications" detail="When the agent finishes or someone writes to you" onPress={() => router.push("/notifications")} />
+      {settingsPlaces({ features, owner }).map(place => <Row key={place.id} label={place.label} detail={place.settings!} onPress={() => router.push(place.path as Href)} />)}
+      <Row label="Link a computer" detail="Sign in on another device" onPress={() => router.push("/link-computer")} />
+      {wide ? null : <View style={styles.servers}><ServerSwitcher /></View>}
 
-      <Text accessibilityRole="header" style={styles.section}>Servers</Text>
-      <View style={[styles.group, { paddingHorizontal: space.md, paddingVertical: space.xs }]}><ServerSwitcher /></View>
-      {/* The same places as the sidebar, under the same names and in the same groups (destinations.ts). */}
-      {destinationGroups({ features, owner, fileDrop: account.fileDrop === true }).map(entry => <View key={entry.group}>
-        <Text accessibilityRole="header" style={styles.section}>{entry.title}</Text>
-        <View style={styles.group}>
-          {entry.places.map(place => <Row key={place.id} label={place.label} onPress={() => router.push(place.path as Href)} />)}
-        </View>
-      </View>)}
-
-      <View style={styles.signOut}><Button label="Sign out of this server" kind="danger" onPress={() => { setError(null); setConfirming(true); }} /></View>
+      <View style={styles.signOut}><Button label="Sign out" kind="danger" onPress={() => { setError(null); setConfirming(true); }} /></View>
     </ScrollView>
     <PhotoCropper source={cropSource} onCancel={() => setCropSource(null)} onDone={b64 => { setCropSource(null); void uploadPhoto(b64); }} />
       <ConfirmDialog visible={confirming} title={`Sign out of ${account.serverName}?`} description="Your other servers stay signed in. You can return with a sign-in link or a new invite." confirmLabel="Sign out" onConfirm={() => void leave()} onCancel={() => setConfirming(false)} busy={leaving} error={error} />
@@ -284,36 +261,27 @@ export default function Settings() {
 }
 
 const useStyles = createThemedStyles(({ colors, controls }) => StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.groupedBackground },
-  content: { paddingBottom: space.xl, width: "100%", maxWidth: 680, alignSelf: "center" },
-  profile: { marginHorizontal: space.side, marginBottom: space.xs, paddingVertical: space.sm, flexDirection: "row", alignItems: "center", gap: space.sm },
+  root: { flex: 1, backgroundColor: colors.background },
+  content: { width: "100%", maxWidth: 752, alignSelf: "center", paddingHorizontal: space.side, paddingBottom: space.xl },
+  title: { ...typography.title, color: colors.ink, marginTop: space.xxl },
+  profile: { marginVertical: space.md, flexDirection: "row", alignItems: "center", gap: space.md },
   profileCopy: { flex: 1, minWidth: 0 },
-  profileName: { ...typography.heading, color: colors.ink },
+  profileName: { ...typography.bodyStrong, color: colors.ink },
   profileRole: { ...typography.caption, color: colors.muted, marginTop: space.xxs },
-  nameRow: { flexDirection: "row", alignItems: "center", gap: space.xs },
-  nameText: { flexShrink: 1 },
-  // A 44pt target that doesn't push the name row taller.
-  nameEdit: { width: 44, height: 44, marginVertical: -space.xs, marginLeft: -space.sm, alignItems: "center", justifyContent: "center" },
-  photoBadge: { position: "absolute", right: -2, bottom: -2, width: 22, height: 22, borderRadius: radius.pill, backgroundColor: colors.primary, borderWidth: 2, borderColor: colors.groupedBackground, alignItems: "center", justifyContent: "center" },
-  photoMenu: { marginTop: -space.xxs },
-  // Text links, but 44pt tall targets.
+  photoBadge: { position: "absolute", right: -2, bottom: -2, width: 22, height: 22, borderRadius: radius.pill, backgroundColor: colors.primary, borderWidth: 2, borderColor: colors.background, alignItems: "center", justifyContent: "center" },
+  photoRow: { minHeight: 48, justifyContent: "center", paddingHorizontal: space.md },
+  // The photo's choices, and the small forms for a name and a work email.
+  group: { borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line, overflow: "hidden", marginBottom: space.md },
   nameEditor: { padding: space.md, gap: space.sm },
   fieldLabel: { ...typography.label, color: colors.ink },
   fieldHint: { ...typography.caption, color: colors.muted },
   field: controls.input,
   fieldError: { ...typography.caption, color: colors.red },
-  photoError: { ...typography.caption, color: colors.red, marginHorizontal: space.side, marginTop: -space.xs, marginBottom: space.md },
-  section: { ...typography.label, marginHorizontal: space.side, marginTop: space.sm, marginBottom: space.xs, color: colors.muted },
-  group: { backgroundColor: colors.groupedCard, marginHorizontal: space.side, borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line, overflow: "hidden", marginBottom: space.md },
-  row: { minHeight: 48, paddingHorizontal: space.md, paddingVertical: space.sm, flexDirection: "row", alignItems: "center", gap: space.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
-  rowLabel: { ...typography.body, color: colors.ink, flex: 1, minWidth: 0 },
-  rowValue: { ...typography.body, color: colors.muted, flex: 1, minWidth: 0, textAlign: "right" },
-  signOut: { marginHorizontal: space.side, marginTop: space.xs },
-  notes: { padding: space.md },
-  notesHeader: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: space.xs, marginBottom: space.xs },
-  notesTitle: { ...typography.bodyStrong, color: colors.ink },
-  build: { ...typography.caption, color: colors.muted, marginLeft: "auto" },
-  notesText: { ...typography.caption, color: colors.muted },
-  notesLink: { ...typography.captionStrong, marginTop: space.sm, color: colors.blue, ...linkUnderline },
-  version: { ...typography.caption, marginTop: space.md, textAlign: "center", color: colors.muted },
+  photoError: { ...typography.caption, color: colors.red, marginBottom: space.md },
+  row: { minHeight: 60, paddingVertical: space.sm, flexDirection: "row", alignItems: "center", gap: space.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
+  rowCopy: { flex: 1, minWidth: 0 },
+  rowLabel: { ...typography.body, color: colors.ink },
+  rowDetail: { ...typography.caption, color: colors.muted, marginTop: space.xxs },
+  servers: { paddingVertical: space.xs, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
+  signOut: { marginTop: space.md, alignSelf: "flex-start" },
 }));

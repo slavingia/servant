@@ -18,7 +18,7 @@ When the agent needs a tool the person has not connected, its reply carries a fo
 
 Saved, the form becomes one line: "GitHub token saved · ••••a1b2". The value is never shown again, to the person or to anyone else. Declined, it becomes "Declined", the agent is told, and it does not ask again in that chat.
 
-**You → Connections** lists every tool: not connected, or connected with the last four characters, the account name when the tool gave one ("Connected as @pat"), when it was saved and when it was last used. From there a person can **Connect**, **Replace** or **Remove**. Removing takes it out of Servant; it does not revoke the token where it was made.
+**Settings → Connections** lists every tool: not connected, or connected with the last four characters, the account name when the tool gave one ("Connected as @pat"), when it was saved and when it was last used. From there a person can **Connect**, **Replace** or **Remove**. Removing takes it out of Servant; it does not revoke the token where it was made.
 
 A token typed or pasted into any chat (an agent chat, a channel, a direct message, an edit) is refused before it is stored: "That looks like a GitHub token. Use Connections so it stays out of chat."
 

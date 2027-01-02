@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { canChangeManager, everyoneUnder, managerChoices, orgLine, orgRows, reportsOf } from "./org-chart.ts";
+import { canChangeManager, everyoneUnder, managerChoices, reportsOf } from "./org-chart.ts";
 
 // Ana (owner) > Jo > Pat, Sam; Ana > Riley. Lee's manager has left.
 const people = [
@@ -12,18 +12,9 @@ const people = [
   { id: "lee", name: "Lee Chen", managerId: "gone" },
 ];
 
-test("each manager is followed by their reports, A to Z, owners first", () => {
-  assert.deepEqual(orgRows(people).map(r => [r.person.name, r.depth, r.reports]), [
-    ["Ana Ruiz", 0, 2], ["Jo Park", 1, 2], ["Pat Tester", 2, 0], ["Sam Lee", 2, 0], ["Riley Kim", 1, 0], ["Lee Chen", 0, 0],
-  ]);
+test("someone's reports are listed A to Z, and a loop never puts a person under themselves", () => {
   assert.deepEqual(reportsOf(people, "jo").map(p => p.name), ["Pat Tester", "Sam Lee"]);
-});
-
-test("a loop or a self-manager never drops or repeats anyone", () => {
-  const loop = [{ id: "a", name: "A", managerId: "b" }, { id: "b", name: "B", managerId: "a" }, { id: "c", name: "C", managerId: "c" }];
-  const rows = orgRows(loop);
-  assert.deepEqual(rows.map(r => r.person.id).sort(), ["a", "b", "c"]);
-  assert.equal(everyoneUnder(loop, "a").has("a"), false);
+  assert.equal(everyoneUnder([{ id: "a", name: "A", managerId: "b" }, { id: "b", name: "B", managerId: "a" }], "a").has("a"), false);
 });
 
 test("a manager is never chosen from the people under someone", () => {
@@ -39,11 +30,4 @@ test("an owner or the current manager can change someone's manager; nobody chang
   assert.equal(canChangeManager(pat, { id: "sam", owner: false }), false);
   assert.equal(canChangeManager(pat, { id: "pat", owner: false }), false);
   assert.equal(canChangeManager(ana, { id: "ana", owner: true }), false);
-});
-
-test("the line beside a name", () => {
-  assert.equal(orgLine(people[4], people, 2), "Reports to Ana Ruiz · 2 reports");
-  assert.equal(orgLine(people[0], people, 0), "Reports to Jo Park");
-  assert.equal(orgLine(people[1], people, 1), "1 report");
-  assert.equal(orgLine(people[5], people, 0), "");
 });

@@ -76,11 +76,10 @@ test("choosing an owner is a field that opens a list, with a tick on the chosen 
   assert.match(picker, /people\.length > SEARCH_FROM \? <TextInput/, "a short list needs no search");
 });
 
-test("Cases is one place in the one list, which You and search read", () => {
+test("Cases is one place in the one list, which search reads", () => {
   const cases = DESTINATIONS.find(place => place.id === "inbox")!;
-  assert.deepEqual({ label: cases.label, path: cases.path, group: cases.group, needs: cases.needs, you: cases.you },
-    { label: "Cases", path: "/inbox", group: "talk", needs: "secureInbox", you: true });
-  assert.match(read("app/(tabs)/you.tsx"), /destinationGroups\(\{/, "a phone has no sidebar, so You lists the places");
+  assert.deepEqual({ label: cases.label, path: cases.path, group: cases.group, needs: cases.needs },
+    { label: "Cases", path: "/inbox", group: "talk", needs: "secureInbox" });
 });
 
 test("a case's details say whether the visitor is emailed, and call an address confirmed only when it is", () => {

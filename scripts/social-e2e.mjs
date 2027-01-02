@@ -377,9 +377,6 @@ try {
     await person.getByTestId('social-schedule-list').waitFor();
     assert.equal(await person.locator('[data-testid^="social-cancel-"]').count(), 0, 'nor take an approval back');
     await shot(person, 'schedule-list-phone.png');
-    const you = await newPage(pat, phone, '/you');
-    await you.getByText('Social', { exact: true }).first().scrollIntoViewIfNeeded();
-    await shot(you, 'you-phone.png');
     assert.equal(posted.length, 1, 'nothing else went out while the walk-through ran');
     assert.deepEqual(pageErrors, [], 'no page errors');
     console.log(`social-e2e: OK. Captures saved in ${path.relative(repository, shots)}`);

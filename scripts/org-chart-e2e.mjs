@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// The org chart in People, in the real Expo web UI against a temporary server: managers, "Invite your manager",
-// and an owner handing someone to another manager. Saves captures to docs/shots/org-chart.
+// Who reports to whom, in the real Expo web UI against a temporary server: the org chart on a person's page, "Invite your
+// manager" on Entitlements, and an owner handing someone to another manager. Saves captures to docs/shots/org-chart.
 // Run after npm ci --prefix app and npm ci --prefix desktop, then: cd desktop && npx playwright install chromium.
 //   node scripts/org-chart-e2e.mjs
 // SERVANT_E2E_BROWSER=chrome uses installed Chrome. SERVANT_ORG_E2E_APP=<another checkout's app directory> with
@@ -121,29 +121,17 @@ try {
     await shot(await newPage(pat, phone), 'before-people-phone.png');
     const ownerBefore = await newPage(ana, desktop);
     await shot(ownerBefore, 'before-people-desktop.png');
-    await ownerBefore.getByRole('tab', { name: 'Org chart', exact: true }).click();
-    await ownerBefore.getByRole('button', { name: 'Actions for Pat Tester', exact: true }).click();
-    await shot(ownerBefore, 'before-person-sheet-desktop.png');
     console.log(`org-chart-e2e: before captures saved in ${path.relative(repository, shots)}`);
   } else {
-    // A member on a phone: the chart, who they report to, and inviting a manager who isn't here yet.
+    // A member on a phone: who someone reports to, and inviting a manager who isn't here yet.
     const member = await newPage(sam, phone);
-    await member.getByRole('tab', { name: 'Org chart', exact: true }).click();
-    await member.getByTestId('my-manager').waitFor();
-    assert.equal(await member.getByTestId('my-manager').innerText(), 'You report to Jo Park. They decide what your agent may reach.');
-    assert.equal(await member.getByTestId(`org-line-${jo.user.id}`).innerText(), 'Reports to Ana Ruiz · 2 reports');
-    assert.equal(await member.getByTestId(`org-line-${pat.user.id}`).innerText(), 'Reports to Jo Park');
-    const names = await member.locator('[data-testid^="org-line-"]').evaluateAll(nodes => nodes.map(n => n.getAttribute('data-testid')));
-    assert.deepEqual(names, [ana, jo, pat, sam].map(p => `org-line-${p.user.id}`).concat(names.slice(4)), 'each manager is followed by their reports');
-    await shot(member, 'org-chart-phone.png');
     // Tapping someone opens their page. A member who manages nobody can't change anyone's manager there.
     await member.getByTestId(`person-${pat.user.id}`).first().click();
     await member.getByTestId('person-reports-to').getByText('Reports to Jo Park', { exact: true }).waitFor();
     assert.equal(await member.getByTestId('change-manager').count(), 0, 'a member who manages nobody changes no manager');
     assert.equal(await member.getByText('What their agent can do', { exact: true }).count(), 0);
     await shot(member, 'person-page-member-phone.png');
-    await member.goBack();
-    await member.getByRole('tab', { name: 'Org chart', exact: true }).click();
+    await member.goto(`${webUrl}/entitlements`);
     await member.getByTestId('invite-manager').click();
     await shot(member, 'invite-manager-name-phone.png');
     await member.getByTestId('make-manager-invite').click();
@@ -159,10 +147,9 @@ try {
     const lee = account(await api('POST', '/v1/pair', { code: decodeURIComponent(code), device: 'Browser E2E', terms: { version: TERMS_VERSION, items: TERMS_ITEMS } }));
     assert.equal(lee.user.name, 'Lee Chen');
     await member.getByRole('button', { name: 'Done', exact: true }).click();
-    await member.reload();
-    await member.getByRole('tab', { name: 'Org chart', exact: true }).click();
-    await member.getByText('You report to Lee Chen. They decide what your agent may reach.', { exact: true }).waitFor();
-    await shot(member, 'org-chart-after-invite-phone.png');
+    await member.goto(`${webUrl}/person/${sam.user.id}`);
+    await member.getByTestId('person-reports-to').getByText('Reports to Lee Chen', { exact: true }).waitFor();
+    await shot(member, 'person-page-after-invite-phone.png');
 
     // A manager who isn't an owner: their report's page offers the manager choice and nothing else.
     const manager = await newPage(jo, phone);
@@ -173,11 +160,8 @@ try {
     assert.equal(await manager.getByRole('button', { name: 'Remove Pat Tester' }).count(), 0, "or remove anyone");
     await shot(manager, 'person-page-manager-phone.png');
 
-    // The owner on a wide screen: the whole chart, then Pat handed from Jo to Riley.
+    // The owner on a wide screen: Pat handed from Jo to Riley.
     const owner = await newPage(ana, desktop);
-    await owner.getByRole('tab', { name: 'Org chart', exact: true }).click();
-    await owner.getByTestId(`org-line-${jo.user.id}`).waitFor();
-    await shot(owner, 'org-chart-desktop.png');
     await owner.getByTestId(`person-${pat.user.id}`).first().click();
     await owner.getByTestId('person-role').waitFor();
     await owner.getByRole('button', { name: 'Remove Pat Tester' }).waitFor();

@@ -87,7 +87,7 @@ try {
     await you.screenshot({ path: path.join(shots, 'before-you-phone.png'), animations: 'disabled' });
     console.log(`access-tokens-e2e: before capture saved in ${path.relative(repository, shots)}`);
   } else {
-    // You lists Access tokens.
+    // Settings lists Access tokens.
     const you = await open(phone, '/you');
     await you.getByText('Access tokens', { exact: true }).first().scrollIntoViewIfNeeded();
     await you.screenshot({ path: path.join(shots, 'you-phone.png'), animations: 'disabled' });

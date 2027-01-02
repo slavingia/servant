@@ -3,6 +3,7 @@ import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, Text
 import { BallRefreshControl } from "../components/BallRefreshControl";
 import { useFocusEffect } from "expo-router";
 import { Button } from "../components/Button";
+import { InviteManager } from "../components/InviteManager";
 import { CheckBox } from "../components/CheckBox";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { api, ServerError, type AgentAction, type Entitlement, type EntitlementsPage, type EntitlementStanding } from "../lib/server";
@@ -109,6 +110,7 @@ export default function EntitlementsScreen() {
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled"
       refreshControl={<BallRefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); try { await load(); } finally { setRefreshing(false); } }} />}>
       <Text style={styles.intro}>What your agent may reach for you. Ask for what you already have access to yourself{owner ? "." : managerName ? `; ${managerName} decides.` : "; an owner decides."}</Text>
+      {page && account?.user.role !== "owner" ? <InviteManager /> : null}
       {/* Owners are told plainly whether any of this is being enforced. */}
       {owner && page ? <Text testID="gate-state" style={styles.note}>{page.egress.mode === "ask"
         ? "The network gate is on: an agent reaches a host only through an entitlement its person holds."

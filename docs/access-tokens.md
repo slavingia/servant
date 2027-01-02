@@ -16,7 +16,7 @@ While it is off, `/api/v1/` does not exist (every request gets the same 404 as a
 
 ## Making and revoking a token
 
-In the app: **You**, then **Access tokens**. Name it after where you will use it, choose how long it lasts (a week to a year; 90 days unless you say), and press **Make token**. The token is shown once, with the lines to paste into PowerShell. After that the screen shows only its first and last characters, when it ends and when it was last used. **Revoke** stops it at once.
+In the app: **Settings**, then **Access tokens**. Name it after where you will use it, choose how long it lasts (a week to a year; 90 days unless you say), and press **Make token**. The token is shown once, with the lines to paste into PowerShell. After that the screen shows only its first and last characters, when it ends and when it was last used. **Revoke** stops it at once.
 
 ### The setup by email
 

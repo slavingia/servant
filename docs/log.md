@@ -15,7 +15,7 @@ The log is meant to be kept without anyone doing the keeping. People work and ta
 
 ## Reading it
 
-Open **Log** from the sidebar or **You**. It is a timeline of what happened, newest day first, under **Today**,
+Open **Log** from search. It is a timeline of what happened, newest day first, under **Today**,
 **Yesterday** and then each day's date ("Mon, Nov 30"). A day is your own: the days are cut in your device's time
 zone. Scrolling back loads older days.
 

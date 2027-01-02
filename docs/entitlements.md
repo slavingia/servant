@@ -110,7 +110,7 @@ Everyone except an owner has a manager: the person who decides their entitlement
 - **Invite your manager.** Anyone can send a one-use invite to their manager when that person isn't on the server yet (`POST /v1/people/me/manager-invite` with their name). When they join, they become the sender's manager. The new manager reports to an owner until someone says otherwise, so the chart fills in from the bottom up without anyone drawing it. Because a manager can only grant what they hold, inviting someone as your manager does not open anything by itself: they have to be granted the entitlement by their own manager first.
 - When a manager leaves the server, the people they managed go back to whoever invited them, or an owner.
 
-In the app, **People** has an **Org chart** view beside Name and Last seen: each manager followed by the people who report to them, stepped in a level at a time, with "Reports to Ana Ruiz · 2 reports" under each name. Everyone sees the chart. Someone who isn't an owner also sees who they report to and **Invite your manager**. An owner's ••• sheet for a person has a **Manager** section to choose from everyone who isn't under that person; a manager gets the same sheet for their own reports, with only that section.
+In the app, a person's page (from **People**) shows who they report to and who reports to them. An owner, or that person's current manager, has **Change manager** there, to choose from everyone who isn't under that person. **Invite your manager** is on **Entitlements**.
 
 `GET /v1/people` carries each person's `managerId`; `GET /v1/entitlements` gives your own `manager` and `reports`, and `org` for owners. `node scripts/org-chart-e2e.mjs` drives all of this in a browser against a temporary server and saves the captures in `docs/shots/org-chart`.
 
@@ -130,7 +130,7 @@ When a person is removed from the server, everything they held or were waiting o
 
 ## In the app
 
-**Entitlements** is on You (and in search), and People's Org chart view links to it.
+**Entitlements** is in Settings (and in search).
 
 - Everyone sees the list: each entitlement's name, description, the hosts it opens, and where they stand ("Waiting for Jo Park", "You have this", "Declined", "Taken back").
 - **Ask for this** opens the confirmation as a checkbox that has to be ticked, and an optional note. After a refusal or a revocation the button reads **Ask again**.

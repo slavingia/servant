@@ -103,7 +103,7 @@ npm ci --prefix app && npm ci --prefix desktop
 npm run dist:preview --prefix desktop     # unsigned preview build; see desktop/README.md for signing
 ```
 
-Open the invite link, or in the Mac app choose **Paste an invite link**. On a phone, **You → Link a computer** scans and approves a Mac sign-in.
+Open the invite link, or in the Mac app choose **Paste an invite link**. On a phone, **Settings → Link a computer** scans and approves a Mac sign-in.
 
 ## How it works
 
@@ -121,7 +121,7 @@ Open the invite link, or in the Mac app choose **Paste an invite link**. On a ph
 ```
 
 - **App** (`app/`): an Expo app for iOS, Android and the web. Build and distribute it under your own Apple and Google accounts (TestFlight, Firebase App Distribution or the stores).
-- **Mac app** (`desktop/`): the same app packaged with Electron, with Keychain-backed storage. Phones approve its sign-in with **You → Link a computer**. See [desktop builds and distribution](desktop/README.md).
+- **Mac app** (`desktop/`): the same app packaged with Electron, with Keychain-backed storage. Phones approve its sign-in with **Settings → Link a computer**. See [desktop builds and distribution](desktop/README.md).
 - **Server** (`server/`): a Node server with no dependencies. It pairs devices from one-time invites, issues a token for each device, keeps each person's conversations separate, and starts the agent for each reply. The model's key stays on the server's machine.
 - **Relay** (`relay/`): the optional [stable relay](docs/relay-transport.md), a Cloudflare Worker, gives the server a fixed address and forwards encrypted traffic over an outbound connection. It needs no gist or GitHub login. Legacy quick tunnels remain supported.
 - **MCP** (`mcp/`): an MCP server and client library so other tools can sign in like the Mac app. See [MCP](docs/mcp.md).

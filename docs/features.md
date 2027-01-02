@@ -4,7 +4,7 @@ What Servant does once it is running, in the words of the people who built it. T
 
 ## Reliable agent conversations
 
-**Agent usage report** (You → Agent usage): agent tokens used across the server and by person, for today, the last 7 or 30 days, or all time. Each finished agent reply is credited to the person who asked, in their agent chats and in channels (@agent). Servant stores only the counts the model reports (input, output, total, the cache's share, and which agent ran the reply) in `usage.db`, never prompt text. `node server/server.mjs usage` prints the same totals by agent ([agent.md](agent.md#what-it-costs-and-how-to-check)). Each person also shows an estimated dollar cost at list prices ($3 per million tokens in, $15 per million out), not a bill. Everyone on the server can see the agent usage report. The goal is productivity, meaning pull requests merged per million tokens, not raw token use. Usage before this feature was not recorded.
+**Agent usage report** (Settings → Agent usage): agent tokens used across the server and by person, for today, the last 7 or 30 days, or all time. Each finished agent reply is credited to the person who asked, in their agent chats and in channels (@agent). Servant stores only the counts the model reports (input, output, total, the cache's share, and which agent ran the reply) in `usage.db`, never prompt text. `node server/server.mjs usage` prints the same totals by agent ([agent.md](agent.md#what-it-costs-and-how-to-check)). Each person also shows an estimated dollar cost at list prices ($3 per million tokens in, $15 per million out), not a bill. Everyone on the server can see the agent usage report. The goal is productivity, meaning pull requests merged per million tokens, not raw token use. Usage before this feature was not recorded.
 
 **What a limit costs** (People → a person's ••• → their role or daily token limit, owners only): under each role, and beside each amount an owner can set, the sheet says about what a day of the limit costs if it is used in full. Every role's agent runs the model the agent's home names. The server does not read that home, so until you say otherwise every role is priced as Claude Sonnet 5.5 ($2 per million tokens in, $10 out). To price it differently, name the model, and what it costs, under `agent` in `config.json`:
 
@@ -28,7 +28,7 @@ Agent chats, channels, and threads show a working indicator while the agent prep
 
 **Stop** ends the agent itself: the worker runs mote for each reply ([the agent](agent.md)) and tells it to stop. The agent does not pause to ask before a command; what it may do for a person is their [entitlements](entitlements.md), asked about before every command when the server checks them. A reply that was running when the worker restarted is marked interrupted, keeps what it had written, and is never sent again by itself. See [agent turns](agent-turns.md).
 
-Agent replies render headings, lists, bold text, quotations and code. Native notifications show who sent the message and what they said (channels, DMs and agent chats); You → Notifications → Show sender and message turns that off. See [notifications](notifications.md) for what Apple and Google can see.
+Agent replies render headings, lists, bold text, quotations and code. Native notifications show who sent the message and what they said (channels, DMs and agent chats); Settings → Notifications → Show sender and message turns that off. See [notifications](notifications.md) for what Apple and Google can see.
 
 ### Working with the agent: images
 
@@ -110,7 +110,7 @@ A person's message is formatted as they type it: `*bold*` or `**bold**`, `_itali
 
 ## Saved messages
 
-Touch and hold a channel message, direct message, or thread reply (or open its **•••** menu on the web or Mac) and choose **Save for later**. Open **Saved** in the sidebar, **You → Saved** on a phone, or search for “saved” in the search bar. Your private task list has **In progress**, **Completed**, and **Work log** views. Tick an item off, undo or reopen it, remove it from the list, or use **Open message** to return to the highlighted original and its thread. Before checking it off, **Add work note** can record the result, decisions, or links to what you finished.
+Touch and hold a channel message, direct message, or thread reply (or open its **•••** menu on the web or Mac) and choose **Save for later**. Open **Saved** in the sidebar, or search for “saved” in the search bar. Your private task list has **In progress**, **Completed**, and **Work log** views. Tick an item off, undo or reopen it, remove it from the list, or use **Open message** to return to the highlighted original and its thread. Before checking it off, **Add work note** can record the result, decisions, or links to what you finished.
 
 Each completion keeps its exact time and optional work note in **Work log**, even after reopening or removing the task. Reopening is recorded separately; completing it again creates another entry. Work notes are recorded as written and cannot be edited or deleted from the log. Existing completed saves retain their original completion times when the server is upgraded.
 
@@ -190,7 +190,7 @@ The public browser page trusts the owner's HTTPS page on first use and pins its 
 
 ## Social media
 
-**Social** (in the sidebar and on You, once an owner has given the server an X account's keys) lists the posts on X that mention your account or match your searches. Agent drafts a reply to each from a marked page of Documents, the **Social media guide**; anyone can fix a draft in place; someone who holds the **Social media** entitlement approves it, and it goes out at the next opening, a few minutes from the one before. When an approved reply differs from Agent's draft, what the change teaches is added to the guide, so the next draft starts closer. **Scheduled** shows what is approved as a list or a calendar; on a wide window the choice sits at the top right. Nothing is posted without a person's approval, and a stranger's post is only ever shown to the restricted agent, which has no tools. See [social media](social.md).
+**Social** (found by search, once an owner has given the server an X account's keys) lists the posts on X that mention your account or match your searches. Agent drafts a reply to each from a marked page of Documents, the **Social media guide**; anyone can fix a draft in place; someone who holds the **Social media** entitlement approves it, and it goes out at the next opening, a few minutes from the one before. When an approved reply differs from Agent's draft, what the change teaches is added to the guide, so the next draft starts closer. **Scheduled** shows what is approved as a list or a calendar; on a wide window the choice sits at the top right. Nothing is posted without a person's approval, and a stranger's post is only ever shown to the restricted agent, which has no tools. See [social media](social.md).
 
 ## Features an instance doesn't use
 
@@ -257,7 +257,7 @@ SERVANT_FILE_DROP_DIR=~/Desktop        # in the server's environment
 
 or `"fileDrop": { "dir": "~/Desktop" }` in the server's `config.json`. The folder must already exist; the server never creates it. Keep the path in your own environment or `config.json`, never in the repository.
 
-When it is set, the owner sees **File drop** in the sidebar, on **You** and in search. In the browser or the Mac app, drag files anywhere onto that screen, or use **Choose files**; on a phone, use **Choose files**. Files go up one at a time, in chunks of 3 MB over the encrypted transport, up to 4 GB each (documents attached to an agent chat go up the same way, up to 100 MB). A big file takes a while: keep the screen open until its row says **Saved**. If the connection drops, the app waits and carries on from where the server is. Each row shows **Sending**, then **Saved**.
+When it is set, the owner sees **File drop** in the sidebar and in search. In the browser or the Mac app, drag files anywhere onto that screen, or use **Choose files**; on a phone, use **Choose files**. Files go up one at a time, in chunks of 3 MB over the encrypted transport, up to 4 GB each (documents attached to an agent chat go up the same way, up to 100 MB). A big file takes a while: keep the screen open until its row says **Saved**. If the connection drops, the app waits and carries on from where the server is. Each row shows **Sending**, then **Saved**.
 
 - Only the owner can use it. Members are not shown the place and the server refuses them (`403`).
 - Nothing in the folder is ever replaced: a second `plan.pdf` is saved as `plan 2.pdf`, and the row says **Saved as plan 2.pdf**.
@@ -269,6 +269,6 @@ On the server it is `GET /v1/file-drop` (whether it is on), `POST /v1/file-drop 
 
 ## Notetaker
 
-Open **Notetaker** in the sidebar or **You → Notetaker** and choose **Take notes**, then **Start recording**. Stop recording and Servant uploads the audio, transcribes it, then writes notes and next steps. Each next step becomes a to-do you can edit, tag or send to the Agent. Notes and their recordings are private to the person who made them.
+Open **Notetaker** in the sidebar or find it in search and choose **Take notes**, then **Start recording**. Stop recording and Servant uploads the audio, transcribes it, then writes notes and next steps. Each next step becomes a to-do you can edit, tag or send to the Agent. Notes and their recordings are private to the person who made them.
 
 In the browser or Mac app, you can also include audio playing on your computer when your browser supports it. Tell anyone else when you are recording.

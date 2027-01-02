@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppIcon, type AppIconName } from "./AppIcon";
 import { ConversationKeyboardView } from "./ConversationKeyboardView";
@@ -26,19 +27,24 @@ export function NewChat() {
     if (userId) void setItem(choiceKey(userId), remembered(next)).catch(() => {});
   };
   const wide = useWideLayout(), insets = useSafeAreaInsets();
+  // From People: who the chat is shared with as it is made (/new?with=<person>&name=<their name>).
+  const params = useLocalSearchParams<{ with?: string; name?: string }>();
+  const [alone, setAlone] = useState(false);
+  const person = params.with && !alone ? { id: params.with, name: params.name || "them" } : undefined;
+  const clear = () => setAlone(true);
   if (!account) return null;
   // On a phone the box is at the bottom, where the chat it opens has it. The chat takes this page's place, so Back
   // from it is the list.
   if (!wide) return <ConversationKeyboardView>
     <View style={[styles.phone, { paddingBottom: insets.bottom }]}>
       <View style={styles.phoneQuestion}><Text accessibilityRole="header" style={[styles.title, styles.phoneTitle]}>What do you want to work on?</Text></View>
-      <StartChat placeholder="Ask anything" draftKey="new-chat" choice={choice} onPick={pick} autoFocus replace />
+      <StartChat placeholder="Ask anything" draftKey="new-chat" choice={choice} onPick={pick} person={person} onClearPerson={clear} autoFocus replace />
     </View>
   </ConversationKeyboardView>;
   return <View style={styles.root}>
     <View style={styles.column}>
       <Text accessibilityRole="header" style={styles.title}>What do you want to work on?</Text>
-      <StartChat placeholder="Ask anything" draftKey="new-chat" choice={choice} onPick={pick} />
+      <StartChat placeholder="Ask anything" draftKey="new-chat" choice={choice} onPick={pick} person={person} onClearPerson={clear} />
     </View>
   </View>;
 }
@@ -47,7 +53,7 @@ export function NewChat() {
  * The box that starts a chat. With `onPick` the person says which project it is about; without it, it is about
  * `choice` (a project's own page).
  */
-export function StartChat({ placeholder, draftKey, choice, onPick, autoFocus = false, replace = false }: { placeholder: string; draftKey: string; choice: string | null; onPick?: (choice: string | null) => void; autoFocus?: boolean; replace?: boolean }) {
+export function StartChat({ placeholder, draftKey, choice, onPick, person, onClearPerson, autoFocus = false, replace = false }: { placeholder: string; draftKey: string; choice: string | null; onPick?: (choice: string | null) => void; person?: { id: string; name: string }; onClearPerson?: () => void; autoFocus?: boolean; replace?: boolean }) {
   const { account } = useSession();
   const projects = useProjects();
   const wide = useWideLayout();
@@ -60,10 +66,11 @@ export function StartChat({ placeholder, draftKey, choice, onPick, autoFocus = f
   return <>
     <Composer placeholder={placeholder} draftKey={draftKey} projectId={about === VIBE_CHOICE ? null : about} autoFocus={wide || autoFocus} allowFileAttachments={false} allowDocuments
       onSend={async (text, files = []) => {
-        openNewChat(account, projects?.vibeCoder ? {} : newChatOptions(prototype && canPrototype ? liveChoice(about) : about), {}, "", { text, files }, replace);
+        openNewChat(account, { ...(projects?.vibeCoder ? {} : newChatOptions(prototype && canPrototype ? liveChoice(about) : about)), ...(person ? { people: [person.id] } : {}) }, {}, "", { text, files }, replace);
         return true;
       }}
       chips={<>
+        {person ? <Chip icon="people" label={`With ${person.name}`} spoken={`Shared with ${person.name}. Press to keep it to yourself`} on onPress={() => onClearPerson?.()} /> : null}
         {onPick && about && !projects?.vibeCoder ? <Chip icon="project" label={choiceName(projects, about)} spoken={`About ${choiceName(projects, about)}. Change`} onPress={() => setChoosing(true)} /> : null}
         {canPrototype ? <Chip icon="eye" label="Prototype the app" on={prototype} onPress={() => setPrototype(on => !on)} /> : null}
       </>} />
