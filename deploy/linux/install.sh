@@ -180,8 +180,15 @@ else
   fi
 fi
 # The worker drains its current job on stop (SIGTERM), then starts on the new release.
-systemctl enable --quiet servant-worker servant-feedback
-systemctl restart servant-worker servant-feedback
+systemctl enable --quiet servant-worker
+systemctl restart servant-worker
+# The feedback queue was removed. Its service would fail on this release, so a server that had it loses it here;
+# feedback.db stays in the data directory.
+if [[ -e /etc/systemd/system/servant-feedback.service ]]; then
+  systemctl disable --quiet --now servant-feedback || true
+  rm -f /etc/systemd/system/servant-feedback.service
+  systemctl daemon-reload
+fi
 
 if [[ $TUNNEL == 1 ]]; then
   command -v cloudflared >/dev/null || die "--tunnel needs cloudflared installed"

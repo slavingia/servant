@@ -45,7 +45,7 @@ The main architectural changes are:
 
 - **New review surfaces:** [app preview](../app-preview.md) and [prototype reviews](../prototype-reviews.md).
 - **Stronger agent controls:** built-in [entitlements](../entitlements.md), an append-only action log, recorded gate connections and sandbox protection for server files ([agent egress](../agent-egress.md)). The sandbox is the operating system's (`sandbox-exec` on a Mac, a systemd scope on Linux); what it isolates, what it does not, and the test that tries it from the inside are in [What the sandbox isolates](../agent-egress.md#what-the-sandbox-isolates).
-- **Alert delivery:** push credentials for more than one app, code-request alerts from the separate push worker, live in-app code prompts and visible unrouted alerts ([notifications](../notifications.md), [code requests](../code-requests.md)).
+- **Alert delivery:** push credentials for more than one app, visible unrouted alerts ([notifications](../notifications.md)).
 - **Smaller product surface:** meetings, guest meetings, Loops, Agent feed, Surveys and unused WebRTC/call code were removed. Voice memo recordings remain.
 
 ### Where each change lives
@@ -60,7 +60,6 @@ This diagram is a summary of what was merged in that window, not a screen in the
 | Append-only agent action log and recorded gate connections | `0337c3f`, `6387981` | `actions` table and `logAction` in `server/entitlements.mjs`; `reached` table in `server/egress.mjs` |
 | Sandbox closes server keys and databases | `2eabedd` | `SERVANT_SANDBOX_DENY_PATHS` in `scripts/run-agent-sandboxed.sh` |
 | Multi-app push credentials | `adbb4f6` | `server/push.mjs`, `server/push-transport.mjs` |
-| Code requests | `9854002`, `21c2d35`, `9233c79` | `server/code-requests.mjs`, `app/src/components/CodeRequestOpener.tsx` |
 | Server listener retries | `982a7b5` | `listenWhenFree` in `server/egress.mjs` |
 | Unrouted alerts shown | `d948274` | `app/src/lib/notification-accounts.ts` |
 | Voice memos | `c9c82a9` | `server/recordings.mjs` |
@@ -80,12 +79,6 @@ File and GitHub actions require the matching built-in entitlement or a manager d
 ![App preview and prototype review](04-preview-and-review.png)
 
 Preview builds run sandboxed with sample data and report interactions to the surrounding Servant screen. A prototype reviewer confirms an emailed code before commenting; comments become to-dos and appear as pins in the builder's preview.
-
-## 5. Code-request delivery
-
-![Code-request delivery](05-code-request-delivery.png)
-
-The code stays in API memory and is never placed in the push queue. A push alert or a live event tells another device to fetch the request. The asking device can claim the answer once.
 
 ## Re-render
 

@@ -106,7 +106,7 @@ The player's address is built from the checked parts of the link (a country code
 
 ## Formatting and commands
 
-A person's message is formatted as they type it: `*bold*` or `**bold**`, `_italics_`, `~~strikethrough~~`, `` `code` ``, fenced code, `>` quotes and lists. Typing `/` at the start of a message lists commands; `/help` says what each does. `/feedback what to fix or add` sends feedback about Servant from wherever you are typing and says it was sent; `/feedback` alone opens the Feedback page. Only the words after the command are sent, with the kind of screen, the app build and the platform: nothing from the conversation is attached.
+A person's message is formatted as they type it: `*bold*` or `**bold**`, `_italics_`, `~~strikethrough~~`, `` `code` ``, fenced code, `>` quotes and lists. Typing `/` at the start of a message lists commands; `/help` says what each does.
 
 ## Saved messages
 
@@ -153,7 +153,7 @@ private conversations.
 
 ## Encryption through the tunnel
 
-The app encrypts API requests and responses to a key held by the owner's server, inside HTTPS. Cloudflare relays ciphertext for pairing codes, device tokens, messages, attachments, feedback, and live agent replies. The server and its admin can still read and store content and run the agent. Cloudflare can still see connection metadata, timing, and traffic sizes; discovery, health, and basic server information remain public.
+The app encrypts API requests and responses to a key held by the owner's server, inside HTTPS. Cloudflare relays ciphertext for pairing codes, device tokens, messages, attachments, and live agent replies. The server and its admin can still read and store content and run the agent. Cloudflare can still see connection metadata, timing, and traffic sizes; discovery, health, and basic server information remain public.
 
 New invites contain the server's public key. Share these invites directly from the admin through a trusted channel. The app pins that key and retains it when the tunnel address changes. It never learns or replaces the key from Cloudflare or the discovery file, and never falls back to plaintext. The server rejects unencrypted `/v1/` requests except public server information.
 
@@ -242,26 +242,6 @@ Messages and agent chats can be official records (in a U.S. federal agency, fede
 ## Deep work
 
 Anyone can switch on **Deep work** for themselves: at the bottom of the sidebar, just above their name, or on your profile page on a phone. While it is on, their app hides channels, direct messages, the secure inbox and People (the directory, its invite and `/people`) on every device they use; Home stays, listing only their projects, and their agent chats stay. (On an instance with channels off there is no Home.) Everyone else sees **Deep work** as their status (People, the top of a direct message), and can still message them. Messages still arrive and count as unread, but nothing rings or buzzes: no push for a channel message, a mention, a direct message, a call or a meeting invite. Their own agent's pushes (a finished reply) still come through. Calls and meeting invites to them don't ring; the caller sees the status, and when the person switches Deep work off they get a short **Missed while in deep work** list, once. It stays on until they switch it off; there is no timer. The switch only hides: an instance's own `features` stay the operator's override and are never turned back on by it. On the server it is one field on the person (`deepWorkSince`), set with `PATCH /v1/people/me {"deepWork": true|false}`, read back in `GET /v1/me` as `deepWork`, and carried as `deepWork: true` on people and presence while it is on; older app builds ignore it and keep working.
-
-## File drop
-
-File drop sends a file from the owner's app straight into one folder on the server's own computer, for example the Desktop of the Mac the server runs on. It is off unless the server names that folder:
-
-```sh
-SERVANT_FILE_DROP_DIR=~/Desktop        # in the server's environment
-```
-
-or `"fileDrop": { "dir": "~/Desktop" }` in the server's `config.json`. The folder must already exist; the server never creates it. Keep the path in your own environment or `config.json`, never in the repository.
-
-When it is set, the owner sees **File drop** in the sidebar and in search. In the browser or the Mac app, drag files anywhere onto that screen, or use **Choose files**; on a phone, use **Choose files**. Files go up one at a time, in chunks of 3 MB over the encrypted transport, up to 4 GB each (documents attached to an agent chat go up the same way, up to 100 MB). A big file takes a while: keep the screen open until its row says **Saved**. If the connection drops, the app waits and carries on from where the server is. Each row shows **Sending**, then **Saved**.
-
-- Only the owner can use it. Members are not shown the place and the server refuses them (`403`).
-- Nothing in the folder is ever replaced: a second `plan.pdf` is saved as `plan 2.pdf`, and the row says **Saved as plan 2.pdf**.
-- A file name can't leave the folder or start with a dot: `/`, `\` and `:` become `_`.
-- Unfinished uploads wait in `file-drop/` inside the server's data directory and are removed after a day. The server refuses a file (`507`) when that directory or the folder has less free space than the file needs.
-- Dropped files are not messages: they are not shown in any chat, not given to the agent and not part of records preservation.
-
-On the server it is `GET /v1/file-drop` (whether it is on), `POST /v1/file-drop {"name","size"}` and `POST /v1/file-drop/<id> {"offset","data"}`; the last chunk's answer carries `saved`, the name the file got. `GET /v1/me` says `fileDrop: true` to an owner when the folder is set; older apps ignore it.
 
 ## Notetaker
 

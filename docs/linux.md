@@ -15,7 +15,6 @@ and a private agent chat).
 | --- | --- | --- |
 | `servant-supervisor` | `com.example.servant.supervisor` | Stable ingress on `127.0.0.1:8787`, API releases behind it |
 | `servant-worker` | `com.example.servant.worker` | Channel @agent jobs and notifications |
-| `servant-feedback` | `com.example.servant.feedback` | Feedback queue |
 | `servant-tunnel` (optional) | `com.example.servant.tunnel` | Cloudflare quick tunnel, for hosts with no public address |
 | `caddy` | none | HTTPS on the public port, forwarding to 8787 |
 

@@ -12,7 +12,6 @@ const files = fs.readdirSync(root, { recursive: true, encoding: "utf8" }).filter
 
 // Blue words that are not links, and why. Anything else blue is a link.
 const NOT_LINKS: Record<string, string> = {
-  "app/leaderboard.tsx:rankTop": "the first place's number",
   "components/ApproveFromPhone.tsx:bulletText": "step numbers",
   "components/ServerSwitcher.tsx:current": 'the word "Current" beside the open server',
   "components/Messaging.tsx:mention": "a name in a message",

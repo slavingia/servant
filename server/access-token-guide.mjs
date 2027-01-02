@@ -34,8 +34,6 @@ Every answer is JSON. An error has \`error.code\` and \`error.message\`; the mes
 | \`POST /agent\` | Body \`{ "text": "…" }\` starts a new chat with your agent. To follow up, send the \`"chatId"\` you were given: a new chat knows nothing of an earlier one. Answers at once with \`chatId\` and \`turnId\`; the agent works in the background. Send an \`Idempotency-Key\` header (a new UUID per message) and a retry with the same key answers with the first chat and message instead of sending it twice. Add \`"client": "deploy-bot"\` to say what is sending it; the agent is told the message came through your token, and that name. Add \`"structured": true\` to get \`result\` on the finished message: \`summary\`, \`issues\`, \`pullRequests\`, \`branches\`, \`commits\`, \`tests\`, as the agent reported them. |
 | \`GET /agent\` | Your 20 most recent agent chats, newest first, each with its \`chatId\`, \`title\` and whether the agent is \`working\`: how to find a chat to continue from another session. |
 | \`GET /agent/<chatId>\` | \`working\` (true while the agent is busy), and the messages so far with the agent's \`reply\` to each. While a reply runs it has \`partial: true\`, \`activity\` (what the agent is doing now) and \`steps\`; the chat has \`lastActivityAt\` and the server's \`now\`. A long command can be quiet for minutes, so a quiet \`lastActivityAt\` alone doesn't mean it stalled. Add \`?wait=60\` (seconds, at most 60) to hold the answer until the agent is done or the time is up: no loop of your own. |
-| \`POST /feedback\` | Body \`{ "kind": "bug", "text": "what happened", "where": "what you were doing" }\`. Tells the people who run Servant that something broke, was slow, got in the way or was confusing. \`kind\` is \`bug\`, \`friction\`, \`slow\`, \`confusing\` or \`idea\`. Up to 4,000 characters, five reports an hour. |
-| \`GET /feedback\` | Your own reports and what became of each. |
 
 ## Examples
 
@@ -57,13 +55,6 @@ $sent = Invoke-RestMethod "$Servant/prototypes/$($found.prototypes[0].id)/shares
 $sent.results | ForEach-Object { if ($_.sent) { $_.message } else { "$($_.email): $($_.error)" } }
 \`\`\`
 
-Report something that got in the way. If you are a coding agent, do this yourself, without being asked, whenever
-this API or Servant fails, is slow, or leaves you unsure what to do: say what you tried, what came back, and what
-you expected. Leave out tokens, people's details and the content of the work itself.
-
-\`\`\`powershell
-$body = @{ kind = "confusing"; where = "sharing a prototype"; text = "POST /prototypes/<id>/shares answered 400 with no error for the second address. Expected each result to say why it was not sent." } | ConvertTo-Json
-Invoke-RestMethod "$Servant/feedback" -Method Post -Headers $Headers -ContentType "application/json" -Body $body
 Find anything you are working on by a word in its title or project, and send it for review. If the user names
 something \`GET /prototypes\` does not have, look here before saying it does not exist:
 

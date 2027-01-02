@@ -32,7 +32,6 @@ deploy/mac/install.sh --name "Example team" --port 8790 \
 | API children | `releases/<id>/server.mjs` | One active version plus retiring versions finishing accepted work |
 | Channel-agent and notification worker | `bootstrap/run-worker.sh` | Pinned to `SERVANT_WORKER_RELEASE`, independently of API deployments |
 | Tunnel and discovery publisher | `bootstrap/run-tunnel.sh` | Restarts only for its own failure or configuration/code changes |
-| Feedback worker | Existing `feedback-worker.mjs` service | Independent of the API, durable worker, and tunnel |
 
 The examples use these paths (`$HOME` stands for the service account's home; write the expanded absolute path in launchd files):
 
@@ -103,7 +102,7 @@ continues to work when that environment variable is absent.
    `~/Library/LaunchAgents/`.
 3. Stop the legacy combined launch agent and all other legacy JSON writers.
    Verify that its API, cloudflared, and discovery publisher children have exited.
-   Stop other data writers, including feedback work, for a consistent backup of
+   Stop other data writers, for a consistent backup of
    the complete data directory, including SQLite WAL files and transport keys.
    Older API versions may lack graceful shutdown; finish their work before this
    step. Never run a new CLI against live data while an old API still writes JSON.
@@ -485,7 +484,3 @@ Two optional keys in `config.json`, read per request like the rest (no restart):
 ```
 
 The iOS push topic is the app's bundle id. It comes from `apnsTopic` in push.json, then the `SERVANT_BUNDLE_ID` environment variable, then `com.example.servant` (see [notifications](notifications.md)). Set it to the bundle id your app is built with, or iPhones get no notifications.
-
-## In-app feedback
-
-Feedback from the app (`/feedback` in a chat) becomes a GitHub issue. No AI reads it. The server files it with the owner's `gh` login in the repo named by `feedbackRepo` in `config.json` (default `slavingia/servant`; `gh auth login` must have been run as the server's user). The reporter's text goes in a code fence, so mentions, links and references in it do nothing, and the report id in the issue body makes a retry find the existing issue instead of filing a second one. If GitHub can't be reached the report stays saved and shows "Needs retry" in the app. A `feedback` label is used when the repo has one. Screenshots stay on the server and are not uploaded to GitHub.

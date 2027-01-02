@@ -17,5 +17,5 @@ export const featureForKind = kind => kind === "channel" ? "channels" : kind ===
 
 const LABELS = { channels: "channels", directMessages: "direct messages", secureInbox: "the secure inbox" };
 /** Parts that were removed, by the first word of their address, and what each was called. What they stored stays on disk. */
-export const REMOVED = { social: "social media" };
+export const REMOVED = { social: "social media", "file-drop": "file drop", feedback: "feedback", "code-requests": "code requests" };
 export const featureOffMessage = name => `This server doesn't use ${LABELS[name] || name}`;

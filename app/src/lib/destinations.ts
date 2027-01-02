@@ -20,8 +20,6 @@ export type Destination = {
   needs?: FeatureName | "talk";
   /** Only for the owner. */
   owner?: true;
-  /** Only where the server has a file drop folder and says so to this person (server/file-drop.mjs). */
-  fileDrop?: true;
   /** Under its name in Settings, for the places that are settings. Search finds the rest. */
   settings?: string;
   /** How search describes and finds it. */
@@ -37,7 +35,6 @@ export const DESTINATIONS: Destination[] = [
   { id: "todos", label: "Log", icon: "check", path: "/todos", group: "work", detail: "What is planned, in progress and done, for you and your projects", keywords: "log todo todos to-do to-dos task tasks checklist tracker board work standup blockers" },
   { id: "saved", label: "Saved", icon: "bookmark", path: "/saved", group: "work", detail: "Messages you saved to follow up, and your work log", keywords: "save saved later bookmark todo to-do checklist follow up completed work log" },
   { id: "recordings", label: "Notetaker", icon: "mic", path: "/recordings", group: "work", detail: "Meeting and voice notes", keywords: "notetaker note taker meeting meetings record recording recordings voice memo memos audio transcript notes granola" },
-  { id: "fileDrop", label: "File drop", icon: "folder", path: "/file-drop", group: "work", owner: true, fileDrop: true, detail: "Send files to the server's computer", keywords: "file files drop drag send transfer airdrop desktop computer mac upload" },
   { id: "archive", label: "Archived", icon: "archive", path: "/archived-channels", group: "work", needs: "talk", detail: "Channels and messages you archived", keywords: "archive archived restore channels messages" },
   { id: "members", label: "People", icon: "people", path: "/members", group: "team", needs: "people", detail: "Everyone on your server", keywords: "people members directory" },
   { id: "entitlements", label: "Entitlements", icon: "key", path: "/entitlements", group: "team", settings: "What your agent can reach", detail: "What your agent may reach, and the requests waiting on you", keywords: "entitlements access permissions approve approval request grant manager network hosts gate sandbox" },
@@ -45,15 +42,14 @@ export const DESTINATIONS: Destination[] = [
   { id: "tokens", label: "Access tokens", icon: "code", path: "/access-tokens", group: "team", settings: "Use Servant from a script or a shell", detail: "Use Servant from a script or a shell, without the app", keywords: "access token tokens personal pat api key script shell powershell curl terminal command line automation windows" },
   { id: "invite", label: "Invite people", icon: "addPerson", path: "/invite", group: "team", needs: "people", owner: true, detail: "Share an invite to your server", keywords: "people invite join link teammates" },
   { id: "documents", label: "Documents", icon: "book", path: "/documents", group: "team", detail: "Architecture, security and other documents for each project, the team's pages, and the abbreviations that expand as you type", keywords: "documents docs wiki pages specs architecture security design decisions notes knowledge handbook guide text shortcuts abbreviations lexicon glossary expand" },
-  { id: "usage", label: "Agent usage", icon: "clock", path: "/leaderboard", group: "team", settings: "How much each person uses the agent", detail: "How much each person uses the agent", keywords: "agent usage tokens leaderboard" },
+  { id: "usage", label: "Agent usage", icon: "clock", path: "/usage", group: "team", settings: "How much each person uses the agent", detail: "How much each person uses the agent", keywords: "agent usage tokens cost" },
 ];
 
-export type Viewer = { features: Features; owner: boolean; fileDrop?: boolean };
+export type Viewer = { features: Features; owner: boolean };
 
 /** Whether this person, on this server, has this place. */
 export const reachable = (place: Destination, viewer: Viewer) =>
   (!place.owner || viewer.owner)
-  && (!place.fileDrop || viewer.fileDrop === true)
   && (!place.needs || (place.needs === "talk" ? anyTalk(viewer.features) : viewer.features[place.needs] === true));
 
 /** The places Settings lists, in order. */
